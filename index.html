@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.133 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.134 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,8 +264,8 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.133';
-  const APP_LAST_UPDATED = '2026-11-27'; // ★ バージョン更新時は必ずセットで更新
+    const APP_VERSION = 'v0.99.134';
+  const APP_LAST_UPDATED = '2026-11-29'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
     // DOMContentLoaded の中に書いていたため、旗が立つのはページ読み込みが
@@ -62713,6 +62713,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
   {
+    ver: 'v0.99.134', date: '2026-11-29',
+    items: [
+      { icon:'🍜', t:'おいしいお店の地図に、みんなの★のお店が出るように直しました',
+        before:'地図には、まん中あたりの市区町村のお店しか出ず、ほかの人が★を付けたお店がほとんど見えませんでした',
+        after:'開いたときから、全国のみんなの★のお店が白い印で地図に出ます。自分の記録がまだない人は、みんなのお店が全部入る広さで地図が始まります' }
+    ]
+  },
+  {
     ver: 'v0.99.133', date: '2026-11-27',
     items: [
       { icon:'🔧', t:'開発者用の試験機能を整えました（皆さんの画面は変わりません）',
@@ -78517,8 +78525,28 @@ function _shopInitMap() {
     setTimeout(function() { try { map.invalidateSize(); } catch (e) {} }, 80);
     _shopDrawMarkers(true);
     setTimeout(_shopLoadNear, 300);
+    _shopLoadAll();   // v0.99.134: 全国のみんなの★のお店も、はじめから地図に出す
   }).catch(function() { el.innerHTML = '<div style="padding:30px 12px;text-align:center;color:#8a7d6b;">地図を読み込めませんでした</div>'; });
 }
+// v0.99.134【権威】2026-11-29「美味しいお店ってみんな見れると思ったら見れない。ログインしてる他のユーザーの貝森さんが隣で見たら出てなかった。壊れてるよ」
+//   地図のまん中の市区町村1つ分しか読んでいなかったので、ほかの人の★のお店が見つからなかった → 全国のみんなの★をまとめて読んで、白い印で出す
+//   自分の記録がなく、町も決めていない人の地図は、みんなの★が全部入る広さで始める（一覧は自分の記録だけ、は前の決定どおり）
+function _shopLoadAll() {
+  if (typeof rpcWithTimeout !== 'function' || !window.supabaseClient) return Promise.resolve(0);
+  return rpcWithTimeout('koyomiru_shops_all', { p_limit: 500 }, 10000).then(function(r) {
+    if (!r || r.error || !Array.isArray(r.data)) return 0;
+    _koyomiShops.others = _koyomiShops.others || {};
+    r.data.forEach(function(s) { if (s && s.id) _koyomiShops.others[s.id] = s; });
+    _shopDrawMarkers(false);
+    var map = _koyomiShops.map, hasMine = (_koyomiShops.mine || []).length > 0;
+    if (map && !hasMine && !_shopTown() && !_koyomiShops.fitAll) {
+      var pts = r.data.filter(function(s) { return s && isFinite(s.lat) && isFinite(s.lng); }).map(function(s) { return [s.lat, s.lng]; });
+      if (pts.length) { _koyomiShops.fitAll = true; try { map.fitBounds(pts, { padding: [30, 30], maxZoom: 13 }); } catch (e) {} }
+    }
+    return r.data.length;
+  }, function() { return 0; });
+}
+window._shopLoadAll = _shopLoadAll;
 function _shopDrawMarkers(fit) {
   var L = window.L, layer = _koyomiShops.layer, map = _koyomiShops.map; if (!L || !layer || !map) return;
   // v0.99.85: 自分の★のお店（茶色）と、ほかの人の★のお店（白）を1つの地図に。同じお店は自分の印にまとめる。寄せるのは自分の分だけ
@@ -101835,6 +101863,26 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-730: おいしいお店は、ほかの人の★のお店も全国分を地図に出す（v0.99.134） =====
+     // 【権威】2026-11-29「ログインしてる他のユーザーの貝森さんが隣で見たら出てなかった。壊れてるよ」
+     enqueueSmokeAsyncTest('ST-730', function() {
+     return (async function() {
+       var _x730 = [], _svRpc = window.rpcWithTimeout, _svSc = window.supabaseClient, _svOthers = _koyomiShops.others, _called = [];
+       try {
+         window.supabaseClient = window.supabaseClient || {};
+         window.rpcWithTimeout = function(n, a) { _called.push(n); return Promise.resolve({ data: n === 'koyomiru_shops_all' ? [{ id: 'st730a', name: 'テスト店A', lat: 35.6, lng: 140.1, n: 1, avg_stars: 4 }, { id: 'st730b', name: 'テスト店B', lat: 36.5, lng: 136.6, n: 2, avg_stars: 3.5 }] : [], error: null }); };
+         _koyomiShops.others = {};
+         var _n = await _shopLoadAll();
+         if (_called.indexOf('koyomiru_shops_all') < 0) _x730.push('rpc');
+         if (_n !== 2 || !_koyomiShops.others.st730a || !_koyomiShops.others.st730b) _x730.push('others');
+         if (!/_shopLoadAll\(\)/.test(_shopInitMap.toString())) _x730.push('init');
+       } finally {
+         window.rpcWithTimeout = _svRpc; window.supabaseClient = _svSc; _koyomiShops.others = _svOthers;
+       }
+       _x730.length === 0 ? ok('ST-730: 🍜 地図を開くと全国のみんなの★のお店を読み、白い印で出す（まん中の町1つ分だけではない）') : ng('ST-730: 違う', _x730.join(','));
+     })();
+     });
 
      // ===== ST-729: 台帳の［買った］［見送り］（v0.99.132） =====
      enqueueSmokeAsyncTest('ST-729', function() {
