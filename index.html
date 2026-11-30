@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.155 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.156 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.155';
+    const APP_VERSION = 'v0.99.156';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -60213,7 +60213,7 @@ function openKoyomiSkyView() {
         var h = koyomiStarHorizon(st[0] / 100, st[1] / 100, ms, geo.lat, geo.lng), v = _koyomiSkyVec(THREE, h.alt, h.az, SKY_R);
         starPos[i * 3] = v.x; starPos[i * 3 + 1] = v.y; starPos[i * 3 + 2] = v.z;
         // 地平線の近くは、空気が厚くて暗く見える
-        starAlpha[i] = Math.max(0.25, Math.min(1, 1.1 - (st[2] / 10) * 0.16)) * Math.max(0.15, Math.min(1, h.alt / 10));
+        starAlpha[i] = Math.max(0.25, Math.min(1, 1.1 - (st[2] / 10) * 0.16)) * (fxShowBelow ? 0.9 : Math.max(0.15, Math.min(1, h.alt / 10)));   // 地面を外しているときは、地平線の下の星もふつうに
       });
       if (algolIdx >= 0) {   // アルゴルは、いまの明るさで描く
         var am = koyomiAlgolMag(ms); starSize[algolIdx] = Math.max(1.6, 5.6 - am * 0.95);
@@ -60516,7 +60516,8 @@ function openKoyomiSkyView() {
       if (!fx) return;
       var f = fx; fx = null; f.stopped = true; if (f.raf) cancelAnimationFrame(f.raf); if (f.timer) clearTimeout(f.timer);
       cap.style.display = 'none'; stopBtn.style.display = 'none';
-      if (fxShowBelow) { fxShowBelow = false; groundMat.transparent = false; groundMat.opacity = 1; groundMat.depthWrite = true; }
+      if (fxShowBelow) { fxShowBelow = false; groundMat.transparent = false; groundMat.opacity = 1; groundMat.depthWrite = true; ground.visible = true; hzLine.visible = true; hzGlow.visible = true; }
+      if (f.onStop) { try { f.onStop(); } catch (eS) {} }
       if (yearTrail) yearTrail.visible = false;
       if (f.timeShow) { tRange.value = 0; tOff = rScale === 'night' ? 0 : valToOff(0); tShow(); }
       foldUI(false);
@@ -60594,16 +60595,20 @@ function openKoyomiSkyView() {
     };
     // ⑤ 節気めぐり（太陽の通り道を、次の節気から一周たどる。地平線の下も透かして見せる）
     FX.sekki = function() {
-      var f = fxStart(); fxShowBelow = true; groundMat.transparent = true; groundMat.opacity = 0.35; groundMat.depthWrite = false; place(); draw();
+      // v0.99.156: 【権威】2026-11-30「小寒・大寒で、文字が見えなかったりする」→ 地面を外して地平線の下の空も見せ、いまの目盛りを大きく明るく
+      var f = fxStart(); fxShowBelow = true; ground.visible = false; hzLine.visible = false; hzGlow.visible = false; place(); draw();
       var nx = koyomiNextSekki(_ms()), k0 = KOYOMI_SEKKI_BY_LON.indexOf(nx.name), n = 0;
-      say('太陽の通り道を、次の節気から一周たどります（地面を透かして、地平線の下も見せます）');
+      var hilite = function(k) { sekkiMarks.forEach(function(m, j) { var on = j === k; if (!m.base) m.base = m.sp.scale.clone(); m.sp.scale.copy(m.base).multiplyScalar(on ? 2.4 : 1); m.sp.material.opacity = (k < 0) ? 0.7 : (on ? 1 : 0.35); }); };
+      f.onStop = function() { hilite(-1); };
+      say('太陽の通り道を、次の節気から一周たどります（地面を外して、地平線の下の空も見せます）');
       var next = function() {
         if (n >= 24) { say('一周しました。太陽はこの道を、1年かけて進みます'); wait(f, 3000, fxStop); return; }
         var k = (k0 + n++) % 24, jd = _ms() / 86400000 + 2440587.5, h = _koyomiEclToHorizon(k * 15, 0, jd, geo.lat, geo.lng, 0), t = koyomiSekkiDateAfter(_ms(), k * 15), d = new Date(t);
         // 地平線の下の目盛りは、真下まで向かない（-30°まで）。見えていないことを字幕で言う
-        aimTo(f, h.az, Math.max(-30, Math.min(75, h.alt)), 55, n === 1 ? 2000 : 1100, function() {
+        hilite(k);
+        aimTo(f, h.az, Math.max(-70, Math.min(75, h.alt)), 55, n === 1 ? 2000 : 1300, function() {
           say('<b>' + KOYOMI_SEKKI_BY_LON[k] + '</b><span style="font-size:0.8em;opacity:0.8;">（' + KOYOMI_SEKKI_READ[k] + '）</span>　' + (d.getMonth() + 1) + '月' + d.getDate() + '日' + (h.alt < 0 ? '<span style="font-size:0.8em;opacity:0.75;">（いまは地平線の下）</span>' : '') + '<br><span style="font-size:0.9em;">' + KOYOMI_SEKKI_NOTE[k] + '</span>');
-          wait(f, 1900, next);
+          wait(f, 2600, next);
         });
       };
       wait(f, 1500, next);
@@ -60781,36 +60786,46 @@ function openKoyomiSkyView() {
       b.onclick = fn; tq.bt.appendChild(b);
     };
     var tourToken = null;
-    cvEl.addEventListener('pointerdown', function() { if (tourToken) tourToken.stopped = true; });   // 見回したいときは、カメラの動きだけ止める
+    var tourPause = function() {};
+    cvEl.addEventListener('pointerdown', function() { if (tourToken) tourToken.stopped = true; tourPause(); });   // 空に触れたら一時停止（見回せる）
     var setTourMode = function(on) {
       inTour = on;
       tourBtn.style.display = on ? 'none' : ''; toolBtn.style.display = on ? 'none' : '';
       if (on) { showTools(false); menu.style.display = 'none'; hideCard(); }
       tbox.style.display = on ? 'block' : 'none';
     };
-    var endTour = function() { setTourMode(false); tOff = 0; tRange.value = 0; tShow(); place(); draw(); };
+    var endTour = function() { setTourMode(false); tourPause = function() {}; tOff = 0; tRange.value = 0; tShow(); place(); draw(); };
     var startTour = function(id) {
       fxStop();
       if (id !== 'tonight') { FX[id](); return; }
-      var steps = koyomiTourSteps(Date.now(), geo.lat, geo.lng, geo.here), i = 0;
+      // v0.99.156: 【権威】2026-11-30「いちいちクリックしなきゃいけない紙芝居風。全部全自動で、クリックもさせないで。再生、動画みたいに」
+      //   → 動画のように自動で進む。読む時間は文の長さで決める。空に触れたら一時停止（見回せる）、「▶ つづける」で再開
+      var steps = koyomiTourSteps(Date.now(), geo.lat, geo.lng, geo.here), i = 0, timer = null, paused = false;
       setTourMode(true);
-      var show = function() {
-        var st = steps[i];
-        tq.no.textContent = '🌙 今夜の空ツアー　' + (i + 1) + ' / ' + steps.length;
-        tq.tx.innerHTML = st.text; tq.bt.innerHTML = '';
-        tOff = st.at ? Math.round((st.at - Date.now()) / 60000) : 0; tShow(); place();
-        if (tourToken) tourToken.stopped = true;
-        tourToken = {}; aimTo(tourToken, st.aim.az, Math.max(3, Math.min(75, st.aim.alt)), st.fov || 60, 1600, null);
-        if (st.last) {
+      var readMs = function(st) { var n = String(st.text).replace(/<[^>]+>/g, '').length; return Math.max(4500, Math.min(11000, 2200 + n * 95)); };
+      var bar = function(ms0) { tq.no.innerHTML = '🌙 今夜の空ツアー　' + (i + 1) + ' / ' + steps.length + '<div style="height:3px;background:rgba(255,255,255,0.15);border-radius:2px;margin-top:5px;overflow:hidden;"><div data-t="pg" style="height:100%;width:0;background:#f0ce78;transition:width ' + (ms0 / 1000) + 's linear;"></div></div>'; var pg = tq.no.querySelector('[data-t=pg]'); requestAnimationFrame(function() { requestAnimationFrame(function() { if (pg) pg.style.width = '100%'; }); }); };
+      var ctrl = function() {
+        tq.bt.innerHTML = '';
+        if (steps[i].last && !paused) {
           tBtn('ゆっくり眺める', true, endTour);
           tBtn('ほかのツアー', false, function() { endTour(); menu.style.display = 'block'; });
-          tBtn('もう一度', false, function() { i = 0; show(); });
-        } else {
-          if (i > 0) tBtn('◀ 戻る', false, function() { i--; show(); });
+          tBtn('もう一度', false, function() { i = 0; paused = false; show(); });
+        } else if (paused) {
           tBtn('ゆっくり眺める', false, endTour);
-          tBtn('次へ ▶', true, function() { i++; show(); });
-        }
+          tBtn('▶ つづける', true, function() { paused = false; show(); });
+        } else tBtn('■ とめる', false, endTour);
       };
+      var show = function() {
+        var st = steps[i]; clearTimeout(timer);
+        tq.tx.innerHTML = st.text;
+        tOff = st.at ? Math.round((st.at - Date.now()) / 60000) : 0; tShow(); place();
+        if (tourToken) tourToken.stopped = true;
+        tourToken = {}; aimTo(tourToken, st.aim.az, Math.max(3, Math.min(75, st.aim.alt)), st.fov || 60, 1800, null);
+        var d = readMs(st); bar(st.last ? 0.01 : d); ctrl();
+        if (!st.last) timer = setTimeout(function() { if (inTour && !paused) { i++; show(); } }, d + 1800);
+      };
+      tourPause = function() { if (!inTour || paused || steps[i].last) return; paused = true; clearTimeout(timer); tq.no.innerHTML = '⏸ 一時停止中　' + (i + 1) + ' / ' + steps.length + '（空を見回せます）'; ctrl(); };
+      cleanup.push(function() { clearTimeout(timer); });
       show();
     };
     // ほかのツアー（番組）を見ている間は、ボタンをしまう
@@ -64284,6 +64299,17 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.156', date: '2026-11-30',
+    items: [
+      { icon:'▶️', t:'今夜の空ツアーが、動画のように自動で進むようにしました',
+        before:'ひとつ見るたびに「次へ」を押す、紙芝居のような進み方でした',
+        after:'押さなくても、文の長さに合わせて自動で次へ進みます。空に触れると一時停止して見回せ、「▶ つづける」で再開します' },
+      { icon:'🌏', t:'二十四節気めぐりツアーで、地平線の下の目盛りも読めるようにしました',
+        before:'小寒や大寒など地平線の下の目盛りは、地面に隠れて字が見えませんでした',
+        after:'このツアーの間だけ地面を外して、地平線の下の空も見せます。いま案内している目盛りは大きく明るく、ほかは控えめにしました' }
+    ]
+  },
   {
     ver: 'v0.99.155', date: '2026-11-30',
     items: [
@@ -103665,6 +103691,19 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-751: 今夜の空ツアーは動画のように自動で進み、節気めぐりは地平線の下の目盛りも読める（v0.99.156） =====
+     // 【権威】2026-11-30「いちいちクリックしなきゃいけない紙芝居風。全自動で、再生、動画みたいに」「小寒・大寒で文字が見えなかったりする」
+     try {
+       var _x751 = [], _src751 = String(openKoyomiSkyView);
+       if (/tBtn\('次へ ▶'/.test(_src751)) _x751.push('「次へ」で進む形が残っている');
+       if (!/timer = setTimeout\(function\(\) \{ if \(inTour && !paused\)/.test(_src751)) _x751.push('自動で進まない');
+       if (!/▶ つづける/.test(_src751) || !/tourPause\(\)/.test(_src751)) _x751.push('触ると一時停止・つづける');
+       var _sk = _src751.slice(_src751.indexOf('FX.sekki = function'), _src751.indexOf('FX.day = function'));
+       if (!/ground\.visible = false/.test(_sk) || !/hilite\(k\)/.test(_sk) || !/Math\.max\(-70/.test(_sk)) _x751.push('節気めぐりで地平線の下が見えない');
+       if (!/ground\.visible = true/.test(_src751)) _x751.push('地面を戻さない');
+       _x751.length === 0 ? ok('ST-751: 今夜の空ツアーは自動で進み（触ると一時停止）、節気めぐりは地面を外して、いまの目盛りを大きく見せる') : ng('ST-751: ツアーの自動再生・節気めぐり', _x751.join(','));
+     } catch (e) { ng('ST-751: 例外', e.message); }
 
      // ===== ST-750: 今夜の空ツアー（自動で始まり、次へで進み、本物の空へ送り出して終わる）（v0.99.155） =====
      // 【権威】2026-11-30「ツアーコンダクターのコンセプト」「自動で始まって（B）」「“ひとりで見る”は寂しいからダメ」
