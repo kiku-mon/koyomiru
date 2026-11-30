@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.138 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.139 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.138';
+    const APP_VERSION = 'v0.99.139';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -62731,6 +62731,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
   {
+    ver: 'v0.99.139', date: '2026-11-30',
+    items: [
+      { icon:'🔄', t:'「更新を確認」を押したとき、結果がはっきり出るようにしました',
+        before:'「新しい版を確かめています」と出たあと、何も言わずに消えることがありました',
+        after:'新しい版があれば「v0.99.138 → v0.99.139」のように番号を並べて出し、そのまま読み込むボタンも付けました。最新なら緑で「最新版です」と出ます。時間がかかるときは「まだ確かめています」と出ます' }
+    ]
+  },
+  {
     ver: 'v0.99.138', date: '2026-11-30',
     items: [
       { icon:'🌸', t:'季節の風だよりの「全部めくる」を、上にも置きました',
@@ -69273,16 +69281,18 @@ function _checkForNewVersion(byHand) {
     var now = Date.now();
     if (window._verCheckedAt && now - window._verCheckedAt < _VER_CHECK_MIN_INTERVAL) return;
     window._verCheckedAt = now;
-    if (window._isTesting || window._smokeTestRunning) return;
+    if (window._isTesting || (window._smokeTestRunning && !byHand)) return;   // v0.99.139: 押したときは、テストの印が残っていても確かめる
     // v0.99.59: 【不具合】2026-11-21「更新を押すと『新しい版を確かめています』が出たあと、静かに消えて何も出ない」
     //   原因：サーバーが返事をしない・失敗を返す・中身が途中までのときに、何も言わずに終わっていた（押した以上、必ず返事をする＝第7条に反していた）
     //   → 20秒で打ち切る。どの失敗でも、押したときは理由を短く知らせる
     var _say = function(t) { if (byHand && typeof showToast === 'function') showToast(t, { type: 'warn' }); };
     var _ac = (typeof AbortController === 'function') ? new AbortController() : null;
     var _to = setTimeout(function() { try { if (_ac) _ac.abort(); } catch (e) {} }, 20000);
+    var _slow = byHand ? setTimeout(function() { _say('⏳ まだ確かめています（電波の具合かもしれません）…'); }, 6000) : null;   // v0.99.139: 黙って長く待たせない
     fetch('index.html?_v=' + now, _ac ? { cache: 'no-store', signal: _ac.signal } : { cache: 'no-store' })
-      .then(function(r) { clearTimeout(_to); if (!r.ok) { _say('⚠️ サーバーから正しい返事がありませんでした（' + r.status + '）。少し待ってから、もう一度お試しください'); return null; } return r.text(); })
+      .then(function(r) { clearTimeout(_to); if (!r.ok && _slow) clearTimeout(_slow); if (!r.ok) { _say('⚠️ サーバーから正しい返事がありませんでした（' + r.status + '）。少し待ってから、もう一度お試しください'); return null; } return r.text(); })
       .then(function(html) {
+        if (_slow) clearTimeout(_slow);
         if (!html) return;
         var m = html.match(/APP_VERSION = '(v[0-9.]+)'/);
         if (!m || !m[1]) { _say('⚠️ 新しい版を読み切れませんでした。少し待ってから、もう一度お試しください'); return; }
@@ -69293,7 +69303,7 @@ function _checkForNewVersion(byHand) {
         var _cmp = _compareVersions(m[1], APP_VERSION);
         if (_cmp === 0) {
           if (byHand && typeof showToast === 'function') {
-            showToast('✅ 最新版です（' + APP_VERSION + '）');
+            showToast('✅ 最新版です（' + APP_VERSION + '）', { type: 'success', duration: 5000 });   // v0.99.139: 結果は緑で長めに
           }
           return;
         }
@@ -69314,16 +69324,22 @@ function _checkForNewVersion(byHand) {
         // 第一・第二の数字（メジャー・マイナー）のどちらかが上がっていれば強制、
         // 第三の数字（パッチ）だけの違いなら、これまでどおり「あとで」を出す。
         var _forced = _isForcedVersionJump(APP_VERSION, m[1]);
+        if (byHand) window._verDismissed = null;
         _showNewVersionBar(m[1], _forced, _newsTopFromHtml(html, m[1]));   // v0.55.9: 新しい版自身のお知らせを添える
+        // v0.99.139: 【権威】2026-11-30「更新をしても、トーストが『確かめています』と言って、そのまま消えて、治ったのかどうか分からない」
+        //   帯がもう出ていた・出せなかったときは何も言わずに終わっていた。押したときは、帯とは別に、必ず結果をトーストで言う（読み込むボタンつき）
+        if (byHand && typeof showToast === 'function') {
+          showToast('🔄 新しい版があります（' + APP_VERSION + ' → ' + m[1] + '）。読み込み直すと最新になります', { type: 'next', duration: 10000, action: { label: '今すぐ読み込む', fn: function() { try { localStorage.setItem('koyomiruShowWhatsNew', String(m[1])); } catch (e) {} location.reload(); } } });
+        }
       })
       .catch(function(e) {
-        clearTimeout(_to);
+        clearTimeout(_to); if (_slow) clearTimeout(_slow);
         console.warn('[版] 確認できませんでした:', e && e.message);
         if (byHand && typeof showToast === 'function') {
           showToast('⚠️ 確かめられませんでした。通信の具合かもしれません', {type:'warn'});
         }
       });
-  } catch (e) {}
+  } catch (e) { if (byHand && typeof showToast === 'function') showToast('⚠️ 確かめられませんでした。少し待ってから、もう一度お試しください', { type: 'warn' }); }
 }
 window._checkForNewVersion = _checkForNewVersion;
 
@@ -101943,6 +101959,37 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-735: 「更新を確認」を押したら、新しい版があっても必ずトーストで結果を言う（v0.99.139） =====
+     // 【権威】2026-11-30「トーストが『確かめています』と言って、そのまま消えて、治ったのかどうか分からない」
+     enqueueSmokeAsyncTest('ST-735', function() { return (async function() {
+       var _sv = { f: window.fetch, t: window.showToast, it: window._isTesting, st: window._smokeTestRunning, ca: window._verCheckedAt, dm: window._verDismissed };
+       var _said = [], _x = [];
+       try {
+         window.showToast = function(m, o) { _said.push(String(m) + (o && o.action ? '[btn]' : '')); };
+         var _mk = function(ver) { return function() { return Promise.resolve({ ok: true, status: 200, text: function() { return Promise.resolve("const APP_VERSION = '" + ver + "';"); } }); }; };
+         var _bar0 = document.getElementById('koyomiruNewVerBar');
+         var _dummy = null;
+         if (!_bar0) { _dummy = document.createElement('div'); _dummy.id = 'koyomiruNewVerBar'; _dummy.style.display = 'none'; document.body.appendChild(_dummy); }   // 帯がもう出ている場合のまね
+         window._isTesting = false; window._smokeTestRunning = true;
+         window.fetch = _mk('v9.0.0'); window._verCheckedAt = 0;
+         _checkForNewVersion(true);
+         await new Promise(function(r) { setTimeout(r, 300); });
+         window._isTesting = _sv.it;
+         if (_dummy) _dummy.remove();
+         if (!_said.some(function(m) { return /新しい版があります/.test(m) && /v9\.0\.0/.test(m) && /\[btn\]/.test(m); })) _x.push('新しい版:' + _said.join('|'));
+         _said = []; window._isTesting = false;
+         window.fetch = _mk(APP_VERSION); window._verCheckedAt = 0;
+         _checkForNewVersion(true);
+         await new Promise(function(r) { setTimeout(r, 300); });
+         window._isTesting = _sv.it;
+         if (!_said.some(function(m) { return /最新版です/.test(m) && m.indexOf(APP_VERSION) !== -1; })) _x.push('最新:' + _said.join('|'));
+       } finally {
+         window._isTesting = _sv.it; window.fetch = _sv.f; window.showToast = _sv.t; window._smokeTestRunning = _sv.st; window._verCheckedAt = _sv.ca; window._verDismissed = _sv.dm;
+         var _rb = document.getElementById('koyomiruNewVerBar'); if (_rb && /v9\.0\.0/.test(_rb.textContent)) _rb.remove();
+       }
+       _x.length === 0 ? ok('ST-735: 「更新を確認」を押すと、新しい版があるときも（帯がもう出ていても）・最新のときも、必ずトーストで結果を言う') : ng('ST-735: 黙って終わる', _x.join(','));
+     })(); });
 
      // ===== ST-734: 季節の風だより：全部めくるは上と下の2つ（v0.99.138） =====
      // 【権威】2026-11-30「全部めくるを、一番トップにも置いておきたい。全部めくるは2個ボタンでいい」
