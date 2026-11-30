@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.154 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.155 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.154';
+    const APP_VERSION = 'v0.99.155';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -59776,6 +59776,70 @@ function koyomiTonightStar(ms, lat, lng) {
 }
 window.koyomiTonightStar = koyomiTonightStar;
 
+// ===== v0.99.155: 今夜の空ツアー（ツアーコンダクターが空を案内する） =====
+// 【権威】2026-11-30「ごちゃごちゃしすぎ。横スライダーバーとか素人には分かんない。ツアーを組んで、ツアーコンダクターのコンセプトで」
+//   「自動で始まって（B）。“ひとりで見る”は寂しいからダメ。ツアーは選べるように。プラネタリウムだよ、いろんなプログラムがある」
+// 中身は、その日・その時刻の空から毎回組む。step: { text, aim: {az, alt}, at: 時刻（null ならいま）, fov }
+var KOYOMI_CONST_NOTE = { Ori: '冬の夜空の主役。まん中に三つ星が並びます', Tau: '赤い1等星アルデバランと、すばるを連れた冬の入口の星座', Gem: 'カストルとポルックス、ふたごの星が並ぶ冬の星座',
+  Leo: '春の夜空の主役。胸に1等星レグルスが光ります', UMa: '北の空のひしゃく星（北斗七星）を持つ大きな熊', Cyg: '夏の夜空の主役。天の川の上を飛ぶ白鳥',
+  Lyr: '織姫星（ベガ）のいる、小さな竪琴の星座', Sco: '夏の南の空に低く横たわる、赤い星アンタレスのさそり', Cas: '北の空のW字。一年中、北極星のまわりを回ります',
+  Peg: '秋の夜空に浮かぶ、大きな四角形' };
+window.KOYOMI_CONST_NOTE = KOYOMI_CONST_NOTE;
+function koyomiTourSteps(ms, lat, lng, here) {
+  var steps = [], b = koyomiSkyBodies(ms, lat, lng), d = new Date(ms), age = _koyomiAgeAt(ms);
+  var hm = function(t) { var x = new Date(t); return x.getHours() + '時' + String(x.getMinutes()).padStart(2, '0') + '分'; };
+  var night = b.sun.alt < -6, place = here ? 'いまいる場所' : '東京';
+  var nx = koyomiNextSekki(ms), nd = new Date(nx.ms), today0 = new Date(ms); today0.setHours(0, 0, 0, 0);
+  var days = Math.round((new Date(nd.getFullYear(), nd.getMonth(), nd.getDate()) - today0) / 86400000);
+  var prevName = KOYOMI_SEKKI_BY_LON[(KOYOMI_SEKKI_BY_LON.indexOf(nx.name) + 23) % 24], prevRead = KOYOMI_SEKKI_READ[KOYOMI_SEKKI_BY_LON.indexOf(prevName)];
+  // 1. ようこそ
+  steps.push({ text: 'ようこそ。いまは ' + (d.getMonth() + 1) + '月' + d.getDate() + '日の ' + hm(ms) + '、' + place + 'の空です。<br>暦の上では「' + prevName + '（' + prevRead + '）」。' + KOYOMI_SEKKI_NOTE[KOYOMI_SEKKI_BY_LON.indexOf(prevName)] + 'です。',
+    aim: b.sun.alt > 0 ? { az: b.sun.az, alt: Math.min(50, b.sun.alt) } : { az: lat >= 0 ? 180 : 0, alt: 35 }, at: null, fov: 80 });
+  // 2. 月
+  if (b.moon.alt > 3) {
+    steps.push({ text: '今夜の主役は、月。' + koyomiDirName(b.moon.az) + 'の空に、' + koyomiMoonPhaseName(age).replace(/（.*$/, '') + 'が出ています（月齢 ' + age.toFixed(1) + '）。' + (b.sun.alt > 0 ? '<br>昼の空でも、月は見えるのです。' : ''),
+      aim: { az: b.moon.az, alt: b.moon.alt }, at: null, fov: 35 });
+  } else {
+    var mr = koyomiNextCrossing('moon', ms, lat, lng, true);
+    if (mr && mr.ms - ms < 14 * 3600000) {
+      var ag2 = _koyomiAgeAt(mr.ms);
+      steps.push({ text: '今夜の主役は、月。' + hm(mr.ms) + 'ごろ、' + koyomiDirName(mr.az) + 'の地平線から昇ってきます。<br>' + koyomiMoonPhaseName(ag2).replace(/（.*$/, '') + 'です。時計を進めて、昇るところを見てみましょう。',
+        aim: { az: mr.az, alt: 6 }, at: mr.ms + 25 * 60000, fov: 45 });
+    } else steps.push({ text: 'いまは新月のころで、夜に月は出ていません。<br>月のない夜は、星がいちばんきれいに見える夜です。', aim: { az: lat >= 0 ? 180 : 0, alt: 45 }, at: null, fov: 80 });
+  }
+  if (night || b.sun.alt < -3) {
+    // 3. 惑星（いちばん高いもの）
+    var pl = koyomiPlanetsHorizon(ms, lat, lng).filter(function(p) { return p.alt > 8; }).sort(function(x, y) { return y.alt - x.alt; })[0];
+    if (pl) steps.push({ text: koyomiDirName(pl.az) + 'の空の明るい星は、' + pl.name + '。<br>' + KOYOMI_PLANET_NOTE[pl.id] + '。地球から約' + (pl.dist * 1.496).toFixed(1) + '億kmのところにいます。',
+      aim: { az: pl.az, alt: pl.alt }, at: null, fov: 40 });
+    // 4. 季節の星座
+    var fam = ['Ori', 'Sco', 'Cyg', 'Cas', 'UMa', 'Leo', 'Tau', 'Lyr', 'Gem', 'Peg'], best = null;
+    (typeof KOYOMI_STAR_DATA !== 'undefined' ? KOYOMI_STAR_DATA.c : []).forEach(function(c) {
+      if (fam.indexOf(c[0]) === -1) return;
+      var h = koyomiStarHorizon(c[2] / 100, c[3] / 100, ms, lat, lng);
+      if (h.alt > 15 && (!best || h.alt > best.alt)) best = { alt: h.alt, az: h.az, name: c[1], id: c[0] };
+    });
+    if (best) steps.push({ text: koyomiDirName(best.az) + 'の空には、' + best.name + '。<br>' + KOYOMI_CONST_NOTE[best.id] + '。', aim: { az: best.az, alt: best.alt }, at: null, fov: 60 });
+    // 5. アルゴル（今夜、暗くなるなら）
+    var am = koyomiAlgolNearestMin(ms); if (am < ms) am += KOYOMI_ALGOL_P * 86400000;
+    var ah = koyomiStarHorizon(47.04, 40.96, am, lat, lng);
+    if (am - ms < 12 * 3600000 && ah.alt > 10 && koyomiSkyBodies(am, lat, lng).sun.alt < -6)
+      steps.push({ text: 'ペルセウス座のアルゴルは、' + hm(am) + 'ごろにいちばん暗くなります。<br>2つの星が回り合い、暗い星が前を横切るのです。2.1等から3.4等へ。', aim: { az: ah.az, alt: ah.alt }, at: am, fov: 45 });
+  }
+  // 6. 季節（太陽の通り道と、次の節気）
+  var jd = ms / 86400000 + 2440587.5, top = null;
+  for (var L = 0; L < 360; L += 10) { var hh = _koyomiEclToHorizon(L, 0, jd, lat, lng, 0); if (!top || hh.alt > top.alt) top = hh; }
+  steps.push({ text: '金色の線は、太陽の通り道。太陽はこの道を、1年かけて一周します。<br>次の「' + nx.name + '（' + KOYOMI_SEKKI_READ[KOYOMI_SEKKI_BY_LON.indexOf(nx.name)] + '）」まで、あと' + days + '日。' + KOYOMI_SEKKI_NOTE[KOYOMI_SEKKI_BY_LON.indexOf(nx.name)] + 'です。',
+    aim: { az: top.az, alt: Math.min(60, top.alt) }, at: null, fov: 85 });
+  // 7. しめくくり（本物の空へ送り出す）
+  var goal = steps[1] && steps[1].aim ? steps[1] : steps[0];
+  steps.push({ text: (b.sun.alt > 0 ? '今日の空の案内は、ここまでです。<br>夜になったら、外で空を見上げてみてください。' :
+      '今夜の空の案内は、ここまでです。<br>よかったら外に出て、' + koyomiDirName(goal.aim.az) + 'の空を見上げてみてください。今夜しか会えない空です。'),
+    aim: goal.aim, at: goal.at, fov: 70, last: true });
+  return steps;
+}
+window.koyomiTourSteps = koyomiTourSteps;
+
 // ---- 空の色（太陽の高さで決める。上の色・地平線の色） ----
 // 昼・日の出と日の入りの前後（金色の時間）・薄明（市民・航海）・夜の色を、太陽の高さでなめらかにつなぐ
 var _KOYOMI_SKY_STOPS = [
@@ -60029,7 +60093,7 @@ function openKoyomiSkyView() {
       '<div style="text-align:center;margin-top:14px;"><button type="button" id="koyomiSkyHelpClose" ' +
         'style="padding:8px 22px;border-radius:18px;border:1px solid rgba(240,206,120,0.6);background:transparent;color:#f0ce78;font-family:inherit;cursor:pointer;">とじる</button></div>';
     pn.querySelector('#koyomiSkyHelpClose').onclick = function() { pn.style.display = 'none'; };
-    // v0.99.153: 演出は「🎬 演出」へ戻した（ここには置かない）
+    // v0.99.153〜155: 演出（ツアー）は「🧭 ツアー」の番組表にまとめた（ここには置かない）
     pn.style.display = 'block';
   };
   var onKey = function(e) { if (e.key === 'Escape') close(); };
@@ -60617,7 +60681,7 @@ function openKoyomiSkyView() {
     playBtn = document.createElement('button'); playBtn.type = 'button'; playBtn.textContent = '▶ 早回し';
     playBtn.style.cssText = 'margin-left:auto;height:30px;padding:0 12px;border-radius:15px;border:1px solid rgba(240,206,120,0.6);background:rgba(0,0,0,0.35);color:#f0ce78;font-size:0.8em;cursor:pointer;font-family:inherit;';
     playBtn.onclick = function() { ({ night: FX.day, month: FX.month, year: FX.year })[rScale](); };
-    // v0.99.153: 【権威】2026-11-30「早回しとか分かんない。演出でよかった。演出っていう言葉遣い分かりやすい」→ 早回しは「🎬 演出」の中へ
+    // v0.99.153: 【権威】2026-11-30「早回しとか分かんない。演出でよかった。演出っていう言葉遣い分かりやすい」→ 早回しは演出（v0.99.155 からツアー）の中へ
     playBtn.style.display = 'none';
     // 目盛りの値 → 時刻（分）
     var valToOff = function(v) {
@@ -60670,28 +60734,94 @@ function openKoyomiSkyView() {
     tRange.addEventListener('change', function() { onRange(true); });
     ov.querySelector('#koyomiSkyNow').onclick = function() { fxStop(); tRange.value = 0; tOff = rScale === 'night' ? 0 : valToOff(0); tShow(); place(false); draw(); };
     setScale('night');
-    // v0.99.153: 「🎬 演出」を戻す（右上）。6つの演出をここにまとめる
-    var fxBtn = document.createElement('button'); fxBtn.type = 'button'; fxBtn.textContent = '🎬 演出';
-    fxBtn.style.cssText = 'position:absolute;right:12px;top:calc(102px + env(safe-area-inset-top,0px));height:34px;padding:0 14px;border-radius:17px;' +
-      'border:1px solid rgba(255,255,255,0.45);background:rgba(0,0,0,0.45);color:#fff;font-size:0.82em;cursor:pointer;font-family:inherit;';
-    ov.appendChild(fxBtn);
-    var fxMenu = document.createElement('div');
-    fxMenu.style.cssText = 'display:none;position:absolute;right:12px;top:calc(142px + env(safe-area-inset-top,0px));width:min(80vw,290px);background:rgba(12,16,34,0.95);' +
-      'border:1px solid rgba(255,255,255,0.25);border-radius:12px;padding:6px;';
-    [['tonight', '🌟 今夜の見どころめぐり'], ['sekki', '🌏 節気めぐり（太陽の通り道を一周）'], ['year', '☀️ 一年の太陽（冬は低く、夏は高い）'],
-     ['month', '🌙 ひと月の月（満ち欠け）'], ['day', '🕰️ 今日一日の空'], ['around', '🔭 ぐるり一周']].forEach(function(it) {
-      var b = document.createElement('button'); b.type = 'button'; b.textContent = it[1];
-      b.style.cssText = 'display:block;width:100%;text-align:left;padding:11px 12px;border:none;background:transparent;color:#fff;font-size:0.88em;cursor:pointer;font-family:inherit;border-radius:8px;';
-      b.onclick = function() { fxMenu.style.display = 'none'; FX[it[0]](); };
-      fxMenu.appendChild(b);
+    // ===== v0.99.155: ツアー（プラネタリウムの番組のように選べる）と、すっきりした「眺める」画面 =====
+    // 眺める画面で出すのは ✕・🧭 ツアー・🧰 道具 だけ。道具を押したときだけ、目盛り・名前の切り替え・くわしい数字・この空の見方を出す
+    var toolEls = [info, ov.querySelector('#koyomiSkyNames'), ov.querySelector('#koyomiSkyHelp'), ov.querySelector('#koyomiSkyTime'), tabs, ov.querySelector('#koyomiSkyHint')];   // 下を向いたときの「出る時刻」は、道具に入れない
+    var toolsOn = false, inTour = false;
+    var showTools = function(on) {
+      toolsOn = on;
+      toolEls.forEach(function(el) { if (el) { el.style.display = on ? '' : 'none'; } });
+      if (on) { info.style.display = ''; }
+      toolBtn.style.background = on ? 'rgba(240,206,120,0.9)' : 'rgba(0,0,0,0.45)'; toolBtn.style.color = on ? '#1a1a2e' : '#fff';
+    };
+    var mkBtn = function(label, css) { var b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.style.cssText = css; ov.appendChild(b); return b; };
+    var pill = 'height:36px;padding:0 14px;border-radius:18px;border:1px solid rgba(255,255,255,0.45);background:rgba(0,0,0,0.45);color:#fff;font-size:0.84em;cursor:pointer;font-family:inherit;';
+    var tourBtn = mkBtn('🧭 ツアー', 'position:absolute;left:14px;bottom:calc(22px + env(safe-area-inset-bottom,0px));' + pill);
+    var toolBtn = mkBtn('🧰 道具', 'position:absolute;right:14px;bottom:calc(22px + env(safe-area-inset-bottom,0px));' + pill);
+    toolBtn.onclick = function() { showTools(!toolsOn); };
+    // ツアーの番組表
+    var TOURS = [['tonight', '🌙 今夜の空ツアー', 'いつもの番組。今夜の月・星・季節をめぐります'], ['sekki', '🌏 二十四節気めぐりツアー', '太陽の通り道を、目盛りごとに一周'],
+      ['year', '☀️ 一年の太陽ツアー', '冬は低く、夏は高い。季節が生まれるわけ'], ['month', '🌗 ひと月の月ツアー', '30日の満ち欠けを、毎晩の空で'],
+      ['day', '🕰️ 今日一日の空ツアー', '日の出から星の夜まで、南を向いて'], ['around', '🔭 ぐるり一周ツアー', '東・南・西・北の空を、ゆっくり']];
+    var menu = document.createElement('div');
+    menu.style.cssText = 'display:none;position:absolute;left:14px;bottom:calc(66px + env(safe-area-inset-bottom,0px));width:min(86vw,330px);background:rgba(12,16,34,0.96);' +
+      'border:1px solid rgba(255,255,255,0.25);border-radius:14px;padding:6px;';
+    menu.innerHTML = '<div style="color:#f0ce78;font-size:0.8em;padding:6px 10px 2px;">ツアーを選んでください</div>';
+    TOURS.forEach(function(t) {
+      var b = document.createElement('button'); b.type = 'button';
+      b.innerHTML = '<div style="font-size:0.92em;">' + t[1] + '</div><div style="font-size:0.74em;opacity:0.7;margin-top:1px;">' + t[2] + '</div>';
+      b.style.cssText = 'display:block;width:100%;text-align:left;padding:9px 12px;border:none;background:transparent;color:#fff;cursor:pointer;font-family:inherit;border-radius:8px;';
+      b.onclick = function() { menu.style.display = 'none'; startTour(t[0]); };
+      menu.appendChild(b);
     });
-    ov.appendChild(fxMenu);
-    fxBtn.onclick = function() { fxMenu.style.display = fxMenu.style.display === 'block' ? 'none' : 'block'; };
-    // 開いたら、まず「今夜の主役」を一言
-    (function() {
-      var t = koyomiTonightStar(Date.now(), geo.lat, geo.lng); if (!t) return;
-      var f = fxStart({ quick: true }); stopBtn.style.display = 'none'; say('🌟 ' + t); wait(f, 6000, function() { say(''); fx = null; });
-    })();
+    ov.appendChild(menu);
+    tourBtn.onclick = function() { menu.style.display = menu.style.display === 'block' ? 'none' : 'block'; };
+    // 今夜の空ツアー（字幕と「次へ」。自分のペースで進む。指で見回しても、ツアーは終わらない）
+    var tbox = document.createElement('div');
+    tbox.style.cssText = 'display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));width:min(94vw,500px);' +
+      'background:rgba(10,14,30,0.82);border:1px solid rgba(240,206,120,0.45);border-radius:16px;padding:14px 16px 12px;color:#fff;';
+    tbox.innerHTML = '<div data-t="no" style="font-size:0.72em;color:#f0ce78;margin-bottom:4px;"></div><div data-t="tx" style="font-size:0.98em;line-height:1.8;"></div>' +
+      '<div data-t="bt" style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap;"></div>';
+    ov.appendChild(tbox);
+    var tq = { no: tbox.querySelector('[data-t=no]'), tx: tbox.querySelector('[data-t=tx]'), bt: tbox.querySelector('[data-t=bt]') };
+    var tBtn = function(label, primary, fn) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+      b.style.cssText = 'height:40px;padding:0 18px;border-radius:20px;font-size:0.9em;cursor:pointer;font-family:inherit;' +
+        (primary ? 'border:none;background:#f0ce78;color:#1a1a2e;font-weight:700;' : 'border:1px solid rgba(255,255,255,0.4);background:transparent;color:#fff;');
+      b.onclick = fn; tq.bt.appendChild(b);
+    };
+    var tourToken = null;
+    cvEl.addEventListener('pointerdown', function() { if (tourToken) tourToken.stopped = true; });   // 見回したいときは、カメラの動きだけ止める
+    var setTourMode = function(on) {
+      inTour = on;
+      tourBtn.style.display = on ? 'none' : ''; toolBtn.style.display = on ? 'none' : '';
+      if (on) { showTools(false); menu.style.display = 'none'; hideCard(); }
+      tbox.style.display = on ? 'block' : 'none';
+    };
+    var endTour = function() { setTourMode(false); tOff = 0; tRange.value = 0; tShow(); place(); draw(); };
+    var startTour = function(id) {
+      fxStop();
+      if (id !== 'tonight') { FX[id](); return; }
+      var steps = koyomiTourSteps(Date.now(), geo.lat, geo.lng, geo.here), i = 0;
+      setTourMode(true);
+      var show = function() {
+        var st = steps[i];
+        tq.no.textContent = '🌙 今夜の空ツアー　' + (i + 1) + ' / ' + steps.length;
+        tq.tx.innerHTML = st.text; tq.bt.innerHTML = '';
+        tOff = st.at ? Math.round((st.at - Date.now()) / 60000) : 0; tShow(); place();
+        if (tourToken) tourToken.stopped = true;
+        tourToken = {}; aimTo(tourToken, st.aim.az, Math.max(3, Math.min(75, st.aim.alt)), st.fov || 60, 1600, null);
+        if (st.last) {
+          tBtn('ゆっくり眺める', true, endTour);
+          tBtn('ほかのツアー', false, function() { endTour(); menu.style.display = 'block'; });
+          tBtn('もう一度', false, function() { i = 0; show(); });
+        } else {
+          if (i > 0) tBtn('◀ 戻る', false, function() { i--; show(); });
+          tBtn('ゆっくり眺める', false, endTour);
+          tBtn('次へ ▶', true, function() { i++; show(); });
+        }
+      };
+      show();
+    };
+    // ほかのツアー（番組）を見ている間は、ボタンをしまう
+    var _fxStartBase = fxStart;
+    fxStart = function(opts) { var f = _fxStartBase(opts); if (!f.quick) { tourBtn.style.display = 'none'; toolBtn.style.display = 'none'; menu.style.display = 'none'; } return f; };
+    var _fxStopBase = fxStop;
+    fxStop = function() { _fxStopBase(); if (!inTour) { tourBtn.style.display = ''; toolBtn.style.display = ''; if (!toolsOn) showTools(false); } };
+    stopBtn.onclick = fxStop;
+    // 開いたら、今夜の空ツアーが自動で始まる（B）
+    showTools(false);
+    startTour('tonight');
     window._koyomiSkyFx = FX;   // 検査用
     window._koyomiSkyState = { get sun() { return cur.sun; }, get moon() { return cur.moon; }, get yaw() { return yaw; } };
   }).catch(function(e) { console.warn('[今の空] 3Dが読めませんでした:', e && e.message); flat(); });
@@ -64154,6 +64284,17 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.155', date: '2026-11-30',
+    items: [
+      { icon:'🧭', t:'今の空を開くと、「今夜の空ツアー」が始まるようにしました',
+        before:'開くと、目盛りや切り替え、数字の並ぶ説明が一度に出て、何から見ればいいか分かりませんでした',
+        after:'案内役が、今夜の月・明るい惑星・季節の星座・太陽の通り道を、ひとつずつ案内します。「次へ」で自分のペースで進み、最後は「外に出て、この方角の空を見上げてみてください」で終わります。中身は、その日の空から毎回組みます' },
+      { icon:'🔭', t:'ツアーを番組のように選べるようにし、眺める画面をすっきりさせました',
+        before:'演出のメニュー・目盛り・名前の切り替えなど、ボタンがたくさん並んでいました',
+        after:'「🧭 ツアー」から、今夜の空・二十四節気めぐり・一年の太陽・ひと月の月・今日一日の空・ぐるり一周の6つを選べます。眺める画面には、ツアーと「🧰 道具」だけを出し、目盛りや数字は道具を押したときだけ出します' }
+    ]
+  },
   {
     ver: 'v0.99.154', date: '2026-11-30',
     items: [
@@ -103525,6 +103666,29 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        ng('ST-697: 例外', e.message);
      }
 
+     // ===== ST-750: 今夜の空ツアー（自動で始まり、次へで進み、本物の空へ送り出して終わる）（v0.99.155） =====
+     // 【権威】2026-11-30「ツアーコンダクターのコンセプト」「自動で始まって（B）」「“ひとりで見る”は寂しいからダメ」
+     try {
+       var _x750 = [];
+       [[Date.UTC(2026, 10, 30, 10, 40), '夜・月の出前'], [Date.UTC(2026, 10, 30, 3, 0), '昼'], [Date.UTC(2026, 11, 9, 12, 0), '新月の夜'], [Date.UTC(2026, 11, 24, 12, 0), '満月の夜']].forEach(function(c) {
+         var st = koyomiTourSteps(c[0], 35.6, 140.12, false);
+         if (st.length < 3 || st.length > 8) _x750.push(c[1] + 'の数' + st.length);
+         if (!/^ようこそ/.test(st[0].text)) _x750.push(c[1] + 'のはじまり');
+         if (!st[st.length - 1].last || !/案内は、ここまで/.test(st[st.length - 1].text)) _x750.push(c[1] + 'のしめくくり');
+         st.forEach(function(x, i) { if (!x.aim || !isFinite(x.aim.az) || !isFinite(x.aim.alt)) _x750.push(c[1] + 'の' + (i + 1) + 'の向き'); if (/undefined|NaN/.test(x.text)) _x750.push(c[1] + 'の' + (i + 1) + 'の言葉'); });
+       });
+       var _n750 = koyomiTourSteps(Date.UTC(2026, 10, 30, 10, 40), 35.6, 140.12, false).map(function(x) { return x.text; }).join('|');
+       if (!/22時36分ごろ、東北東/.test(_n750)) _x750.push('月の出の案内');
+       if (!/土星/.test(_n750)) _x750.push('惑星の案内');
+       if (!/大雪（たいせつ）」まで、あと7日/.test(_n750)) _x750.push('節気の案内');
+       var _d750 = koyomiTourSteps(Date.UTC(2026, 11, 9, 12, 0), 35.6, 140.12, false).map(function(x) { return x.text; }).join('|');
+       if (!/新月のころ/.test(_d750)) _x750.push('新月の夜の案内');
+       var _src750 = String(openKoyomiSkyView);
+       if (/ひとりで見る/.test(_src750)) _x750.push('「ひとりで見る」が残っている');
+       if (!/startTour\('tonight'\)/.test(_src750) || !/ゆっくり眺める/.test(_src750) || !/🧰 道具/.test(_src750)) _x750.push('自動で始まる・眺める・道具');
+       _x750.length === 0 ? ok('ST-750: 今夜の空ツアーが、夜・昼・新月・満月のどれでも正しく組まれ、自動で始まり、「ゆっくり眺める」で終われる') : ng('ST-750: 今夜の空ツアー', _x750.join(','));
+     } catch (e) { ng('ST-750: 例外', e.message); }
+
      // ===== ST-749: 地面で画面が黒く埋まらない・今日一日の空はカメラを振らない（v0.99.154） =====
      // 【権威】2026-11-30「星空が描画されてないとこがある」「グワーっていった後に、変な風に仕切り直す」
      try {
@@ -103539,14 +103703,14 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _x749.length === 0 ? ok('ST-749: 地平線が画面の下4分の1より上に来ない・地平線に線と帯・今日一日の空は南を向いたまま') : ng('ST-749: 地面・カメラ', _x749.join(','));
      } catch (e) { ng('ST-749: 例外', e.message); }
 
-     // ===== ST-748: 「🎬 演出」に6つの演出をまとめる（v0.99.153） =====
-     // 【権威】2026-11-30「早回しとか分かんない。演出でよかった。演出っていう言葉遣い分かりやすい」
+     // ===== ST-748: ツアーの番組表（v0.99.153 の演出メニューを、v0.99.155 でツアーに） =====
+     // 【権威】2026-11-30「ツアーはなんとかツアーって選べるように。プラネタリウムだよ」
      try {
        var _x748 = [], _src748 = String(openKoyomiSkyView);
-       if (!/🎬 演出/.test(_src748)) _x748.push('演出のボタンがない');
-       ['今夜の見どころめぐり', '節気めぐり', '一年の太陽', 'ひと月の月', '今日一日の空', 'ぐるり一周'].forEach(function(k) { if (_src748.indexOf(k) === -1) _x748.push('無い:' + k); });
+       ['今夜の空ツアー', '二十四節気めぐりツアー', '一年の太陽ツアー', 'ひと月の月ツアー', '今日一日の空ツアー', 'ぐるり一周ツアー'].forEach(function(k) { if (_src748.indexOf(k) === -1) _x748.push('無い:' + k); });
        if (!/playBtn\.style\.display = 'none'/.test(_src748)) _x748.push('早回しのボタンが残っている');
-       _x748.length === 0 ? ok('ST-748: 「🎬 演出」に6つの演出がまとまり、「早回し」のボタンは出ない') : ng('ST-748: 演出', _x748.join(','));
+       if (/textContent = '🎬 演出'/.test(_src748)) _x748.push('演出のボタンが残っている');
+       _x748.length === 0 ? ok('ST-748: ツアーの番組表に6つのツアーがそろう') : ng('ST-748: ツアーの番組表', _x748.join(','));
      } catch (e) { ng('ST-748: 例外', e.message); }
 
      // ===== ST-747: 演出で月や空が見切れない（v0.99.152） =====
