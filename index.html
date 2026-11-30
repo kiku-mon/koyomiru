@@ -3851,6 +3851,17 @@ function _showInviteWelcome() {
     /* v0.56.3: 今日の暦の札。PCは見出しの中、スマホは見出しの下の行 */
     .koyomi-chip-narrow-row { display: none; }
     .koyomi-era-line { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; }
+    /* v0.99.165: 【権威】2026-12-01「一般の人は分かりづらい…ほぼ全員分かんない…チップとかで教えてあげた方が」
+       → 今の空の帯は、右端に「🔭 今の空 ›」をいつも添えて、押せる見た目にする */
+    .koyomi-sky-on { position: relative; padding-right: 88px !important; box-sizing: border-box; }   /* 右の目じるしの分だけあける（左はあけない。文字を削りすぎない） */
+    .koyomi-sky-on::after { content: '🔭 今の空 ›'; position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      font-size: 0.95em; letter-spacing: 0.02em; padding: 1px 8px; border-radius: 999px; line-height: 1.5;
+      background: rgba(255,255,255,0.22); border: 1px solid rgba(255,255,255,0.55); text-shadow: inherit; }
+    .koyomi-sky-hint { display: block; width: max-content; max-width: 92vw; margin: 4px auto 6px; position: relative;
+      background: #102044; color: #fdfbf3; font-size: 0.86em; line-height: 1.5; padding: 8px 34px 8px 12px; border-radius: 10px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.25); cursor: pointer; white-space: normal; text-align: left; }
+    .koyomi-sky-hint::before { content: ''; position: absolute; top: -7px; right: 40px; border: 7px solid transparent; border-top: 0; border-bottom-color: #102044; }
+    .koyomi-sky-hint button { position: absolute; top: 4px; right: 6px; border: none; background: none; color: #fdfbf3; font-size: 1.05em; cursor: pointer; padding: 2px 6px; }
     .koyomi-era-line > div { margin: 0 !important; }
     @media (max-width: 600px) {
       .koyomi-chip-wide { display: none !important; }
@@ -60687,7 +60698,8 @@ function koyomiRefreshSkyStrips() {
     if (window._isTesting) return false;
     var els = _KOYOMI_SKY_LABELS.map(function(id) { return document.getElementById(id); }).filter(Boolean);
     if (!koyomiSkyStripOn()) {
-      els.forEach(function(el) { if (el.dataset.sky) { el.style.backgroundImage = ''; el.style.color = el.dataset.skyColor || ''; el.style.textShadow = ''; el.style.cursor = ''; el.title = ''; delete el.dataset.sky; } });
+      els.forEach(function(el) { el.classList.remove('koyomi-sky-on'); if (el.dataset.sky) { el.style.backgroundImage = ''; el.style.color = el.dataset.skyColor || ''; el.style.textShadow = ''; el.style.cursor = ''; el.title = ''; delete el.dataset.sky; } });
+      koyomiSkyHint(false);
       return false;
     }
     var vis = els.filter(function(el) { return el.offsetWidth > 0; })[0];
@@ -60705,12 +60717,36 @@ function koyomiRefreshSkyStrips() {
       el.style.textShadow = dark ? '0 1px 2px rgba(0,0,0,0.6)' : '0 0 3px rgba(255,255,255,0.9),0 0 6px rgba(255,255,255,0.6)';
       el.style.cursor = 'pointer';
       el.title = '今の空を見る';
+      el.classList.add('koyomi-sky-on');
       if (!el._skyBound) { el._skyBound = true; el.addEventListener('click', function() { if (koyomiSkyStripOn()) openKoyomiSkyView(); }); }
     });
+    koyomiSkyHint(true);
     return true;
   } catch (e) { console.warn('[今の空] 描けませんでした:', e && e.message); return false; }
 }
 window.koyomiRefreshSkyStrips = koyomiRefreshSkyStrips;
+// v0.99.165: はじめての人だけに、帯の下へ吹き出し。一度でも空を開くか ✕ を押せば、もう出さない（この端末に覚える）
+var KOYOMI_SKY_HINT_KEY = 'koyomiSkyHintDone';
+function koyomiSkyHintDone() { try { localStorage.setItem(KOYOMI_SKY_HINT_KEY, '1'); } catch (e) {} var h = document.getElementById('koyomiSkyHint'); if (h) h.remove(); }
+function koyomiSkyHint(show) {
+  var h = document.getElementById('koyomiSkyHint');
+  var done = false; try { done = localStorage.getItem(KOYOMI_SKY_HINT_KEY) === '1'; } catch (e) {}
+  if (!show || done || window._isTesting) { if (h) h.remove(); return false; }
+  var vis = (window._KOYOMI_SKY_LABELS || []).map(function(id) { return document.getElementById(id); }).filter(function(el) { return el && el.offsetWidth > 0; })[0];
+  if (!vis) { if (h) h.remove(); return false; }
+  if (!h) {
+    h = document.createElement('div'); h.id = 'koyomiSkyHint'; h.className = 'koyomi-sky-hint';
+    h.innerHTML = '🌌 この帯を押すと、いまの本物の星空が見られます。<br>星座の神話や、行事のツアーもあります。';
+    var x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', '閉じる');
+    x.onclick = function(ev) { ev.stopPropagation(); koyomiSkyHintDone(); };
+    h.appendChild(x);
+    h.onclick = function() { openKoyomiSkyView(); };
+  }
+  if (h.previousElementSibling !== vis) vis.insertAdjacentElement('afterend', h);   // いま見えている帯のすぐ下へ
+  return true;
+}
+window.koyomiSkyHint = koyomiSkyHint;
+window.koyomiSkyHintDone = koyomiSkyHintDone;
 // 1分に1回だけ描き直す。アプリを離れている間は描かない。戻ったら、すぐ今の空に直す
 (function() {
   var _last = 0;
@@ -60790,6 +60826,7 @@ function koyomiSkyDayBand(nowMs, fromMin, toMin, geo) {
 window.koyomiSkyDayBand = koyomiSkyDayBand;
 function openKoyomiSkyView() {
   if (document.getElementById('koyomiSkyView')) return;
+  try { koyomiSkyHintDone(); } catch (eH) {}   // 一度開いたら、もう吹き出しは出さない
   var geo = koyomiSkyGeo();
   var ov = document.createElement('div');
   ov.id = 'koyomiSkyView';
@@ -65248,6 +65285,9 @@ var _NEWS_DATA = [
   {
     ver: 'v0.99.165', date: '2026-12-01',
     items: [
+      { icon:'🔭', t:'「今の空」の入口を分かりやすくしました',
+        before:'暦の帯の後ろが空の色になっていても、押せることに気づきにくい作りでした',
+        after:'帯の右端に「🔭 今の空 ›」をいつも出します。はじめての人には、帯の下に「この帯を押すと、いまの本物の星空が見られます」と吹き出しを出します（一度空を開くか ✕ で、もう出ません）' },
       { icon:'🧭', t:'ツアーの番組表を、たたまずに全部並べました',
         before:'星座の物語と、ほかの時期の行事のツアーは、押すと開く棚にしまってありました',
         after:'特別番組・いつもの番組・星座の物語（ギリシャ神話）・行事と季節のツアーを、すべて開いたまま並べます。スクロールして、好きな番組を選べます' }
@@ -104727,6 +104767,20 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-760: 今の空の入口の案内（v0.99.165） =====
+     // 【権威】2026-12-01「一般の人は分かりづらい…ほぼ全員分かんない…チップとかで教えてあげた方が」→ 帯に「🔭 今の空 ›」をいつも＋はじめての人に吹き出し
+     try {
+       var _x760 = [], _css760 = Array.prototype.map.call(document.querySelectorAll('style'), function(x) { return x.textContent; }).join('');
+       if (!/\.koyomi-sky-on::after \{ content: '🔭 今の空 ›'/.test(_css760)) _x760.push('帯の目じるし');
+       var _rf = String(koyomiRefreshSkyStrips);
+       if (!/classList\.add\('koyomi-sky-on'\)/.test(_rf) || !/classList\.remove\('koyomi-sky-on'\)/.test(_rf) || !/koyomiSkyHint\(true\)/.test(_rf) || !/koyomiSkyHint\(false\)/.test(_rf)) _x760.push('帯を描く・消すときに目じるしと吹き出しも');
+       if (!/koyomiSkyHintDone\(\)/.test(String(openKoyomiSkyView).slice(0, 300))) _x760.push('空を開いたら、もう出さない');
+       var _hs = String(koyomiSkyHint);
+       if (!/_isTesting/.test(_hs) || !/KOYOMI_SKY_HINT_KEY/.test(_hs) || !/offsetWidth > 0/.test(_hs)) _x760.push('はじめての人に・見えている帯にだけ');
+       if (/showToast|koyomiToast/.test(_hs)) _x760.push('トーストは使わない');
+       _x760.length === 0 ? ok('ST-760: 今の空の帯に「🔭 今の空 ›」がいつも出て、はじめての人には帯の下に吹き出し（空を開くか✕で、もう出ない）') : ng('ST-760: 今の空の入口', _x760.join(','));
+     } catch (e) { ng('ST-760: 例外', e.message); }
 
      // ===== ST-759: 星座の物語（ギリシャ神話）のツアー（v0.99.164） =====
      // 【権威】2026-12-01「スバル…ペルセウス座と、アルゴル星のメデューサ…ギリシャ神話…人気なやつは全部網羅して」
