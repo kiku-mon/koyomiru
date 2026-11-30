@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.145 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.146 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.145';
+    const APP_VERSION = 'v0.99.146';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -59728,12 +59728,22 @@ function _koyomiSkyVec(THREE, alt, az, r) {
   var a = alt * Math.PI / 180, z = az * Math.PI / 180;
   return new THREE.Vector3(Math.cos(a) * Math.sin(z) * r, Math.sin(a) * r, -Math.cos(a) * Math.cos(z) * r);
 }
-function _koyomiSkyInfoHtml(b, geo) {
+// v0.99.146: 時刻の言い方（いま・きょう 22:36・あす 6:30・きのう 18:00）
+function koyomiSkyTimeLabel(ms, nowMs) {
+  if (Math.abs(ms - nowMs) < 150000) return 'いま';
+  var d = new Date(ms), n = new Date(nowMs), d0 = new Date(d.getFullYear(), d.getMonth(), d.getDate()), n0 = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  var k = Math.round((d0 - n0) / 86400000), pre = k === 0 ? 'きょう ' : k === 1 ? 'あす ' : k === -1 ? 'きのう ' : (d.getMonth() + 1) + '月' + d.getDate() + '日 ';
+  return pre + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+window.koyomiSkyTimeLabel = koyomiSkyTimeLabel;
+function _koyomiSkyInfoHtml(b, geo, ms) {
+  ms = ms || Date.now();
   var line = function(icon, name, o, extra) {
     return '<div>' + icon + ' ' + name + '　' + (o.alt > -0.9 ? (koyomiDirName(o.az) + '・高さ ' + Math.round(o.alt) + '°') : '地平線の下（' + koyomiDirName(o.az) + '）') + (extra || '') + '</div>';
   };
-  var age = ''; try { age = '・月齢 ' + calcMoonAgeNAOJ(new Date()).toFixed(1); } catch (e) {}
-  var t = new Date(), hm = t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0');
+  var age = ''; try { age = '・月齢 ' + calcMoonAgeNAOJ(new Date(ms)).toFixed(1); } catch (e) {}
+  var hm = koyomiSkyTimeLabel(ms, Date.now());
+  if (hm === 'いま') { var t = new Date(ms); hm = t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0'); } else hm = '<span style="color:#ffd98a;">' + hm + '</span>';
   return '<div style="font-weight:700;margin-bottom:4px;">' + (geo.here ? 'いまいる場所' : '東京') + 'の空　' + hm + '</div>' +
     line('☀️', '太陽', b.sun) + line('🌙', '月', b.moon, age);
 }
@@ -59751,9 +59761,15 @@ function openKoyomiSkyView() {
       'border-radius:18px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:0.78em;cursor:pointer;font-family:inherit;"></button>' +
     '<button type="button" aria-label="閉じる" id="koyomiSkyClose" style="position:absolute;right:12px;top:calc(10px + env(safe-area-inset-top,0px));width:44px;height:44px;' +
       'border-radius:22px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:1.2em;cursor:pointer;">✕</button>' +
-    '<div id="koyomiSkyHint" style="position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom,0px));text-align:center;color:rgba(255,255,255,0.8);' +
-      'font-size:0.78em;text-shadow:0 1px 3px rgba(0,0,0,0.7);pointer-events:none;">指で見回せます。下を向くと、月と太陽の出る時刻（月の大きさは、見やすく4倍にしています）</div>' +
-    '<div style="position:absolute;right:10px;bottom:calc(4px + env(safe-area-inset-bottom,0px));color:rgba(255,255,255,0.45);font-size:0.62em;pointer-events:none;">星：Hipparcos（XHIP）・星座：d3-celestial</div>';
+    '<div id="koyomiSkyTime" style="position:absolute;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom,0px));width:min(92vw,520px);' +
+      'display:flex;align-items:center;gap:10px;color:#fff;font-size:0.8em;">' +
+      '<span id="koyomiSkyTimeLbl" style="flex:0 0 auto;min-width:6.5em;text-shadow:0 1px 3px rgba(0,0,0,0.8);">いま</span>' +
+      '<input id="koyomiSkyTimeRange" type="range" min="-720" max="1440" step="5" value="0" aria-label="時刻を進める" style="flex:1;accent-color:#e8c069;">' +
+      '<button type="button" id="koyomiSkyNow" style="flex:0 0 auto;height:30px;padding:0 12px;border-radius:15px;border:1px solid rgba(255,255,255,0.35);' +
+        'background:rgba(0,0,0,0.35);color:#fff;font-size:0.95em;cursor:pointer;font-family:inherit;">いま</button></div>' +
+    '<div id="koyomiSkyHint" style="position:absolute;left:0;right:0;bottom:calc(4px + env(safe-area-inset-bottom,0px));text-align:center;color:rgba(255,255,255,0.8);' +
+      'font-size:0.78em;text-shadow:0 1px 3px rgba(0,0,0,0.7);pointer-events:none;">指で見回せます。下の目盛りで時刻を進められます（月は見やすく4倍の大きさ）</div>' +
+    '<div style="position:absolute;right:12px;top:calc(58px + env(safe-area-inset-top,0px));color:rgba(255,255,255,0.45);font-size:0.62em;pointer-events:none;">星：Hipparcos（XHIP）・星座：d3-celestial</div>';
   document.body.appendChild(ov);
   var info = ov.querySelector('#koyomiSkyInfo');
   var cleanup = [];
@@ -59858,7 +59874,8 @@ function openKoyomiSkyView() {
     var waNames = KOYOMI_WA_STAR_NAMES.map(function(w) { return { sp: waSprite(w[0], w[1]), ra: w[2], dec: w[3] }; });
     var venusWa = { '宵の明星': waSprite('宵の明星', 'よいのみょうじょう'), '明けの明星': waSprite('明けの明星', 'あけのみょうじょう') };
     var nameMode = koyomiSkyNameMode();
-    var _ms = function() { return Date.now(); };
+    var tOff = 0;   // v0.99.146: 時刻の目盛りで進めた分（分）
+    var _ms = function() { return Date.now() + tOff * 60000; };
     var placeStars = function(ms) {
       var night = Math.max(0, Math.min(1, (-cur.sun.alt - 5) / 8));
       starMat.uniforms.uOpacity.value = night;
@@ -59942,8 +59959,8 @@ function openKoyomiSkyView() {
     });
     // 今の位置へ動かす
     var cur = b0;
-    var place = function() {
-      cur = koyomiSkyBodies(Date.now(), geo.lat, geo.lng);
+    var place = function(light) {
+      cur = koyomiSkyBodies(_ms(), geo.lat, geo.lng);
       var sv = _koyomiSkyVec(THREE, cur.sun.alt, cur.sun.az, 1);
       U.sunPosition.value.copy(sv);
       var dayK = Math.max(0, Math.min(1, (cur.sun.alt + 8) / 14));
@@ -59953,25 +59970,27 @@ function openKoyomiSkyView() {
       moon.position.copy(mv); moon.visible = cur.moon.alt > -2;
       sunLight.position.copy(mv).add(sv.clone().multiplyScalar(500)); sunLight.target.position.copy(mv);   // 月を、太陽の向きから照らす
       var _seen = placeStars(_ms());
-      var _nx = placeEcliptic(_ms()), _today0 = new Date(); _today0.setHours(0, 0, 0, 0);
+      var _nx = placeEcliptic(_ms()), _today0 = new Date(_ms()); _today0.setHours(0, 0, 0, 0);
       var _nd = new Date(_nx.ms), _nd0 = new Date(_nd.getFullYear(), _nd.getMonth(), _nd.getDate()), _days = Math.round((_nd0 - _today0) / 86400000);
       var _sekkiLine = '<div>🌏 太陽は黄経 ' + Math.floor(_nx.sunLon) + '°　次の節気は ' + _nx.name + '（' + (_nd.getMonth() + 1) + '月' + _nd.getDate() + '日' + (_days > 0 ? '・あと' + _days + '日' : '・きょう') + '）</div>';
-      var _rs = koyomiRiseSetText(_ms(), geo.lat, geo.lng);
-      ground.userData.lines = _rs.map(function(x) { return x.text; });
-      _rs.forEach(function(x) {
-        var mk = riseMarks[x.id];
-        if (!x.up && x.ev) { mk.position.copy(_koyomiSkyVec(THREE, 1.2, x.ev.az, SKY_R - 50)); mk.visible = true; }
-        else mk.visible = false;
-      });
-      if (groundNote) groundNote.innerHTML = ground.userData.lines.map(function(t) { return '<div>' + t + '</div>'; }).join('');
-      info.innerHTML = _koyomiSkyInfoHtml(cur, geo) + (cur.sun.alt < -3 && _seen.length ? '<div>🪐 見えている惑星　' + _seen.join('・') + '</div>' : '') + _sekkiLine;
+      if (!light) {   // 目盛りを動かしている間は、重い「出る時刻」の計算を休む（指を離したら計算する）
+        var _rs = koyomiRiseSetText(_ms(), geo.lat, geo.lng);
+        ground.userData.lines = _rs.map(function(x) { return x.text; });
+        _rs.forEach(function(x) {
+          var mk = riseMarks[x.id];
+          if (!x.up && x.ev) { mk.position.copy(_koyomiSkyVec(THREE, 1.2, x.ev.az, SKY_R - 50)); mk.visible = true; }
+          else mk.visible = false;
+        });
+        if (groundNote) groundNote.innerHTML = ground.userData.lines.map(function(t) { return '<div>' + t + '</div>'; }).join('');
+      }
+      info.innerHTML = _koyomiSkyInfoHtml(cur, geo, _ms()) + (cur.sun.alt < -3 && _seen.length ? '<div>🪐 見えている惑星　' + _seen.join('・') + '</div>' : '') + _sekkiLine;
     };
     place();
     // 向き：明るいほう（夜で月が出ていれば月、昼なら太陽、どちらもなければ南）
     var focus = (cur.sun.alt < 0 && cur.moon.alt > 0) ? cur.moon : (cur.sun.alt > 0 ? cur.sun : { az: 180, alt: 15 });
     var yaw = focus.az, pitch = Math.max(8, Math.min(60, focus.alt));
     var groundNote = document.createElement('div');
-    groundNote.style.cssText = 'position:absolute;left:50%;bottom:calc(46px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(92vw,520px);' +
+    groundNote.style.cssText = 'position:absolute;left:50%;bottom:calc(72px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(92vw,520px);' +
       'background:rgba(10,14,28,0.72);border:1px solid rgba(255,255,255,0.18);border-radius:12px;padding:10px 14px;color:#fff;font-size:0.84em;line-height:1.8;' +
       'pointer-events:none;transition:opacity .25s;opacity:0;';
     ov.appendChild(groundNote);
@@ -59983,6 +60002,16 @@ function openKoyomiSkyView() {
       renderer.render(scene, camera);
     };
     draw();
+    // v0.99.146: 【権威】2026-11-30「指で今日一日を回す」→ 下の目盛りで、きのう12時間前からあす24時間後まで時刻を進める
+    var tRange = ov.querySelector('#koyomiSkyTimeRange'), tLbl = ov.querySelector('#koyomiSkyTimeLbl'), tRaf = 0;
+    var tShow = function() { tLbl.textContent = koyomiSkyTimeLabel(_ms(), Date.now()); };
+    tRange.addEventListener('input', function() {
+      tOff = Number(tRange.value) || 0; tShow();
+      if (!tRaf) tRaf = requestAnimationFrame(function() { tRaf = 0; place(true); draw(); });
+    });
+    tRange.addEventListener('change', function() { tOff = Number(tRange.value) || 0; tShow(); place(false); draw(); });
+    ov.querySelector('#koyomiSkyNow').onclick = function() { tRange.value = 0; tOff = 0; tShow(); place(false); draw(); };
+    tShow();
     // 星の名前の切り替え（星座の名前 ⇔ 日本の星の名前）。選んだほうを覚えておく
     var nmBtn = ov.querySelector('#koyomiSkyNames');
     var nmLabel = function() { nmBtn.textContent = nameMode === 'wa' ? '🏮 日本の星の名前' : '✨ 星座の名前'; };
@@ -63485,6 +63514,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.146', date: '2026-11-30',
+    items: [
+      { icon:'🕰️', t:'今の空で、時刻を進めたり戻したりできるようにしました',
+        before:'今の空は、いまこの瞬間の空だけでした',
+        after:'下の目盛りを指でなぞると、きのうの夕方からあすの夜まで、空が動きます。月が昇ってくるところや、星が回っていくところが見られます。「いま」を押すと戻ります' }
+    ]
+  },
   {
     ver: 'v0.99.145', date: '2026-11-30',
     items: [
@@ -102765,6 +102802,22 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-742: 今の空の時刻の目盛り（v0.99.146） =====
+     // 【権威】2026-11-30「指で今日一日を回す」
+     try {
+       var _x742 = [], _n742 = new Date(2026, 10, 30, 18, 46).getTime();
+       if (koyomiSkyTimeLabel(_n742 + 60000, _n742) !== 'いま') _x742.push('いま');
+       if (koyomiSkyTimeLabel(new Date(2026, 10, 30, 22, 36).getTime(), _n742) !== 'きょう 22:36') _x742.push('きょう');
+       if (koyomiSkyTimeLabel(new Date(2026, 11, 1, 6, 30).getTime(), _n742) !== 'あす 6:30') _x742.push('あす');
+       if (koyomiSkyTimeLabel(new Date(2026, 10, 29, 23, 5).getTime(), _n742) !== 'きのう 23:05') _x742.push('きのう');
+       var _src742 = String(openKoyomiSkyView);
+       if (!/koyomiSkyTimeRange/.test(_src742) || !/min="-720" max="1440"/.test(_src742) || !/Date\.now\(\) \+ tOff \* 60000/.test(_src742)) _x742.push('目盛りがない');
+       // 進めた時刻の空：22:40 には月が地平線の上に出ている（千葉）
+       var _b742 = koyomiSkyBodies(new Date(2026, 10, 30, 22, 40).getTime(), 35.6, 140.12);
+       if (!(_b742.moon.alt > 0)) _x742.push('22:40の月が出ていない');
+       _x742.length === 0 ? ok('ST-742: 時刻の目盛りで、きのう〜あすの空にでき、時刻を「いま・きょう 22:36・あす 6:30」と言える') : ng('ST-742: 時刻の目盛り', _x742.join(','));
+     } catch (e) { ng('ST-742: 例外', e.message); }
 
      // ===== ST-741: 日本の星の名前（読みつき）と、金星の宵・明けの呼び分け（v0.99.145） =====
      // 【権威】2026-11-30「日本の星の名前もやってもらいたい」
