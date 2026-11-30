@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.151 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.152 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.151';
+    const APP_VERSION = 'v0.99.152';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -59674,15 +59674,18 @@ function koyomiTonightStops(ms, lat, lng) {
 }
 window.koyomiTonightStops = koyomiTonightStops;
 // ひと月の月（毎晩、夜のうちでいちばん高く見える時刻）。日の入り後〜明け方の間で探す
+// v0.99.152: 【権威】2026-11-30「演出、途中で切れちゃう。月が映ってるとこもあれば、映んなくなったっていうとこもある」
+//   新月の前後は、暗い時間に月が出ていない。そういう日は、薄明（夕方・明け方）→ 昼の空、の順で、月がいちばん高い時刻を選ぶ（when で言い分ける）
 function koyomiMonthNights(ms, lat, lng, days) {
-  var out = [], d0 = new Date(ms); d0.setHours(18, 0, 0, 0);
+  var out = [], d0 = new Date(ms); d0.setHours(12, 0, 0, 0);
   for (var d = 0; d < (days || 30); d++) {
-    var best = null;
-    for (var h = 0; h <= 12; h += 0.5) {
+    var pick = { night: null, twilight: null, day: null };
+    for (var h = 0; h < 24; h += 0.5) {
       var t = d0.getTime() + d * 86400000 + h * 3600000, b = koyomiSkyBodies(t, lat, lng);
-      if (b.sun.alt > -6) continue;
-      if (!best || b.moon.alt > best.alt) best = { ms: t, alt: b.moon.alt, az: b.moon.az };
+      var w = b.sun.alt < -6 ? 'night' : (b.sun.alt < 0 ? 'twilight' : 'day');
+      if (!pick[w] || b.moon.alt > pick[w].alt) pick[w] = { ms: t, alt: b.moon.alt, az: b.moon.az, when: w };
     }
+    var best = (pick.night && pick.night.alt >= 8) ? pick.night : (pick.twilight && pick.twilight.alt >= 5) ? pick.twilight : [pick.night, pick.twilight, pick.day].filter(Boolean).sort(function(a, b) { return b.alt - a.alt; })[0];
     if (best) out.push(best);
   }
   return out;
@@ -60444,16 +60447,26 @@ function openKoyomiSkyView() {
       if (fxShowBelow) { fxShowBelow = false; groundMat.transparent = false; groundMat.opacity = 1; groundMat.depthWrite = true; }
       if (yearTrail) yearTrail.visible = false;
       if (f.timeShow) { tRange.value = 0; tOff = rScale === 'night' ? 0 : valToOff(0); tShow(); }
+      foldUI(false);
       camera.fov = Math.max(20, Math.min(90, camera.fov)); camera.updateProjectionMatrix();
       place(); draw();
     };
     stopBtn.onclick = fxStop;
     cleanup.push(function() { if (fx) { fx.stopped = true; if (fx.raf) cancelAnimationFrame(fx.raf); if (fx.timer) clearTimeout(fx.timer); } });
-    var fxStart = function(opts) { fxStop(); hideCard(); fx = opts || {}; stopBtn.style.display = 'block'; return fx; };
+    // v0.99.152: 演出の間は、下の操作（ものさし・切り替え・案内）をしまって、空を広く見せる。字幕は一番下へ
+    var foldUI = function(on) {
+      [ov.querySelector('#koyomiSkyTime'), typeof tabs !== 'undefined' ? tabs : null, ov.querySelector('#koyomiSkyHint'), groundNote].forEach(function(el) {
+        if (el) { el.style.transition = 'opacity .4s'; el.style.opacity = on ? '0' : ''; el.style.pointerEvents = on ? 'none' : ''; }
+      });
+      cap.style.bottom = on ? 'calc(26px + env(safe-area-inset-bottom,0px))' : 'calc(128px + env(safe-area-inset-bottom,0px))';
+    };
+    var fxStart = function(opts) { fxStop(); hideCard(); fx = opts || {}; stopBtn.style.display = 'block'; if (!fx.quick) foldUI(true); return fx; };
     var say = function(t) { if (t) { cap.innerHTML = t; cap.style.display = 'block'; } else cap.style.display = 'none'; };
     var ease = function(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; };
     // カメラを向ける（左右は近い回りで）。終わったら done
     var aimTo = function(f, ty, tp, tf, dur, done) {
+      // v0.99.152: 見せたいものは、画面の真ん中より少し上に置く（下の字幕や操作の裏に入らないよう、カメラを少し下に向ける）
+      tp = tp - (tf || camera.fov) * 0.14;
       var y0 = yaw, p0 = pitch, f0 = camera.fov, dy = ((ty - y0) % 360 + 540) % 360 - 180, t0 = performance.now();
       var step = function(now) {
         if (f.stopped) return;
@@ -60515,8 +60528,9 @@ function openKoyomiSkyView() {
       var next = function() {
         if (n >= 24) { say('一周しました。太陽はこの道を、1年かけて進みます'); wait(f, 3000, fxStop); return; }
         var k = (k0 + n++) % 24, jd = _ms() / 86400000 + 2440587.5, h = _koyomiEclToHorizon(k * 15, 0, jd, geo.lat, geo.lng, 0), t = koyomiSekkiDateAfter(_ms(), k * 15), d = new Date(t);
-        aimTo(f, h.az, Math.max(-75, Math.min(75, h.alt)), 50, n === 1 ? 2000 : 1100, function() {
-          say('<b>' + KOYOMI_SEKKI_BY_LON[k] + '</b><span style="font-size:0.8em;opacity:0.8;">（' + KOYOMI_SEKKI_READ[k] + '）</span>　' + (d.getMonth() + 1) + '月' + d.getDate() + '日<br><span style="font-size:0.9em;">' + KOYOMI_SEKKI_NOTE[k] + '</span>');
+        // 地平線の下の目盛りは、真下まで向かない（-30°まで）。見えていないことを字幕で言う
+        aimTo(f, h.az, Math.max(-30, Math.min(75, h.alt)), 55, n === 1 ? 2000 : 1100, function() {
+          say('<b>' + KOYOMI_SEKKI_BY_LON[k] + '</b><span style="font-size:0.8em;opacity:0.8;">（' + KOYOMI_SEKKI_READ[k] + '）</span>　' + (d.getMonth() + 1) + '月' + d.getDate() + '日' + (h.alt < 0 ? '<span style="font-size:0.8em;opacity:0.75;">（いまは地平線の下）</span>' : '') + '<br><span style="font-size:0.9em;">' + KOYOMI_SEKKI_NOTE[k] + '</span>');
           wait(f, 1900, next);
         });
       };
@@ -60545,7 +60559,8 @@ function openKoyomiSkyView() {
           var nt = nights[i++]; tOff = Math.round((nt.ms - Date.now()) / 60000); syncRange(); tShow(); place(true);
           var age = 0; try { age = calcMoonAgeNAOJ(new Date(nt.ms)); } catch (e) {}
           aimTo(f, cur.moon.az, Math.max(5, Math.min(70, cur.moon.alt)), 30, i === 1 ? 1500 : 500, function() {
-            say('ひと月早回し　' + dateLbl(nt.ms) + '<br>🌙 ' + koyomiMoonPhaseName(age) + '（月齢 ' + age.toFixed(1) + '）' + (cur.moon.alt < 0 ? '・この夜は月が出ていません' : ''));
+            var wh = nt.when === 'day' ? '・昼の空の月（夜には出ていません）' : nt.when === 'twilight' ? (new Date(nt.ms).getHours() < 12 ? '・明け方の空' : '・夕方の空') : '';
+            say('ひと月早回し　' + dateLbl(nt.ms) + '<br>🌙 ' + koyomiMoonPhaseName(age) + '（月齢 ' + age.toFixed(1) + '）' + (cur.moon.alt < 0 ? '・この日は月が太陽に近く、見えません' : wh));
             wait(f, 650, next);
           });
         };
@@ -60611,7 +60626,7 @@ function openKoyomiSkyView() {
     var jumpTo = function(m) {
       fxStop(); hideCard();
       tOff = Math.round((m.at - Date.now()) / 60000); syncRange(); tShow(); place(); draw();
-      var f = fxStart(); stopBtn.style.display = 'none';
+      var f = fxStart({ quick: true }); stopBtn.style.display = 'none';
       aimTo(f, m.aim.az, Math.max(5, Math.min(70, m.aim.alt)), 60, 1400, function() { say(m.text); wait(f, 7000, function() { say(''); fx = null; }); });
     };
     var setScale = function(sc) {
@@ -60650,7 +60665,7 @@ function openKoyomiSkyView() {
     // 開いたら、まず「今夜の主役」を一言
     (function() {
       var t = koyomiTonightStar(Date.now(), geo.lat, geo.lng); if (!t) return;
-      var f = fxStart(); stopBtn.style.display = 'none'; say('🌟 ' + t); wait(f, 6000, function() { say(''); fx = null; });
+      var f = fxStart({ quick: true }); stopBtn.style.display = 'none'; say('🌟 ' + t); wait(f, 6000, function() { say(''); fx = null; });
     })();
     window._koyomiSkyFx = FX;   // 検査用
     window._koyomiSkyState = { get sun() { return cur.sun; }, get moon() { return cur.moon; }, get yaw() { return yaw; } };
@@ -64114,6 +64129,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.152', date: '2026-11-30',
+    items: [
+      { icon:'🎬', t:'今の空の演出で、月や空が見切れないようにしました',
+        before:'演出の途中で、月が画面の下の操作に隠れたり、月の出ていない夜で何も映らなくなったりしました',
+        after:'演出の間は下の操作をしまい、見せたいものを画面の真ん中より少し上に置きます。ひと月早回しは、夜に月が出ていない日（新月の前後）は、夕方・明け方・昼の空の月を見せて、そう書きます' }
+    ]
+  },
   {
     ver: 'v0.99.151', date: '2026-11-30',
     items: [
@@ -103458,6 +103481,21 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        ng('ST-697: 例外', e.message);
      }
 
+     // ===== ST-747: 演出で月や空が見切れない（v0.99.152） =====
+     // 【権威】2026-11-30「演出、途中で切れちゃう。下の方が見切れてる。月が映んなくなったところもある」
+     try {
+       var _x747 = [], _mn747 = koyomiMonthNights(Date.UTC(2026, 10, 30, 10, 0), 35.6, 140.12, 30);
+       // 30日すべてで、選んだ時刻に月が地平線の上にある（新月の当日は、太陽に近くて見えなくてもよい：2日まで）
+       var _below = _mn747.filter(function(n) { return n.alt < 0; }).length;
+       if (_below > 2) _x747.push('月の出ていない日が' + _below + '日');
+       if (_mn747.filter(function(n) { return n.when === 'night'; }).length < 18) _x747.push('夜の月が少ない');
+       var _src747 = String(openKoyomiSkyView);
+       if (!/foldUI\(true\)/.test(_src747) || !/foldUI\(false\)/.test(_src747)) _x747.push('演出の間、下の操作をしまわない');
+       if (!/tp = tp - \(tf \|\| camera\.fov\) \* 0\.14/.test(_src747)) _x747.push('見せたいものが真ん中より下');
+       if (/Math\.max\(-75/.test(_src747)) _x747.push('真下まで向く');
+       _x747.length === 0 ? ok('ST-747: ひと月早回しはどの日も月が見える時刻を選び、演出の間は下の操作をしまい、見せたいものを真ん中より上に置く') : ng('ST-747: 演出の見切れ', _x747.join(','));
+     } catch (e) { ng('ST-747: 例外', e.message); }
+
      // ===== ST-746: 季節のものさし（今夜・ひと月・一年。左がいま、右が未来）（v0.99.151） =====
      // 【権威】2026-11-30「今が左、明日が右」「素人は何を見たらいいのか分かんない」「体験から逆算。季節を感じてもらう」→ 開いたら今夜（A）
      try {
@@ -103494,7 +103532,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _st745 = koyomiTonightStops(_ms745, 35.6, 140.12).map(function(x) { return x.kind; });
        ['moonrise', 'planet', 'const'].forEach(function(k) { if (_st745.indexOf(k) === -1) _x745.push('見どころに' + k + 'がない'); });
        var _mn745 = koyomiMonthNights(_ms745, 35.6, 140.12, 30);
-       if (_mn745.length !== 30 || _mn745.some(function(n) { var b = koyomiSkyBodies(n.ms, 35.6, 140.12); return b.sun.alt > -6; })) _x745.push('ひと月の夜');
+       if (_mn745.length !== 30 || _mn745.some(function(n) { var b = koyomiSkyBodies(n.ms, 35.6, 140.12); return n.when === 'night' && b.sun.alt > -6; })) _x745.push('ひと月の夜');
        var _src745 = String(openKoyomiSkyView);
        ['FX.around', 'FX.tonight', 'FX.sekki', 'FX.day', 'FX.month', 'FX.year', "textSprite('月'", 'cardFor', 'fxStop'].forEach(function(k) { if (_src745.indexOf(k) === -1) _x745.push('無い:' + k); });
        _x745.length === 0 ? ok('ST-745: 月と太陽の名札・押すと説明・演出6つがそろい、冬至の日時・月の呼び名・今夜の見どころ・ひと月の夜が正しい') : ng('ST-745: 演出', _x745.join(','));
