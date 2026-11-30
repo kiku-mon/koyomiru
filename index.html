@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.143 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.144 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.143';
+    const APP_VERSION = 'v0.99.144';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -59506,6 +59506,57 @@ function koyomiStarHorizon(raDeg, decDeg, ms, lat, lng) {
 }
 window.koyomiStarHorizon = koyomiStarHorizon;
 
+// ---- 出る・入る時刻（④）と、二十四節気の目盛り（①） ----
+// v0.99.144: 【権威】2026-11-30「下の方にスクロールすると、もう黒い画面になっちゃって、星も何もなくなっちゃう」→ 地面に、月と太陽の出る・入る時刻を出す
+//   「空に二十四節気の目盛り」→ 太陽の通り道（黄道）に24の目盛りと名前を打つ
+// 次に地平線を越える時刻（上の縁が地平線にかかる瞬間）。5分刻みで探して、30秒まで詰める。24時間先までに無ければ null
+function koyomiNextCrossing(body, ms, lat, lng, rising) {
+  var top = function(t) {
+    var b = koyomiSkyBodies(t, lat, lng);
+    // 国立天文台と同じ決め方：大気で浮く分を34分、太陽の半径を16分とみる（太陽は中心が -0.833度のとき）。月は半径が距離で変わる
+    return body === 'sun' ? b.sun.trueAlt + 0.8333 : b.moon.trueAlt + 0.5667 + 0.2725 * 6378.14 / b.moon.distKm * 57.2958 / 1;
+  };
+  var prev = top(ms), step = 5 * 60000;
+  for (var t = ms + step; t <= ms + 26 * 3600000; t += step) {
+    var cur = top(t);
+    if (rising ? (prev < 0 && cur >= 0) : (prev >= 0 && cur < 0)) {
+      var lo = t - step, hi = t;
+      while (hi - lo > 30000) { var mid = (lo + hi) / 2, v = top(mid); if ((v >= 0) === rising) hi = mid; else lo = mid; }
+      var b2 = koyomiSkyBodies(hi, lat, lng);
+      return { ms: hi, az: body === 'sun' ? b2.sun.az : b2.moon.az };
+    }
+    prev = cur;
+  }
+  return null;
+}
+window.koyomiNextCrossing = koyomiNextCrossing;
+var KOYOMI_SEKKI_BY_LON = ['春分','清明','穀雨','立夏','小満','芒種','夏至','小暑','大暑','立秋','処暑','白露','秋分','寒露','霜降','立冬','小雪','大雪','冬至','小寒','大寒','立春','雨水','啓蟄'];
+window.KOYOMI_SEKKI_BY_LON = KOYOMI_SEKKI_BY_LON;
+// 次の節気（太陽の黄経が次の15度の区切りに来る瞬間）
+function koyomiNextSekki(ms) {
+  var lonAt = function(t) { return _koyomiSunApparentLon(t / 86400000 + 2440587.5); };
+  var l0 = lonAt(ms), target = (Math.floor(l0 / 15) + 1) * 15, k = (target / 15) % 24;
+  var diff = function(t) { return ((lonAt(t) - target) % 360 + 540) % 360 - 180; };
+  var lo = ms, hi = ms + 17 * 86400000;
+  for (var i = 0; i < 40; i++) { var mid = (lo + hi) / 2; if (diff(mid) >= 0) hi = mid; else lo = mid; }
+  return { name: KOYOMI_SEKKI_BY_LON[k], lon: target % 360, ms: hi, sunLon: l0 };
+}
+window.koyomiNextSekki = koyomiNextSekki;
+function _koyomiHM(ms) { var d = new Date(ms); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
+// 地面に出す言葉（見えていないとき：いつ・どの方角から昇るか。見えているとき：いつ沈むか）
+function koyomiRiseSetText(ms, lat, lng) {
+  var b = koyomiSkyBodies(ms, lat, lng), out = [];
+  [['moon', '🌙', '月'], ['sun', '☀️', '太陽']].forEach(function(x) {
+    var o = b[x[0]], up = o.trueAlt + (x[0] === 'sun' ? 0.8333 : 0.83) >= 0;
+    var ev = koyomiNextCrossing(x[0], ms, lat, lng, !up);
+    var today = new Date(ms).toDateString(), when = function(e) { return (new Date(e.ms).toDateString() === today ? '' : 'あすの') + _koyomiHM(e.ms) + 'ごろ'; };
+    if (up) out.push({ id: x[0], up: true, text: x[1] + ' ' + x[2] + '　いま' + koyomiDirName(o.az) + 'の空に' + (ev ? '。' + when(ev) + '、' + koyomiDirName(ev.az) + 'に沈みます' : '') , ev: ev });
+    else out.push({ id: x[0], up: false, text: x[1] + ' ' + x[2] + '　いまは' + koyomiDirName(o.az) + 'の地平線の下' + (ev ? '。' + when(ev) + '、' + koyomiDirName(ev.az) + 'から昇ります' : ''), ev: ev });
+  });
+  return out;
+}
+window.koyomiRiseSetText = koyomiRiseSetText;
+
 // ---- 空の色（太陽の高さで決める。上の色・地平線の色） ----
 // 昼・日の出と日の入りの前後（金色の時間）・薄明（市民・航海）・夜の色を、太陽の高さでなめらかにつなぐ
 var _KOYOMI_SKY_STOPS = [
@@ -59677,7 +59728,7 @@ function openKoyomiSkyView() {
     '<button type="button" aria-label="閉じる" id="koyomiSkyClose" style="position:absolute;right:12px;top:calc(10px + env(safe-area-inset-top,0px));width:44px;height:44px;' +
       'border-radius:22px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:1.2em;cursor:pointer;">✕</button>' +
     '<div id="koyomiSkyHint" style="position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom,0px));text-align:center;color:rgba(255,255,255,0.8);' +
-      'font-size:0.78em;text-shadow:0 1px 3px rgba(0,0,0,0.7);pointer-events:none;">指で見回せます（月の大きさは、見やすく4倍にしています）</div>' +
+      'font-size:0.78em;text-shadow:0 1px 3px rgba(0,0,0,0.7);pointer-events:none;">指で見回せます。下を向くと、月と太陽の出る時刻（月の大きさは、見やすく4倍にしています）</div>' +
     '<div style="position:absolute;right:10px;bottom:calc(4px + env(safe-area-inset-bottom,0px));color:rgba(255,255,255,0.45);font-size:0.62em;pointer-events:none;">星：Hipparcos（XHIP）・星座：d3-celestial</div>';
   document.body.appendChild(ov);
   var info = ov.querySelector('#koyomiSkyInfo');
@@ -59801,6 +59852,30 @@ function openKoyomiSkyView() {
       plGeo.attributes.position.needsUpdate = true; plGeo.attributes.aAlpha.needsUpdate = true;
       return pls.filter(function(pl) { return pl.alt > 0.5; }).map(function(pl) { return pl.name; });
     };
+    // v0.99.144: 太陽の通り道（黄道）と二十四節気の目盛り（①）。昼も夜も見える
+    var ECL_N = 180, eclPos = new Float32Array((ECL_N + 1) * 3);
+    var eclGeo = new THREE.BufferGeometry(); eclGeo.setAttribute('position', new THREE.BufferAttribute(eclPos, 3));
+    var eclLine = new THREE.Line(eclGeo, new THREE.LineBasicMaterial({ color: 0xe8c069, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
+    eclLine.frustumCulled = false; scene.add(eclLine);
+    var sekkiMarks = KOYOMI_SEKKI_BY_LON.map(function(nm, k) { var sp = textSprite(nm, 'rgba(240,206,120,0.98)', 24); scene.add(sp); return { sp: sp, lon: k * 15 }; });
+    var placeEcliptic = function(ms) {
+      var jd = ms / 86400000 + 2440587.5;
+      for (var i = 0; i <= ECL_N; i++) {
+        var h = _koyomiEclToHorizon(i * 360 / ECL_N, 0, jd, geo.lat, geo.lng, 0), v = _koyomiSkyVec(THREE, _koyomiRefract(h.alt), h.az, SKY_R - 30);
+        eclPos[i * 3] = v.x; eclPos[i * 3 + 1] = v.y; eclPos[i * 3 + 2] = v.z;
+      }
+      eclGeo.attributes.position.needsUpdate = true;
+      var nx = koyomiNextSekki(ms);
+      sekkiMarks.forEach(function(m) {
+        var h2 = _koyomiEclToHorizon(m.lon, 0, jd, geo.lat, geo.lng, 0), a2 = _koyomiRefract(h2.alt);
+        m.sp.position.copy(_koyomiSkyVec(THREE, a2 + 1.6, h2.az, SKY_R - 40)); m.sp.visible = a2 > 0;
+        m.sp.material.opacity = (m.lon === nx.lon) ? 1 : 0.7;
+      });
+      return nx;
+    };
+    // 地平線の目印（④）：見えていない月・太陽が、どこから何時に昇るか
+    var riseMarks = { moon: textSprite('🌙', '#fff', 30), sun: textSprite('☀️', '#fff', 30) };
+    scene.add(riseMarks.moon); scene.add(riseMarks.sun);
     // 地面
     var groundMat = new THREE.MeshBasicMaterial({ color: 0x1a2416 });
     var ground = new THREE.Mesh(new THREE.CircleGeometry(12000, 64), groundMat); ground.rotation.x = -Math.PI / 2; ground.position.y = -3; scene.add(ground);
@@ -59831,13 +59906,31 @@ function openKoyomiSkyView() {
       moon.position.copy(mv); moon.visible = cur.moon.alt > -2;
       sunLight.position.copy(mv).add(sv.clone().multiplyScalar(500)); sunLight.target.position.copy(mv);   // 月を、太陽の向きから照らす
       var _seen = placeStars(_ms());
-      info.innerHTML = _koyomiSkyInfoHtml(cur, geo) + (cur.sun.alt < -3 && _seen.length ? '<div>🪐 見えている惑星　' + _seen.join('・') + '</div>' : '');
+      var _nx = placeEcliptic(_ms()), _today0 = new Date(); _today0.setHours(0, 0, 0, 0);
+      var _nd = new Date(_nx.ms), _nd0 = new Date(_nd.getFullYear(), _nd.getMonth(), _nd.getDate()), _days = Math.round((_nd0 - _today0) / 86400000);
+      var _sekkiLine = '<div>🌏 太陽は黄経 ' + Math.floor(_nx.sunLon) + '°　次の節気は ' + _nx.name + '（' + (_nd.getMonth() + 1) + '月' + _nd.getDate() + '日' + (_days > 0 ? '・あと' + _days + '日' : '・きょう') + '）</div>';
+      var _rs = koyomiRiseSetText(_ms(), geo.lat, geo.lng);
+      ground.userData.lines = _rs.map(function(x) { return x.text; });
+      _rs.forEach(function(x) {
+        var mk = riseMarks[x.id];
+        if (!x.up && x.ev) { mk.position.copy(_koyomiSkyVec(THREE, 1.2, x.ev.az, SKY_R - 50)); mk.visible = true; }
+        else mk.visible = false;
+      });
+      if (groundNote) groundNote.innerHTML = ground.userData.lines.map(function(t) { return '<div>' + t + '</div>'; }).join('');
+      info.innerHTML = _koyomiSkyInfoHtml(cur, geo) + (cur.sun.alt < -3 && _seen.length ? '<div>🪐 見えている惑星　' + _seen.join('・') + '</div>' : '') + _sekkiLine;
     };
     place();
     // 向き：明るいほう（夜で月が出ていれば月、昼なら太陽、どちらもなければ南）
     var focus = (cur.sun.alt < 0 && cur.moon.alt > 0) ? cur.moon : (cur.sun.alt > 0 ? cur.sun : { az: 180, alt: 15 });
     var yaw = focus.az, pitch = Math.max(8, Math.min(60, focus.alt));
+    var groundNote = document.createElement('div');
+    groundNote.style.cssText = 'position:absolute;left:50%;bottom:calc(46px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(92vw,520px);' +
+      'background:rgba(10,14,28,0.72);border:1px solid rgba(255,255,255,0.18);border-radius:12px;padding:10px 14px;color:#fff;font-size:0.84em;line-height:1.8;' +
+      'pointer-events:none;transition:opacity .25s;opacity:0;';
+    ov.appendChild(groundNote);
+    if (ground.userData.lines) groundNote.innerHTML = ground.userData.lines.map(function(t) { return '<div>' + t + '</div>'; }).join('');
     var draw = function() {
+      groundNote.style.opacity = (pitch < 6) ? '1' : '0';   // 下を向いたら、地面に出る・入る時刻
       var zs = dpr * Math.sqrt(70 / camera.fov); starMat.uniforms.uScale.value = zs; plMat.uniforms.uScale.value = zs;   // 寄ると、星も少し大きく
       camera.lookAt(_koyomiSkyVec(THREE, pitch, yaw, 100));
       renderer.render(scene, camera);
@@ -63336,6 +63429,17 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.144', date: '2026-11-30',
+    items: [
+      { icon:'🌏', t:'今の空に、二十四節気の目盛りを描きました',
+        before:'太陽が1年かけて通る道は、空のどこにも見えませんでした',
+        after:'太陽の通り道を金色の線で描き、立春・春分・夏至…の24の目盛りを打ちました。左上に「太陽は黄経248°　次の節気は大雪（12月7日・あと7日）」のように出ます' },
+      { icon:'🌙', t:'下を向くと、月と太陽の出る時刻が出るようにしました',
+        before:'下を向くと、真っ黒な地面しかありませんでした',
+        after:'「月　いまは北北東の地平線の下。22:36ごろ、東北東から昇ります」のように出ます。昇ってくる方角の地平線には、🌙や☀️の印が立ちます' }
+    ]
+  },
   {
     ver: 'v0.99.143', date: '2026-11-30',
     items: [
@@ -102597,6 +102701,22 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-740: 今の空：月・太陽の出る時刻と、次の節気（v0.99.144） =====
+     // 【権威】2026-11-30「下にスクロールすると黒い画面」「空に二十四節気の目盛り」→ 地面に出る・入る時刻、黄道に24の目盛り
+     // 答えは astropy 8.0（国立天文台と同じ決め方：大気差34分・太陽の半径16分）。千葉（35.6, 140.12）、2026-11-30 18:46 日本時間から
+     try {
+       var _x740 = [], _ms740 = Date.UTC(2026, 10, 30, 9, 46);
+       var _mr = koyomiNextCrossing('moon', _ms740, 35.6, 140.12, true), _sr = koyomiNextCrossing('sun', _ms740, 35.6, 140.12, true);
+       if (!_mr || Math.abs(_mr.ms - Date.UTC(2026, 10, 30, 13, 36, 30)) > 90000 || Math.abs(_mr.az - 76.4) > 0.5) _x740.push('月の出:' + (_mr && new Date(_mr.ms).toISOString()));
+       if (!_sr || Math.abs(_sr.ms - Date.UTC(2026, 10, 30, 21, 30, 15)) > 90000 || Math.abs(_sr.az - 116.5) > 0.5) _x740.push('日の出:' + (_sr && new Date(_sr.ms).toISOString()));
+       var _nx740 = koyomiNextSekki(_ms740);
+       if (_nx740.name !== '大雪' || _nx740.lon !== 255) _x740.push('次の節気:' + _nx740.name);
+       if (KOYOMI_SEKKI_BY_LON.length !== 24 || KOYOMI_SEKKI_BY_LON[0] !== '春分' || KOYOMI_SEKKI_BY_LON[18] !== '冬至' || KOYOMI_SEKKI_BY_LON[21] !== '立春') _x740.push('節気の並び');
+       var _tx740 = koyomiRiseSetText(_ms740, 35.6, 140.12);
+       if (!(_tx740[0].id === 'moon' && !_tx740[0].up && /地平線の下/.test(_tx740[0].text) && /昇ります/.test(_tx740[0].text))) _x740.push('地面の言葉:' + _tx740[0].text);
+       _x740.length === 0 ? ok('ST-740: 月・太陽の出る時刻が国立天文台と同じ決め方で1分半以内・方角0.5度以内、次の節気（大雪）と地面の言葉が合う') : ng('ST-740: 出る時刻・節気がずれている', _x740.join(','));
+     } catch (e) { ng('ST-740: 例外', e.message); }
 
      // ===== ST-739: 今の空の星・惑星・星座が本物（v0.99.143） =====
      // 【権威】2026-11-30「星はいっぱい見えてるけど嘘くさい。そういう嘘はダメ」→ 本物の星・星座・惑星。答えは astropy 8.0（2026-11-30 21:00 日本時間・千葉）
