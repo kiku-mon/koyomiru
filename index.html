@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.153 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.154 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.153';
+    const APP_VERSION = 'v0.99.154';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -60237,6 +60237,18 @@ function openKoyomiSkyView() {
     // 地面
     var groundMat = new THREE.MeshBasicMaterial({ color: 0x1a2416 });
     var ground = new THREE.Mesh(new THREE.CircleGeometry(12000, 64), groundMat); ground.rotation.x = -Math.PI / 2; ground.position.y = -3; scene.add(ground);
+    // v0.99.154: 【権威】2026-11-30「星空が描画されてないとこがある。地平線より下のやつ描画してないでしょ」
+    //   → 地平線より下は地面（本物の空でも星は見えない）。地面だと分かるよう、地平線に線と、うっすら明るい帯を引く
+    var hzPts = []; for (var hi = 0; hi <= 128; hi++) { var ha = hi / 128 * Math.PI * 2; hzPts.push(new THREE.Vector3(Math.sin(ha) * 860, 0, -Math.cos(ha) * 860)); }
+    var hzLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(hzPts), new THREE.LineBasicMaterial({ color: 0x9fb2d6, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false }));
+    hzLine.frustumCulled = false; scene.add(hzLine);
+    var hzGlowMat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(0x3a4a7a) }, uOp: { value: 0.5 } },
+      vertexShader: 'varying float vY; void main(){ vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 uColor; uniform float uOp; varying float vY; void main(){ gl_FragColor = vec4(uColor, (1.0 - vY) * uOp); }',
+      transparent: true, depthWrite: false, side: THREE.BackSide, toneMapped: false
+    });
+    var hzGlow = new THREE.Mesh(new THREE.CylinderGeometry(870, 870, 70, 64, 1, true), hzGlowMat); hzGlow.position.y = 35; hzGlow.frustumCulled = false; scene.add(hzGlow);
     // 月（太陽の向きから光を当てる）
     var MOON_DIST = 800, moonR = MOON_DIST * Math.tan(0.26 * 4 * Math.PI / 180);
     var moon = new THREE.Mesh(new THREE.SphereGeometry(moonR, 48, 32), new THREE.MeshLambertMaterial({ color: 0xe8e4d6, emissive: 0x15171c, toneMapped: false }));
@@ -60260,6 +60272,7 @@ function openKoyomiSkyView() {
       var dayK = Math.max(0, Math.min(1, (cur.sun.alt + 8) / 14));
       renderer.toneMappingExposure = 0.18 + 0.32 * dayK;
       groundMat.color.setRGB(0.07 + 0.05 * dayK, 0.08 + 0.09 * dayK, 0.11 + 0.02 * dayK);   // v0.99.147: 夜の地面は、真っ黒ではなく、ほんのり紺色
+      try { hzGlowMat.uniforms.uColor.value.set(koyomiSkyColors(cur.sun.alt).horizon); hzGlowMat.uniforms.uOp.value = 0.35 + 0.25 * (1 - dayK); } catch (eG) {}
       var mv = _koyomiSkyVec(THREE, cur.moon.alt, cur.moon.az, MOON_DIST);
       moon.position.copy(mv); moon.visible = cur.moon.alt > -2;
       sunLight.position.copy(mv).add(sv.clone().multiplyScalar(500)); sunLight.target.position.copy(mv);   // 月を、太陽の向きから照らす
@@ -60291,8 +60304,11 @@ function openKoyomiSkyView() {
       'pointer-events:none;transition:opacity .25s;opacity:0;';
     ov.appendChild(groundNote);
     if (ground.userData.lines) groundNote.innerHTML = ground.userData.lines.map(function(t) { return '<div>' + t + '</div>'; }).join('');
+    // v0.99.154: 下を向ける限り。地平線が画面の下から4分の1より上に来ないようにする（地面で画面が黒く埋まらない）
+    var pitchFloor = function() { return Math.atan(0.5 * Math.tan(camera.fov / 2 * Math.PI / 180)) * 180 / Math.PI; };
     var draw = function() {
-      groundNote.style.opacity = (pitch < 6) ? '1' : '0';   // 下を向いたら、地面に出る・入る時刻
+      if (!fxShowBelow) pitch = Math.max(pitch, pitchFloor());
+      groundNote.style.opacity = (pitch <= pitchFloor() + 1.5 && !fxShowBelow) ? '1' : '0';   // いちばん下まで向いたら、月と太陽の出る時刻
       var zs = dpr * Math.sqrt(70 / camera.fov); starMat.uniforms.uScale.value = zs; plMat.uniforms.uScale.value = zs;   // 寄ると、星も少し大きく
       camera.lookAt(_koyomiSkyVec(THREE, pitch, yaw, 100));
       camera.updateMatrixWorld();
@@ -60531,11 +60547,10 @@ function openKoyomiSkyView() {
     // ⑥ 一日早回し（24時間を24秒）
     FX.day = function() {
       var f = fxStart(), base = tOff;
-      aimTo(f, 180, 25, 90, 1200, function() {
+      // v0.99.154: 【権威】2026-11-30「グワーっていった後に、変な風に仕切り直す」→ 太陽や月を追わず、南を向いたまま定点で見せる
+      aimTo(f, geo.lat >= 0 ? 180 : 0, 30, 100, 1200, function() {
         flowTime(f, 24000, function(k) { return base + k * 1440; }, function() {
-          var s = cur.sun.alt > 0 ? cur.sun : (cur.moon.alt > 0 ? cur.moon : null);
-          if (s) { var dy = ((s.az - yaw) % 360 + 540) % 360 - 180; yaw = (yaw + dy * 0.03 + 360) % 360; }
-          say('一日早回し　' + dateLbl(_ms()));
+          say('今日一日の空（' + (geo.lat >= 0 ? '南' : '北') + 'を向いて）　' + dateLbl(_ms()));
         }, function() { say('一日が過ぎました'); wait(f, 2000, fxStop); });
       });
     };
@@ -60550,10 +60565,10 @@ function openKoyomiSkyView() {
           if (i >= nights.length) { say('ひと月で、月はひと回り満ち欠けします'); wait(f, 2500, fxStop); return; }
           var nt = nights[i++]; tOff = Math.round((nt.ms - Date.now()) / 60000); syncRange(); tShow(); place(true);
           var age = 0; try { age = calcMoonAgeNAOJ(new Date(nt.ms)); } catch (e) {}
-          aimTo(f, cur.moon.az, Math.max(5, Math.min(70, cur.moon.alt)), 30, i === 1 ? 1500 : 500, function() {
+          aimTo(f, cur.moon.az, Math.max(5, Math.min(70, cur.moon.alt)), 30, i === 1 ? 1500 : 900, function() {   // v0.99.154: 向きを変える動きをゆっくりに
             var wh = nt.when === 'day' ? '・昼の空の月（夜には出ていません）' : nt.when === 'twilight' ? (new Date(nt.ms).getHours() < 12 ? '・明け方の空' : '・夕方の空') : '';
             say('ひと月早回し　' + dateLbl(nt.ms) + '<br>🌙 ' + koyomiMoonPhaseName(age) + '（月齢 ' + age.toFixed(1) + '）' + (cur.moon.alt < 0 ? '・この日は月が太陽に近く、見えません' : wh));
-            wait(f, 650, next);
+            wait(f, 900, next);
           });
         };
         next();
@@ -64139,6 +64154,17 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.154', date: '2026-11-30',
+    items: [
+      { icon:'🌌', t:'今の空で、地面が画面を黒く埋めないようにしました',
+        before:'下を向くと、画面の半分ほどが真っ黒な地面になり、星が描かれていないように見えました',
+        after:'下を向けるのは、地平線が画面の下から4分の1のところまでにしました。地平線には線と、うっすら明るい帯を引いて、ここから下は地面だと分かるようにしました。いちばん下まで向くと、月と太陽の出る時刻が出ます' },
+      { icon:'🕰️', t:'「今日一日の空」で、カメラが急に向きを変えないようにしました',
+        before:'太陽が沈むと、追いかける相手が月に替わって、カメラがぐるっと向きを変えていました',
+        after:'南を向いたまま動かさず、太陽が東から西へ渡り、星が回っていくのを定点で見せます。「ひと月の月」も、向きを変える動きをゆっくりにしました' }
+    ]
+  },
   {
     ver: 'v0.99.153', date: '2026-11-30',
     items: [
@@ -103498,6 +103524,20 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-749: 地面で画面が黒く埋まらない・今日一日の空はカメラを振らない（v0.99.154） =====
+     // 【権威】2026-11-30「星空が描画されてないとこがある」「グワーっていった後に、変な風に仕切り直す」
+     try {
+       var _x749 = [], _src749 = String(openKoyomiSkyView);
+       if (!/pitch = Math\.max\(pitch, pitchFloor\(\)\)/.test(_src749)) _x749.push('下を向く限りがない');
+       // 縦の見える幅60度のとき、下を向ける限りは約16度（地平線が画面の下から4分の1）
+       var _pf = Math.atan(0.5 * Math.tan(30 * Math.PI / 180)) * 180 / Math.PI;
+       if (Math.abs(_pf - 16.1) > 0.3) _x749.push('限りの角度' + _pf.toFixed(1));
+       if (!/hzLine/.test(_src749) || !/hzGlow/.test(_src749)) _x749.push('地平線の線と帯がない');
+       var _day = _src749.slice(_src749.indexOf('FX.day = function'), _src749.indexOf('FX.month = function'));
+       if (/yaw = \(yaw \+ dy/.test(_day)) _x749.push('今日一日の空でカメラが太陽を追う');
+       _x749.length === 0 ? ok('ST-749: 地平線が画面の下4分の1より上に来ない・地平線に線と帯・今日一日の空は南を向いたまま') : ng('ST-749: 地面・カメラ', _x749.join(','));
+     } catch (e) { ng('ST-749: 例外', e.message); }
 
      // ===== ST-748: 「🎬 演出」に6つの演出をまとめる（v0.99.153） =====
      // 【権威】2026-11-30「早回しとか分かんない。演出でよかった。演出っていう言葉遣い分かりやすい」
