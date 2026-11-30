@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.150 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.151 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.150';
+    const APP_VERSION = 'v0.99.151';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -59689,6 +59689,90 @@ function koyomiMonthNights(ms, lat, lng, days) {
 }
 window.koyomiMonthNights = koyomiMonthNights;
 
+// ===== v0.99.151: 季節のものさし（今夜・ひと月・一年） =====
+// 【権威】2026-11-30「素人は何を見たらいいのか分かんない。いじれるからいじってるだけ」「体験からの逆算。季節をやっぱ感じてもらう」
+//   →「今夜（日が沈み、月が昇る）・ひと月（月の満ち欠け）・一年（正午の太陽の高さ）」の3つのものさしを1本の目盛りに。左がいま、右が未来。
+//   目盛りの上に、そのものさしの見どころの印を並べ、押すとその時刻の空へ飛ぶ。開いたら「今夜」から（A）
+// 月と太陽の離れ具合が 0・90・180・270度 になる瞬間（新月・上弦・満月・下弦）
+function koyomiMoonPhaseEvents(ms, days) {
+  var out = [], names = [['🌑', '新月'], ['🌓', '上弦の月'], ['🌕', '満月'], ['🌗', '下弦の月']];
+  var el = function(t) { return koyomiMoonSunElongation(t); }, step = 6 * 3600000, end = ms + days * 86400000;
+  var prev = el(ms);
+  for (var t = ms + step; t <= end; t += step) {
+    var cur = el(t);
+    for (var q = 0; q < 4; q++) {
+      var tg = q * 90, a = ((prev - tg) % 360 + 540) % 360 - 180, b = ((cur - tg) % 360 + 540) % 360 - 180;
+      if (a < 0 && b >= 0 && b - a < 90) {
+        var lo = t - step, hi = t;
+        for (var i = 0; i < 30; i++) { var mid = (lo + hi) / 2, d = ((el(mid) - tg) % 360 + 540) % 360 - 180; if (d >= 0) hi = mid; else lo = mid; }
+        out.push({ ms: hi, icon: names[q][0], name: names[q][1] });
+      }
+    }
+    prev = cur;
+  }
+  return out;
+}
+window.koyomiMoonPhaseEvents = koyomiMoonPhaseEvents;
+// ものさしの印。pos は 0〜1（左がいま）、at は飛ぶ先の時刻、aim は向く方角と高さ
+function koyomiRulerMarks(scale, ms, lat, lng) {
+  var out = [], dLbl = function(t) { var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); };
+  var hm = function(t) { var d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  var noonOf = function(t) { var d = new Date(t); d.setHours(12, 0, 0, 0); return d.getTime(); };
+  if (scale === 'night') {
+    var span = 1440 * 60000, add = function(t, icon, short, text, aim) { if (t && t > ms && t < ms + span) out.push({ pos: (t - ms) / span, at: t, icon: icon, label: short, text: text, aim: aim }); };
+    var ss = koyomiNextCrossing('sun', ms, lat, lng, false), sr = koyomiNextCrossing('sun', ms, lat, lng, true);
+    var mr = koyomiNextCrossing('moon', ms, lat, lng, true), mset = koyomiNextCrossing('moon', ms, lat, lng, false);
+    if (ss) add(ss.ms, '🌅', hm(ss.ms), '🌅 日の入り　' + hm(ss.ms) + '・' + koyomiDirName(ss.az) + 'へ沈みます', { az: ss.az, alt: 5 });
+    if (mr) { var ag = _koyomiAgeAt(mr.ms); add(mr.ms, '🌙', hm(mr.ms), '🌙 月の出　' + hm(mr.ms) + '・' + koyomiDirName(mr.az) + 'から昇ります（' + koyomiMoonPhaseName(ag) + '）。外で、この方角を見てください', { az: mr.az, alt: 5 }); }
+    if (mset) add(mset.ms, '🌙', hm(mset.ms), '🌙 月の入り　' + hm(mset.ms) + '・' + koyomiDirName(mset.az) + 'へ沈みます', { az: mset.az, alt: 5 });
+    var am = koyomiAlgolNearestMin(ms); if (am < ms) am += KOYOMI_ALGOL_P * 86400000;
+    if (am < ms + span) {
+      var ah = koyomiStarHorizon(47.04, 40.96, am, lat, lng), asun = koyomiSkyBodies(am, lat, lng).sun.alt;
+      if (ah.alt > 5 && asun < -6) add(am, '⭐', hm(am), '⭐ アルゴルがいちばん暗くなる　' + hm(am) + '（2.1等 → 3.4等）。ペルセウス座の' + koyomiDirName(ah.az) + 'の空', { az: ah.az, alt: ah.alt });
+    }
+    if (sr) add(sr.ms, '☀️', hm(sr.ms), '☀️ 日の出　' + hm(sr.ms) + '・' + koyomiDirName(sr.az) + 'から昇ります', { az: sr.az, alt: 5 });
+  } else if (scale === 'month') {
+    var span2 = 30 * 86400000;
+    koyomiMoonPhaseEvents(ms, 30).forEach(function(e) {
+      var b = koyomiSkyBodies(e.ms, lat, lng);
+      out.push({ pos: (e.ms - ms) / span2, at: e.ms, icon: e.icon, label: dLbl(e.ms), aim: { az: b.moon.az, alt: Math.max(5, b.moon.alt) },
+        text: e.icon + ' ' + e.name + '　' + dLbl(e.ms) + ' ' + hm(e.ms) + (e.name === '新月' ? '。月は太陽と同じ方向にあって、見えません' : (b.moon.alt < 0 ? '。この時刻、月は地平線の下です' : '')) });
+    });
+    for (var k = 0; k < 24; k++) {
+      var st = koyomiSekkiDateAfter(ms, k * 15);
+      if (st < ms + span2) { var nt = noonOf(st), bs = koyomiSkyBodies(nt, lat, lng);
+        out.push({ pos: (st - ms) / span2, at: nt, icon: '🌏', label: KOYOMI_SEKKI_BY_LON[k], aim: { az: bs.sun.az, alt: Math.max(5, bs.sun.alt) },
+          text: '🌏 ' + KOYOMI_SEKKI_BY_LON[k] + '（' + KOYOMI_SEKKI_READ[k] + '）　' + dLbl(st) + '。' + KOYOMI_SEKKI_NOTE[k] }); }
+    }
+  } else {
+    var span3 = 365 * 86400000;
+    for (var k2 = 0; k2 < 24; k2++) {
+      var st2 = koyomiSekkiDateAfter(ms, k2 * 15), nt2 = noonOf(st2), b2 = koyomiSkyBodies(nt2, lat, lng);
+      out.push({ pos: Math.min(0.999, (st2 - ms) / span3), at: nt2, icon: '', label: KOYOMI_SEKKI_BY_LON[k2], aim: { az: b2.sun.az, alt: Math.max(5, b2.sun.alt) },
+        text: '🌏 ' + KOYOMI_SEKKI_BY_LON[k2] + '（' + KOYOMI_SEKKI_READ[k2] + '）　' + dLbl(st2) + '。' + KOYOMI_SEKKI_NOTE[k2] + '<br>正午の太陽の高さ ' + Math.round(b2.sun.alt) + '°' });
+    }
+  }
+  return out.sort(function(a, b) { return a.pos - b.pos; });
+}
+window.koyomiRulerMarks = koyomiRulerMarks;
+// 開いたときの一言「今夜の主役」
+// 月齢（こよみるの決まりの計算。使えないときは、月と太陽の離れ具合から出す）
+function _koyomiAgeAt(ms) {
+  try { var a = calcMoonAgeNAOJ(new Date(ms)); if (isFinite(a)) return a; } catch (e) {}
+  return koyomiMoonSunElongation(ms) / 360 * 29.530589;
+}
+function koyomiTonightStar(ms, lat, lng) {
+  var b = koyomiSkyBodies(ms, lat, lng), ag = _koyomiAgeAt(ms);
+  var hm = function(t) { var d = new Date(t); return d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); };
+  if (b.moon.alt > 5) return '今夜の主役：' + koyomiDirName(b.moon.az) + 'の空の、' + koyomiMoonPhaseName(ag).replace(/（.*$/, '');
+  var mr = koyomiNextCrossing('moon', ms, lat, lng, true);
+  if (mr && mr.ms - ms < 12 * 3600000) return '今夜の主役：' + hm(mr.ms) + '、' + koyomiDirName(mr.az) + 'から昇る月（' + koyomiMoonPhaseName(ag).replace(/（.*$/, '') + '）';
+  var pl = koyomiPlanetsHorizon(ms, lat, lng).filter(function(p) { return p.alt > 10; })[0];
+  if (pl && b.sun.alt < -6) return '今夜の主役：' + koyomiDirName(pl.az) + 'の空の' + pl.name;
+  return '';
+}
+window.koyomiTonightStar = koyomiTonightStar;
+
 // ---- 空の色（太陽の高さで決める。上の色・地平線の色） ----
 // 昼・日の出と日の入りの前後（金色の時間）・薄明（市民・航海）・夜の色を、太陽の高さでなめらかにつなぐ
 var _KOYOMI_SKY_STOPS = [
@@ -59904,11 +59988,11 @@ function openKoyomiSkyView() {
       '<span id="koyomiSkyTimeLbl" style="flex:0 0 auto;min-width:6.5em;text-shadow:0 1px 3px rgba(0,0,0,0.8);">いま</span>' +
       '<div style="flex:1;display:flex;flex-direction:column;gap:2px;">' +
         '<div id="koyomiSkyTimeBand" style="height:6px;border-radius:3px;margin:0 8px;background:#333;" title="明るいところが昼、暗いところが夜"></div>' +
-        '<input id="koyomiSkyTimeRange" type="range" min="-720" max="1440" step="5" value="0" aria-label="時刻を進める" style="width:100%;margin:0;accent-color:#e8c069;"></div>' +
+        '<input id="koyomiSkyTimeRange" type="range" min="0" max="1440" step="5" value="0" aria-label="時刻を進める" style="width:100%;margin:0;accent-color:#e8c069;"></div>' +
       '<button type="button" id="koyomiSkyNow" style="flex:0 0 auto;height:30px;padding:0 12px;border-radius:15px;border:1px solid rgba(255,255,255,0.35);' +
         'background:rgba(0,0,0,0.35);color:#fff;font-size:0.95em;cursor:pointer;font-family:inherit;">いま</button></div>' +
     '<div id="koyomiSkyHint" style="position:absolute;left:0;right:0;bottom:calc(4px + env(safe-area-inset-bottom,0px));text-align:center;color:rgba(255,255,255,0.8);' +
-      'font-size:0.74em;text-shadow:0 1px 3px rgba(0,0,0,0.7);pointer-events:none;transition:opacity 1s;white-space:nowrap;">指で見回す・下の目盛りで時刻を動かす</div>' +
+      'font-size:0.74em;text-shadow:0 1px 3px rgba(0,0,0,0.7);pointer-events:none;transition:opacity 1s;white-space:nowrap;">指で見回す・下の印を押すと、その時刻の空へ</div>' +
     '<button type="button" id="koyomiSkyHelp" style="position:absolute;right:12px;top:calc(60px + env(safe-area-inset-top,0px));height:34px;padding:0 12px;border-radius:17px;' +
       'border:1px solid rgba(240,206,120,0.6);background:rgba(0,0,0,0.4);color:#f0ce78;font-size:0.78em;cursor:pointer;font-family:inherit;">📖 この空の見方</button>' +
     '<div id="koyomiSkyHelpPanel" style="display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90vw,460px);max-height:76vh;overflow:auto;' +
@@ -59942,6 +60026,15 @@ function openKoyomiSkyView() {
       '<div style="text-align:center;margin-top:14px;"><button type="button" id="koyomiSkyHelpClose" ' +
         'style="padding:8px 22px;border-radius:18px;border:1px solid rgba(240,206,120,0.6);background:transparent;color:#f0ce78;font-family:inherit;cursor:pointer;">とじる</button></div>';
     pn.querySelector('#koyomiSkyHelpClose').onclick = function() { pn.style.display = 'none'; };
+    // v0.99.151: 演出は、ここから「見てみる」（目盛りの早回しに入らないもの）
+    var fxRow = document.createElement('div'); fxRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px;';
+    [['sekki', '🌏 節気めぐりを見る'], ['tonight', '🌟 今夜の見どころめぐり'], ['around', '🔭 ぐるり一周']].forEach(function(it) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = it[1];
+      b.style.cssText = 'padding:7px 12px;border-radius:16px;border:1px solid rgba(240,206,120,0.6);background:rgba(240,206,120,0.12);color:#f0ce78;font-size:0.9em;font-family:inherit;cursor:pointer;';
+      b.onclick = function() { pn.style.display = 'none'; if (window._koyomiSkyFx && window._koyomiSkyFx[it[0]]) window._koyomiSkyFx[it[0]](); };
+      fxRow.appendChild(b);
+    });
+    pn.insertBefore(fxRow, pn.lastElementChild);
     pn.style.display = 'block';
   };
   var onKey = function(e) { if (e.key === 'Escape') close(); };
@@ -60198,7 +60291,7 @@ function openKoyomiSkyView() {
     var focus = (cur.sun.alt < 0 && cur.moon.alt > 0) ? cur.moon : (cur.sun.alt > 0 ? cur.sun : { az: 180, alt: 15 });
     var yaw = focus.az, pitch = Math.max(8, Math.min(60, focus.alt));
     var groundNote = document.createElement('div');
-    groundNote.style.cssText = 'position:absolute;left:50%;bottom:calc(72px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(92vw,520px);' +
+    groundNote.style.cssText = 'position:absolute;left:50%;bottom:calc(128px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(92vw,520px);' +
       'background:rgba(10,14,28,0.72);border:1px solid rgba(255,255,255,0.18);border-radius:12px;padding:10px 14px;color:#fff;font-size:0.84em;line-height:1.8;' +
       'pointer-events:none;transition:opacity .25s;opacity:0;';
     ov.appendChild(groundNote);
@@ -60219,15 +60312,9 @@ function openKoyomiSkyView() {
     // v0.99.146: 【権威】2026-11-30「指で今日一日を回す」→ 下の目盛りで、きのう12時間前からあす24時間後まで時刻を進める
     var tRange = ov.querySelector('#koyomiSkyTimeRange'), tLbl = ov.querySelector('#koyomiSkyTimeLbl'), tRaf = 0;
     var tShow = function() { tLbl.textContent = koyomiSkyTimeLabel(_ms(), Date.now()); };
-    tRange.addEventListener('input', function() {
-      tOff = Number(tRange.value) || 0; tShow();
-      if (!tRaf) tRaf = requestAnimationFrame(function() { tRaf = 0; place(true); draw(); });
-    });
-    tRange.addEventListener('change', function() { tOff = Number(tRange.value) || 0; tShow(); place(false); draw(); });
-    ov.querySelector('#koyomiSkyNow').onclick = function() { tRange.value = 0; tOff = 0; tShow(); place(false); draw(); };
+    // v0.99.151: 目盛りを動かしたときの動きは、下の「季節のものさし」で決める
     tShow();
     // v0.99.149: 【権威】2026-11-30「スライダーで、非常に明るくなったり暗くなったりする」→ 目盛りの上に、昼と夜の帯を出す（どこで明るくなるかが先に分かる）
-    try { ov.querySelector('#koyomiSkyTimeBand').style.background = koyomiSkyDayBand(Date.now(), -720, 1440, geo); } catch (eB) {}
     // 星の名前の切り替え（星座の名前 ⇔ 日本の星の名前）。選んだほうを覚えておく
     var nmBtn = ov.querySelector('#koyomiSkyNames');
     var nmLabel = function() { nmBtn.textContent = nameMode === 'wa' ? '🏮 日本の星の名前' : '✨ 星座の名前'; };
@@ -60284,7 +60371,7 @@ function openKoyomiSkyView() {
     place(); draw();
     // ② 押すと説明カード
     var card = document.createElement('div');
-    card.style.cssText = 'display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));width:min(92vw,460px);' +
+    card.style.cssText = 'display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(128px + env(safe-area-inset-bottom,0px));width:min(92vw,460px);' +
       'background:rgba(12,16,34,0.92);border:1px solid rgba(255,255,255,0.22);border-radius:14px;padding:12px 16px;color:#f4efe2;font-size:0.86em;line-height:1.75;';
     ov.appendChild(card);
     var showCard = function(html) { card.innerHTML = html; card.style.display = 'block'; };
@@ -60342,7 +60429,7 @@ function openKoyomiSkyView() {
     });
     // ③〜⑧ 演出の土台：字幕・とめる・カメラを動かす
     var cap = document.createElement('div');
-    cap.style.cssText = 'display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));width:min(92vw,480px);text-align:center;' +
+    cap.style.cssText = 'display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(128px + env(safe-area-inset-bottom,0px));width:min(92vw,480px);text-align:center;' +
       'background:rgba(8,12,28,0.7);border-radius:12px;padding:10px 14px;color:#fff;font-size:0.92em;line-height:1.7;pointer-events:none;';
     ov.appendChild(cap);
     var stopBtn = document.createElement('button'); stopBtn.type = 'button'; stopBtn.textContent = '■ とめる';
@@ -60356,7 +60443,7 @@ function openKoyomiSkyView() {
       cap.style.display = 'none'; stopBtn.style.display = 'none';
       if (fxShowBelow) { fxShowBelow = false; groundMat.transparent = false; groundMat.opacity = 1; groundMat.depthWrite = true; }
       if (yearTrail) yearTrail.visible = false;
-      if (f.timeShow) { tOff = 0; tRange.value = 0; tShow(); }
+      if (f.timeShow) { tRange.value = 0; tOff = rScale === 'night' ? 0 : valToOff(0); tShow(); }
       camera.fov = Math.max(20, Math.min(90, camera.fov)); camera.updateProjectionMatrix();
       place(); draw();
     };
@@ -60386,7 +60473,7 @@ function openKoyomiSkyView() {
       var step = function(now) {
         if (f.stopped) return;
         var k = Math.min(1, (now - t0) / dur);
-        tOff = offMin(k); tShow(); place(true); if (onFrame) onFrame(k); draw();
+        tOff = offMin(k); syncRange(); tShow(); place(true); if (onFrame) onFrame(k); draw();
         if (k < 1) f.raf = requestAnimationFrame(step); else if (done) done();
       };
       f.raf = requestAnimationFrame(step);
@@ -60455,7 +60542,7 @@ function openKoyomiSkyView() {
         f.timeShow = true;
         var next = function() {
           if (i >= nights.length) { say('ひと月で、月はひと回り満ち欠けします'); wait(f, 2500, fxStop); return; }
-          var nt = nights[i++]; tOff = Math.round((nt.ms - Date.now()) / 60000); tShow(); place(true);
+          var nt = nights[i++]; tOff = Math.round((nt.ms - Date.now()) / 60000); syncRange(); tShow(); place(true);
           var age = 0; try { age = calcMoonAgeNAOJ(new Date(nt.ms)); } catch (e) {}
           aimTo(f, cur.moon.az, Math.max(5, Math.min(70, cur.moon.alt)), 30, i === 1 ? 1500 : 500, function() {
             say('ひと月早回し　' + dateLbl(nt.ms) + '<br>🌙 ' + koyomiMoonPhaseName(age) + '（月齢 ' + age.toFixed(1) + '）' + (cur.moon.alt < 0 ? '・この夜は月が出ていません' : ''));
@@ -60489,23 +60576,82 @@ function openKoyomiSkyView() {
         }, function() { say('冬は低く、夏は高い。この高さの違いが季節を生みます'); wait(f, 3500, fxStop); });
       });
     };
-    // 演出の入口（右上の「🎬 演出」から選ぶ）
-    var fxBtn = document.createElement('button'); fxBtn.type = 'button'; fxBtn.textContent = '🎬 演出';
-    fxBtn.style.cssText = 'position:absolute;right:12px;top:calc(102px + env(safe-area-inset-top,0px));height:34px;padding:0 12px;border-radius:17px;' +
-      'border:1px solid rgba(255,255,255,0.4);background:rgba(0,0,0,0.4);color:#fff;font-size:0.78em;cursor:pointer;font-family:inherit;';
-    ov.appendChild(fxBtn);
-    var fxMenu = document.createElement('div');
-    fxMenu.style.cssText = 'display:none;position:absolute;right:12px;top:calc(142px + env(safe-area-inset-top,0px));width:min(78vw,280px);background:rgba(12,16,34,0.95);' +
-      'border:1px solid rgba(255,255,255,0.25);border-radius:12px;padding:6px;';
-    [['tonight', '🌟 今夜の見どころめぐり'], ['sekki', '🌏 節気めぐり（太陽の通り道）'], ['year', '☀️ 一年早回し（季節が生まれるわけ）'], ['month', '🌙 ひと月早回し（月の満ち欠け）'],
-     ['day', '🕰️ 一日早回し'], ['around', '🔭 ぐるり一周']].forEach(function(it) {
-      var b = document.createElement('button'); b.type = 'button'; b.textContent = it[1];
-      b.style.cssText = 'display:block;width:100%;text-align:left;padding:10px 12px;border:none;background:transparent;color:#fff;font-size:0.86em;cursor:pointer;font-family:inherit;border-radius:8px;';
-      b.onclick = function() { fxMenu.style.display = 'none'; FX[it[0]](); };
-      fxMenu.appendChild(b);
+    // ===== v0.99.151: 季節のものさし（今夜・ひと月・一年）。左がいま、右が未来 =====
+    var rScale = 'night', rMarks = [], rNights = null, rNoon0 = 0;
+    var timeBox = ov.querySelector('#koyomiSkyTime'), bandEl = ov.querySelector('#koyomiSkyTimeBand');
+    var tabs = document.createElement('div');
+    tabs.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));width:min(92vw,520px);display:flex;gap:6px;align-items:center;';
+    ov.appendChild(tabs);
+    var markLayer = document.createElement('div');
+    markLayer.style.cssText = 'position:relative;height:22px;margin:0 8px;';
+    bandEl.parentNode.insertBefore(markLayer, bandEl);
+    var tabBtn = {}, playBtn;
+    [['night', '今夜'], ['month', 'ひと月'], ['year', '一年']].forEach(function(t) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = t[1];
+      b.style.cssText = 'height:30px;padding:0 14px;border-radius:15px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:0.8em;cursor:pointer;font-family:inherit;';
+      b.onclick = function() { fxStop(); setScale(t[0]); };
+      tabs.appendChild(b); tabBtn[t[0]] = b;
     });
-    ov.appendChild(fxMenu);
-    fxBtn.onclick = function() { fxMenu.style.display = fxMenu.style.display === 'block' ? 'none' : 'block'; };
+    playBtn = document.createElement('button'); playBtn.type = 'button'; playBtn.textContent = '▶ 早回し';
+    playBtn.style.cssText = 'margin-left:auto;height:30px;padding:0 12px;border-radius:15px;border:1px solid rgba(240,206,120,0.6);background:rgba(0,0,0,0.35);color:#f0ce78;font-size:0.8em;cursor:pointer;font-family:inherit;';
+    playBtn.onclick = function() { ({ night: FX.day, month: FX.month, year: FX.year })[rScale](); };
+    tabs.appendChild(playBtn);
+    // 目盛りの値 → 時刻（分）
+    var valToOff = function(v) {
+      if (rScale === 'night') return v;
+      if (rScale === 'month') { var n = rNights[Math.max(0, Math.min(rNights.length - 1, v))]; return n ? Math.round((n.ms - Date.now()) / 60000) : 0; }
+      return rNoon0 + v * 1440;
+    };
+    var syncRange = function() {   // 時刻（分）→ 目盛りの値（演出で時刻が動いたとき、つまみも合わせる）
+      var mins = tOff;
+      if (rScale === 'night') tRange.value = Math.max(0, Math.min(1440, mins));
+      else if (rScale === 'month') tRange.value = Math.max(0, Math.min(29, Math.round(mins / 1440)));
+      else tRange.value = Math.max(0, Math.min(364, Math.round((mins - rNoon0) / 1440)));
+    };
+    var jumpTo = function(m) {
+      fxStop(); hideCard();
+      tOff = Math.round((m.at - Date.now()) / 60000); syncRange(); tShow(); place(); draw();
+      var f = fxStart(); stopBtn.style.display = 'none';
+      aimTo(f, m.aim.az, Math.max(5, Math.min(70, m.aim.alt)), 60, 1400, function() { say(m.text); wait(f, 7000, function() { say(''); fx = null; }); });
+    };
+    var setScale = function(sc) {
+      rScale = sc; var now = Date.now();
+      Object.keys(tabBtn).forEach(function(k) { var on = k === sc; tabBtn[k].style.background = on ? 'rgba(240,206,120,0.9)' : 'rgba(0,0,0,0.35)'; tabBtn[k].style.color = on ? '#1a1a2e' : '#fff'; });
+      if (sc === 'night') { tRange.min = 0; tRange.max = 1440; tRange.step = 5; }
+      else if (sc === 'month') { tRange.min = 0; tRange.max = 29; tRange.step = 1; if (!rNights) rNights = koyomiMonthNights(now, geo.lat, geo.lng, 30); }
+      else { tRange.min = 0; tRange.max = 364; tRange.step = 1; var d0 = new Date(now); d0.setHours(12, 0, 0, 0); rNoon0 = Math.round((d0.getTime() - now) / 60000); }
+      tRange.value = 0; tOff = sc === 'night' ? 0 : valToOff(0); tShow(); place(); draw();
+      // 帯：今夜は昼と夜、ひと月は月の明るさ、一年は正午の太陽の高さ
+      try {
+        if (sc === 'night') bandEl.style.background = koyomiSkyDayBand(now, 0, 1440, geo);
+        else if (sc === 'month') bandEl.style.background = 'linear-gradient(90deg,' + rNights.map(function(n, i) { var l = koyomiSkyBodies(n.ms, geo.lat, geo.lng).moon.lit, c = Math.round(30 + 200 * l); return 'rgb(' + c + ',' + c + ',' + Math.round(c * 0.92 + 18) + ') ' + (i / 29 * 100).toFixed(1) + '%'; }).join(',') + ')';
+        else { var st = []; for (var i = 0; i <= 24; i++) { var a = koyomiSkyBodies(now + (rNoon0 + i * 365 / 24 * 1440) * 60000, geo.lat, geo.lng).sun.alt, k = Math.max(0, Math.min(1, (a - 25) / 55)); st.push('rgb(' + Math.round(80 + 170 * k) + ',' + Math.round(120 + 80 * k) + ',' + Math.round(200 - 110 * k) + ') ' + (i / 24 * 100).toFixed(1) + '%'); } bandEl.style.background = 'linear-gradient(90deg,' + st.join(',') + ')'; }
+        bandEl.title = { night: '明るいところが昼、暗いところが夜', month: '明るいところが満月のころ、暗いところが新月のころ', year: '黄色いところは正午の太陽が高い（夏）、青いところは低い（冬）' }[sc];
+      } catch (eB) {}
+      rMarks = koyomiRulerMarks(sc, now, geo.lat, geo.lng);
+      markLayer.innerHTML = '';
+      rMarks.forEach(function(m, i) {
+        var b = document.createElement('button'); b.type = 'button';
+        b.textContent = sc === 'year' ? '' : m.icon; b.title = m.label;
+        b.style.cssText = 'position:absolute;bottom:0;left:' + (m.pos * 100).toFixed(2) + '%;transform:translateX(-50%);border:none;background:transparent;cursor:pointer;padding:0;' +
+          (sc === 'year' ? 'width:12px;height:16px;' : 'font-size:15px;line-height:20px;') + 'font-family:inherit;';
+        if (sc === 'year') b.innerHTML = '<span style="display:block;width:2px;height:' + ([0, 6, 12, 18].indexOf(KOYOMI_SEKKI_BY_LON.indexOf(m.label)) !== -1 ? 16 : 9) + 'px;margin:auto auto 0;background:#f0ce78;"></span>';
+        b.onclick = function() { jumpTo(m); };
+        markLayer.appendChild(b);
+      });
+    };
+    // 目盛りを指で動かしたとき
+    tRange.oninput = null;
+    var onRange = function(heavy) { tOff = valToOff(Number(tRange.value) || 0); tShow(); if (heavy) { place(false); draw(); } else if (!tRaf) tRaf = requestAnimationFrame(function() { tRaf = 0; place(true); draw(); }); };
+    tRange.addEventListener('input', function() { onRange(false); });
+    tRange.addEventListener('change', function() { onRange(true); });
+    ov.querySelector('#koyomiSkyNow').onclick = function() { fxStop(); tRange.value = 0; tOff = rScale === 'night' ? 0 : valToOff(0); tShow(); place(false); draw(); };
+    setScale('night');
+    // 開いたら、まず「今夜の主役」を一言
+    (function() {
+      var t = koyomiTonightStar(Date.now(), geo.lat, geo.lng); if (!t) return;
+      var f = fxStart(); stopBtn.style.display = 'none'; say('🌟 ' + t); wait(f, 6000, function() { say(''); fx = null; });
+    })();
     window._koyomiSkyFx = FX;   // 検査用
     window._koyomiSkyState = { get sun() { return cur.sun; }, get moon() { return cur.moon; }, get yaw() { return yaw; } };
   }).catch(function(e) { console.warn('[今の空] 3Dが読めませんでした:', e && e.message); flat(); });
@@ -63968,6 +64114,17 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.151', date: '2026-11-30',
+    items: [
+      { icon:'🌏', t:'今の空の目盛りを「季節のものさし」にしました',
+        before:'目盛りは自由に動かせるだけで、何を見ればいいのか分かりませんでした。いまの位置も真ん中あたりでした',
+        after:'「今夜・ひと月・一年」の3つを切り替えられます。どれも左がいま、右が未来です。目盛りの上には見どころの印（今夜なら日の入り・月の出・アルゴル・日の出、ひと月なら満月や節気、一年なら二十四節気）が並び、押すとその時刻の空へ飛んで、見る方角と一言を出します。「▶ 早回し」もあります' },
+      { icon:'🌟', t:'今の空を開くと、まず「今夜の主役」をお知らせします',
+        before:'開いても、何から見ればいいかの手がかりがありませんでした',
+        after:'「今夜の主役：22:36、東北東から昇る月」のように一言出ます。右上の「🎬 演出」はなくし、節気めぐりなどは「📖 この空の見方」から見られます' }
+    ]
+  },
   {
     ver: 'v0.99.150', date: '2026-11-30',
     items: [
@@ -103301,6 +103458,31 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        ng('ST-697: 例外', e.message);
      }
 
+     // ===== ST-746: 季節のものさし（今夜・ひと月・一年。左がいま、右が未来）（v0.99.151） =====
+     // 【権威】2026-11-30「今が左、明日が右」「素人は何を見たらいいのか分かんない」「体験から逆算。季節を感じてもらう」→ 開いたら今夜（A）
+     try {
+       var _x746 = [], _ms746 = Date.UTC(2026, 10, 30, 10, 0), _lat = 35.6, _lng = 140.12;
+       var _n746 = koyomiRulerMarks('night', _ms746, _lat, _lng);
+       if (_n746.some(function(m) { return !(m.pos > 0 && m.pos < 1); })) _x746.push('今夜の印がはみ出す');
+       var _mr = _n746.filter(function(m) { return /月の出/.test(m.text); })[0], _mr2 = koyomiNextCrossing('moon', _ms746, _lat, _lng, true);
+       if (!_mr || _mr.at !== _mr2.ms) _x746.push('月の出の印');
+       if (!_n746.some(function(m) { return /日の出/.test(m.text); })) _x746.push('日の出の印');
+       for (var _i = 1; _i < _n746.length; _i++) if (_n746[_i].pos < _n746[_i - 1].pos) _x746.push('並び順');
+       // 新月・上弦・満月・下弦：月と太陽の離れ具合が 0・90・180・270度
+       var _ph = koyomiMoonPhaseEvents(_ms746, 30);
+       if (_ph.length < 3) _x746.push('月の形の数' + _ph.length);
+       _ph.forEach(function(e) { var x = koyomiMoonSunElongation(e.ms), tg = { '新月': 0, '上弦の月': 90, '満月': 180, '下弦の月': 270 }[e.name]; if (Math.abs(((x - tg) % 360 + 540) % 360 - 180) > 0.05) _x746.push(e.name + 'の角度'); });
+       var _m746 = koyomiRulerMarks('month', _ms746, _lat, _lng);
+       if (!_m746.some(function(m) { return /冬至/.test(m.text); }) || !_m746.some(function(m) { return /満月/.test(m.text); })) _x746.push('ひと月の印');
+       var _y746 = koyomiRulerMarks('year', _ms746, _lat, _lng);
+       if (_y746.length !== 24 || _y746[0].label !== '大雪') _x746.push('一年の印:' + _y746.length + (_y746[0] && _y746[0].label));
+       if (!/今夜の主役：/.test(koyomiTonightStar(_ms746, _lat, _lng))) _x746.push('今夜の主役');
+       var _src746 = String(openKoyomiSkyView);
+       if (/🎬 演出/.test(_src746)) _x746.push('演出メニューが残っている');
+       if (!/setScale\('night'\)/.test(_src746) || !/min="0" max="1440"/.test(_src746)) _x746.push('開いたら今夜・左がいま');
+       _x746.length === 0 ? ok('ST-746: 季節のものさし（今夜・ひと月・一年）の印が正しい時刻と順で並び、左がいま、開いたら今夜と今夜の主役が出る') : ng('ST-746: 季節のものさし', _x746.join(','));
+     } catch (e) { ng('ST-746: 例外', e.message); }
+
      // ===== ST-745: 今の空の演出（名札・説明カード・見どころ・節気めぐり・早回し）（v0.99.150） =====
      // 【権威】2026-11-30「灰色のやつ、これは何？」「オートで眺める」「行動の順序でたどる」→「全部やって」
      try {
@@ -103365,7 +103547,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (koyomiSkyTimeLabel(new Date(2026, 11, 1, 6, 30).getTime(), _n742) !== 'あす 6:30') _x742.push('あす');
        if (koyomiSkyTimeLabel(new Date(2026, 10, 29, 23, 5).getTime(), _n742) !== 'きのう 23:05') _x742.push('きのう');
        var _src742 = String(openKoyomiSkyView);
-       if (!/koyomiSkyTimeRange/.test(_src742) || !/min="-720" max="1440"/.test(_src742) || !/Date\.now\(\) \+ tOff \* 60000/.test(_src742)) _x742.push('目盛りがない');
+       if (!/koyomiSkyTimeRange/.test(_src742) || !/min="0" max="1440"/.test(_src742) || !/Date\.now\(\) \+ tOff \* 60000/.test(_src742)) _x742.push('目盛りがない');
        // 進めた時刻の空：22:40 には月が地平線の上に出ている（千葉）
        var _b742 = koyomiSkyBodies(new Date(2026, 10, 30, 22, 40).getTime(), 35.6, 140.12);
        if (!(_b742.moon.alt > 0)) _x742.push('22:40の月が出ていない');
