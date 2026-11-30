@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.141 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.142 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.141';
+    const APP_VERSION = 'v0.99.142';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -29601,6 +29601,39 @@ function getKingdomEraLabel(targetDate) {
   // 一度埋めれば、その後は動かない。
   var startDate = null;
   var _fl = (allSettings && allSettings.meta && allSettings.meta.firstLaunchDate) || '';
+  // v0.99.142: お手本のメモは、その人が書いたものではないので数えない（印のあるもの・見出しがお手本と同じメモ）
+  var _isPreset = function(t) {
+    if (t.preset === true) return true;
+    var _pt = window._KOYOMI_PRESET_TITLES || [];
+    return t.kind === 'note' && _pt.indexOf(t.title) !== -1;
+  };
+  // v0.99.142: お手本の日付に引き戻されていた人を直す。
+  // 使い始めた日がお手本の日付と同じで、こよみるを初めて開いた日より前、そしてその日より前に自分の予定が1つもないときだけ。
+  // 長く使っている人（自分の古い予定がある人・お手本と違う日の人）は動かさない（v0.47.13 の、減って見える事故を繰り返さない）
+  try {
+    var _metaC = (allSettings && allSettings.meta && allSettings.meta.createdAt) ? new Date(allSettings.meta.createdAt) : null;
+    var _pd = window._KOYOMI_PRESET_DATES || [];
+    if (_fl && _metaC && !isNaN(_metaC.getTime()) && _pd.indexOf(_fl) !== -1) {
+      var _mc = _metaC.getFullYear() + '-' + String(_metaC.getMonth() + 1).padStart(2, '0') + '-' + String(_metaC.getDate()).padStart(2, '0');
+      if (_fl < _mc) {
+        var _realOld = null;
+        (allTasks || []).forEach(function(t) {
+          if (!t || !t.createdAt || t.autoFilled === true || _isPreset(t)) return;
+          if (t.createdBy && window._cloudUserId && t.createdBy !== window._cloudUserId) return;
+          if (!_realOld || t.createdAt < _realOld) _realOld = t.createdAt;
+        });
+        var _ro = _realOld ? new Date(_realOld) : null;
+        var _rs = (_ro && !isNaN(_ro.getTime())) ? (_ro.getFullYear() + '-' + String(_ro.getMonth() + 1).padStart(2, '0') + '-' + String(_ro.getDate()).padStart(2, '0')) : '';
+        if (!_rs || _rs > _fl) {
+          var _fix = (_rs && _rs < _mc) ? _rs : _mc;
+          allSettings.meta.firstLaunchDate = _fix;
+          saveAllSettings();
+          console.log('[歴] お手本の日付になっていた使い始めた日を ' + _fl + ' から ' + _fix + ' に直しました');
+          _fl = _fix;
+        }
+      }
+    }
+  } catch (eFix) {}
   // v0.47.13: 【権威】2026-09-15、きくモン歴が195日から58日に戻った、との報告。
   //
   // v0.46.66 で firstLaunchDate を埋めたとき、その端末にあった一番古い予定が
@@ -29615,6 +29648,7 @@ function getKingdomEraLabel(targetDate) {
     (allTasks || []).forEach(function(t) {
       if (!t || !t.createdAt) return;
       if (t.autoFilled === true) return;
+      if (_isPreset(t)) return;   // v0.99.142
       if (t.createdBy && window._cloudUserId && t.createdBy !== window._cloudUserId) return;
       if (!_older || t.createdAt < _older) _older = t.createdAt;
     });
@@ -29639,6 +29673,7 @@ function getKingdomEraLabel(targetDate) {
       (allTasks || []).forEach(function(t) {
         if (!t || !t.createdAt) return;
         if (t.autoFilled === true) return;                       // 自動生成の日誌は数えない
+        if (_isPreset(t)) return;                                // v0.99.142: お手本のメモは数えない
         if (t.createdBy && window._cloudUserId && t.createdBy !== window._cloudUserId) return;
         if (!_seed || t.createdAt < _seed) _seed = t.createdAt;
       });
@@ -39175,6 +39210,8 @@ function saveMsbEdit() {
       allSettings.ui.gantEnabled = true;
       saveAllSettings();
     }
+    // v0.99.142: お手本のメモの見出し（使い始めた日を数えるときに外す。IDは付け替わることがあるので、見出しで見分ける）
+    try { window._KOYOMI_PRESET_TITLES = _preset.map(function(t) { return t.title; }); window._KOYOMI_PRESET_DATES = _preset.map(function(t) { return String(t.createdAt || '').slice(0, 10); }); } catch (eP) {}
     // ===== YC_PRESET_DATA: 起動時データ注入（v0.45.961） =====
     (function() {
       try {
@@ -39184,7 +39221,11 @@ function saveMsbEdit() {
         try { _existingTasks = JSON.parse(_existing || '[]'); } catch(e) {}
         // allTasksが空か未設定の場合のみ注入
         if (!_existing || _existingTasks.length === 0) {
-          localStorage.setItem('allTasks', JSON.stringify(_preset));
+          // v0.99.142: 【権威】2026-11-30「新規ユーザーの隣で導入支援したら、庭の日数が初めから250日くらいあった」
+          // お手本のメモは、作った当時の日付（2026-03-24 など）のまま入っていて、使い始めた日がその日に引き戻されていた。
+          // 入れた瞬間の日付にして、お手本の印（preset）を付ける
+          var _nowIso = new Date().toISOString();
+          localStorage.setItem('allTasks', JSON.stringify(_preset.map(function(t) { var c = Object.assign({}, t); c.createdAt = _nowIso; c.updatedAt = _nowIso; c.preset = true; return c; })));
         } else {
           // hotsuganのみ上書き（既存データ保護）
           var _hotsuId = '019e54c1-9f74-71b4-9c2e-fa90c25408c6';
@@ -63114,6 +63155,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.142', date: '2026-11-30',
+    items: [
+      { icon:'🌱', t:'使い始めたばかりなのに、歴の日数が多く出ていたのを直しました',
+        before:'こよみるを使い始めた日に、「250日目」のような大きな日数が出ることがありました。最初に入っている使い方の説明のメモの日付を、使い始めた日と取り違えていました',
+        after:'使い始めた日は、こよみるを初めて開いた日になります。取り違えていた人も、開くと正しい日数に直ります' }
+    ]
+  },
   {
     ver: 'v0.99.141', date: '2026-11-30',
     items: [
@@ -102359,6 +102408,43 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-738: お手本のメモの日付で、使い始めた日が引き戻されない（v0.99.142） =====
+     // 【権威】2026-11-30「新規ユーザーの隣で導入支援したら、庭の日数が初めから250日くらいあった。新規ユーザーは0日がデフォルトだろ」
+     try {
+       var _x738 = [], _sv738 = { t: allTasks, meta: JSON.stringify(allSettings.meta || null), save: window.saveAllSettings, uid: window._cloudUserId };
+       var _ymd738 = function(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+       var _today738 = _ymd738(new Date());
+       var _pt738 = (window._KOYOMI_PRESET_TITLES || [])[0] || '👑 称号一覧（全99段階）';
+       var _pdOld = window._KOYOMI_PRESET_DATES;
+       try {
+         window.saveAllSettings = function() {};
+         window._cloudUserId = null;
+         if (!window._KOYOMI_PRESET_DATES || window._KOYOMI_PRESET_DATES.indexOf('2026-03-24') === -1) window._KOYOMI_PRESET_DATES = (window._KOYOMI_PRESET_DATES || []).concat(['2026-03-24']);
+         var _presetNote = { id: 'st738-p', kind: 'note', title: _pt738, createdAt: '2026-03-24T00:41:15.518Z' };
+         // ① 新しく使い始めた人：使い始めた日がまだ無く、手元にはお手本だけ → 1日目
+         allTasks = [_presetNote];
+         allSettings.meta = { createdAt: new Date().toISOString() };
+         if (!/（1日目）/.test(getKingdomEraLabel())) _x738.push('新しい人が1日目でない:' + getKingdomEraLabel());
+         // ② お手本の日付（3/24）に引き戻されていた人 → 初めて開いた日へ直る
+         allSettings.meta = { createdAt: new Date().toISOString(), firstLaunchDate: '2026-03-24' };
+         getKingdomEraLabel();
+         if (allSettings.meta.firstLaunchDate !== _today738) _x738.push('3/24のまま:' + allSettings.meta.firstLaunchDate);
+         // ③ 長く使っている人（3/7から・初めて開いたのは7/22・手元には7/22より後の予定だけ）は動かさない
+         allTasks = [_presetNote, { id: 'st738-a', kind: 'task', text: 'x', createdAt: '2026-07-23T00:00:00Z' }];
+         allSettings.meta = { createdAt: '2026-07-22T00:00:00Z', firstLaunchDate: '2026-03-07' };
+         getKingdomEraLabel();
+         if (allSettings.meta.firstLaunchDate !== '2026-03-07') _x738.push('長く使っている人が動いた:' + allSettings.meta.firstLaunchDate);
+         // ④ お手本の印（preset）が付いたものは、日付がいくら古くても数えない
+         allTasks = [{ id: 'st738-b', kind: 'note', title: 'べつの見出し', preset: true, createdAt: '2025-01-01T00:00:00Z' }];
+         allSettings.meta = { createdAt: new Date().toISOString(), firstLaunchDate: _today738 };
+         getKingdomEraLabel();
+         if (allSettings.meta.firstLaunchDate !== _today738) _x738.push('印のあるお手本で引き戻された');
+       } finally {
+         allTasks = _sv738.t; allSettings.meta = JSON.parse(_sv738.meta); window.saveAllSettings = _sv738.save; window._cloudUserId = _sv738.uid; window._KOYOMI_PRESET_DATES = _pdOld;
+       }
+       _x738.length === 0 ? ok('ST-738: 新しく使い始めた人は1日目。お手本のメモの日付に引き戻されず、引き戻されていた人は直り、長く使っている人は動かない') : ng('ST-738: 使い始めた日がずれる', _x738.join(','));
+     } catch (e) { ng('ST-738: 例外', e.message); }
 
      // ===== ST-737: 今の空：太陽と月の位置が本物と合う・帯の向き・色・消したら元に戻る（v0.99.141） =====
      // 【権威】2026-11-30「天然こよみ専門店だぜ。3Dのリッチなこよみを描画して、味わってもらう」→ 今の空（上の行の背景）
