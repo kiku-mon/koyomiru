@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.140 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.141 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.140';
+    const APP_VERSION = 'v0.99.141';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -11249,6 +11249,14 @@ function _showInviteWelcome() {
              F12も開かないほどになった、との報告。まず動く状態へ戻す。
              原因の切り分けは、動く版に戻してからやる。
              天気のリンクは固定の3つに戻す。入れたアドレスはそのまま残る。 -->
+        <!-- v0.99.141: 今の空。上の「〇〇歴」の行の背景に、今の空（太陽と月の本当の位置）を描く。押すと全面で見回せる -->
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:4px;padding:8px 10px;background:#fafafa;border-radius:8px;">
+          <input type="checkbox" id="skyStripOnCheck"
+            onchange="if(!allSettings.ui)allSettings.ui={};allSettings.ui.skyStrip=this.checked;saveAllSettings();if(typeof koyomiRefreshSkyStrips==='function')koyomiRefreshSkyStrips();"
+            style="width:16px;height:16px;accent-color:#1976d2;cursor:pointer;">
+          <span style="font-size:0.85em;color:#333;font-weight:600;">🌌 上の行に、今の空を描く</span>
+        </label>
+        <div style="font-size:0.75em;color:#aaa;line-height:1.8;margin-bottom:4px;">太陽と月が、いま本当にある方角と高さに出ます（左が東・真ん中が南・右が西）。押すと全面で見回せます。</div>
         <div style="font-size:0.8em;color:#888;font-weight:700;letter-spacing:.08em;margin:18px 0 6px;">☂️ 天気へのリンク</div>
         <div style="font-size:0.75em;color:#aaa;line-height:1.8;margin-bottom:8px;">
           入れておくと、月間カレンダーの上から開けます。空にすると出ません。<br>
@@ -44649,6 +44657,8 @@ function loadSettingsUI() {
       // v0.46.69: 魚の目モードの色分け。既定は外れた状態（無色）。
       var _quadColorCheck = document.getElementById('quadColorOnCheck');
       if (_quadColorCheck) _quadColorCheck.checked = (allSettings.ui && allSettings.ui.quadColorOn === true);
+      var _skyCheck = document.getElementById('skyStripOnCheck');   // v0.99.141: 今の空（既定は描く）
+      if (_skyCheck) _skyCheck.checked = !(allSettings.ui && allSettings.ui.skyStrip === false);
       // v0.46.86: よく見るページの一覧を描く。
       // v0.46.98: 天気のリンクの一覧を描く。
       try { if (typeof renderWeatherLinks === 'function') renderWeatherLinks(); } catch (eWL) {}
@@ -46469,7 +46479,7 @@ var SET_GROUPS = [
     sub: [['今日の暦の注文', 'こよみの注文票'], ['出てくる時', '出てくる時']] },
   { key: 'view',     icon: '🗓️', name: '画面の見え方',
     sub: [['週の始まり', '週の始まり'], ['日次', '表示形式'], ['週間', '週間ビュー'],
-          ['月間', '月間ビュー'], ['タイムライン', 'タイムライン開始位置'], ['天気', '天気へのリンク']] },
+          ['月間', '月間ビュー'], ['タイムライン', 'タイムライン開始位置'], ['今の空', '今の空を描く'], ['天気', '天気へのリンク']] },
   { key: 'calendar', icon: '📅', name: 'カレンダーの管理',
     sub: [['カレンダーの追加', 'カレンダーを追加'], ['メインカレンダー', 'メインカレンダー'],
           ['記号', 'カレンダー記号']] },
@@ -59307,6 +59317,347 @@ async function loadAdminSharedCalMembers() {
 }
 window.loadAdminSharedCalMembers = loadAdminSharedCalMembers;
 
+// ===== v0.99.141: 今の空（太陽と月の、本当の方角と高さ） =====
+// 【権威】2026-11-30「天然こよみ専門店だぜ。three.jsで、3Dのリッチなこよみを描画して、味わってもらう」→ 今の空・月・天球の輪（ABC）、
+//   1つの場面で寄る・引く（B）、一歩目は今の空を上の「〇〇歴」の行の背景に（A）
+// 太陽は節気と同じ見かけの黄経、月は潮回りと同じミーウスの黄経に、黄緯（主な13項）と距離（主な4項）を足す。
+// 月は近いので、見る場所によって位置がずれる（視差・最大1度）。地平線の近くは大気で浮き上がって見える（大気差）。どちらも入れる。
+var _KOYOMI_MOON_B_TERMS = [[0,0,0,1,5128122],[0,0,1,1,280602],[0,0,1,-1,277693],[2,0,0,-1,173237],[2,0,-1,1,55413],[2,0,-1,-1,46271],
+  [2,0,0,1,32573],[0,0,2,1,17198],[2,0,1,-1,9266],[0,0,2,-1,8822],[2,-1,0,-1,8216],[2,0,-2,-1,4324],[2,0,1,1,4200]];
+function _koyomiMoonLatDistTT(jde) {
+  var r = Math.PI / 180, T = (jde - 2451545) / 36525;
+  var Lp = 218.3164477 + 481267.88123421 * T, D = 297.8501921 + 445267.1114034 * T, M = 357.5291092 + 35999.0502909 * T;
+  var Mp = 134.9633964 + 477198.8675055 * T, F = 93.2720950 + 483202.0175233 * T, E = 1 - 0.002516 * T;
+  var A1 = 119.75 + 131.849 * T, A3 = 313.45 + 481266.484 * T, b = 0;
+  _KOYOMI_MOON_B_TERMS.forEach(function(t) { var c = t[4]; if (Math.abs(t[1]) === 1) c *= E; b += c * Math.sin((t[0] * D + t[1] * M + t[2] * Mp + t[3] * F) * r); });
+  b += -2235 * Math.sin(Lp * r) + 382 * Math.sin(A3 * r) + 175 * Math.sin((A1 - F) * r) + 175 * Math.sin((A1 + F) * r) + 127 * Math.sin((Lp - Mp) * r) - 115 * Math.sin((Lp + Mp) * r);
+  var dist = 385000.56 - 20905.355 * Math.cos(Mp * r) - 3699.111 * Math.cos((2 * D - Mp) * r) - 2955.968 * Math.cos(2 * D * r) - 569.925 * Math.cos(2 * Mp * r);
+  return { lat: b / 1e6, dist: dist };
+}
+// 黄道の座標 → その場所の高さと方角（方角は北0・東90・南180・西270）。refract で大気差を足す
+function _koyomiEclToHorizon(lonDeg, latDeg, jdUT, lat, lng, parallaxDeg) {
+  var r = Math.PI / 180, T = (jdUT - 2451545.0) / 36525;
+  var eps = (23.439291 - 0.0130042 * T + 0.00256 * Math.cos((125.04 - 1934.136 * T) * r)) * r;
+  var l = lonDeg * r, b = latDeg * r;
+  var ra = Math.atan2(Math.sin(l) * Math.cos(eps) - Math.tan(b) * Math.sin(eps), Math.cos(l));
+  var dec = Math.asin(Math.sin(b) * Math.cos(eps) + Math.cos(b) * Math.sin(eps) * Math.sin(l));
+  var lst = ((280.46061837 + 360.98564736629 * (jdUT - 2451545.0) + lng) % 360 + 360) % 360;
+  var H = (lst * r - ra), phi = lat * r;
+  var alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)) / r;
+  var az = (Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)) / r + 180 + 360) % 360;
+  if (parallaxDeg) alt -= parallaxDeg * Math.cos(alt * r);   // 地球の表面から見たときのずれ（月だけ大きい）
+  return { alt: alt, az: az };
+}
+function _koyomiRefract(alt) {   // 大気で浮き上がって見えるぶん（度）。地平線で約0.5度
+  if (alt < -2) return alt;
+  var h = Math.max(alt, -1.9);
+  return alt + (1.02 / Math.tan((h + 10.3 / (h + 5.11)) * Math.PI / 180)) / 60;
+}
+// その瞬間・その場所の、太陽と月（高さ・方角・月の照らされている割合・満ちていくところか）
+function koyomiSkyBodies(ms, lat, lng) {
+  var jd = ms / 86400000 + 2440587.5, jde = jd + _koyomiDeltaTDays(2000 + (jd - 2451545) / 365.25);
+  var sLon = _koyomiSunApparentLon(jd);
+  var sun = _koyomiEclToHorizon(sLon, 0, jd, lat, lng, 0.0024);
+  var mLon = _koyomiMoonLonTT(jde), ml = _koyomiMoonLatDistTT(jde);
+  var moon = _koyomiEclToHorizon(mLon, ml.lat, jd, lat, lng, Math.asin(6378.14 / ml.dist) * 180 / Math.PI);
+  var r = Math.PI / 180;
+  var cosE = Math.cos(ml.lat * r) * Math.cos((mLon - sLon) * r);   // 太陽と月の離れ具合
+  var elong = ((mLon - sLon) % 360 + 360) % 360;
+  return {
+    sun: { alt: _koyomiRefract(sun.alt), az: sun.az, trueAlt: sun.alt },
+    moon: { alt: _koyomiRefract(moon.alt), az: moon.az, trueAlt: moon.alt, distKm: ml.dist,
+            lit: (1 - cosE) / 2, waxing: elong < 180, elong: elong }
+  };
+}
+window.koyomiSkyBodies = koyomiSkyBodies;
+// 方角の言葉（16方位）
+function koyomiDirName(az) {
+  var n = ['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
+  return n[Math.round((((az % 360) + 360) % 360) / 22.5) % 16];
+}
+window.koyomiDirName = koyomiDirName;
+
+// ---- 空の色（太陽の高さで決める。上の色・地平線の色） ----
+// 昼・日の出と日の入りの前後（金色の時間）・薄明（市民・航海）・夜の色を、太陽の高さでなめらかにつなぐ
+var _KOYOMI_SKY_STOPS = [
+  [-18, '#05081a', '#0b1230'], [-12, '#0a1233', '#1b2650'], [-6, '#1c2a5c', '#c0607a'],
+  [-2, '#35508f', '#f08a5d'], [2, '#5c86c4', '#f7b36e'], [8, '#4a8fd6', '#cfe3f2'], [25, '#3a82d6', '#bcdcf5'], [90, '#2f78d0', '#b4d6f4']
+];
+function _koyomiHex2(c) { return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]; }
+function koyomiSkyColors(sunAlt) {
+  var S = _KOYOMI_SKY_STOPS, h = Math.max(S[0][0], Math.min(90, sunAlt));
+  for (var i = 1; i < S.length; i++) {
+    if (h <= S[i][0]) {
+      var t = (h - S[i - 1][0]) / (S[i][0] - S[i - 1][0]);
+      var mix = function(a, b) { var A = _koyomiHex2(a), B = _koyomiHex2(b); return 'rgb(' + A.map(function(v, k) { return Math.round(v + (B[k] - v) * t); }).join(',') + ')'; };
+      return { top: mix(S[i - 1][1], S[i][1]), horizon: mix(S[i - 1][2], S[i][2]) };
+    }
+  }
+  return { top: S[S.length - 1][1], horizon: S[S.length - 1][2] };
+}
+window.koyomiSkyColors = koyomiSkyColors;
+// 今の空を見る場所（位置を許していなければ東京）
+function koyomiSkyGeo() {
+  try { if (typeof _userGeoLocation !== 'undefined' && _userGeoLocation && typeof _userGeoLocation.lat === 'number') return { lat: _userGeoLocation.lat, lng: _userGeoLocation.lng, here: true }; } catch (e) {}
+  return { lat: 35.6895, lng: 139.6917, here: false };
+}
+// 小さな月（照らされている側は、太陽のある側）。litRight: 右側が明るいか
+function _koyomiDrawPhaseDisk(ctx, x, y, R, lit, litRight) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(40,46,70,0.55)'; ctx.fill();
+  ctx.beginPath();
+  var s = litRight ? 1 : -1, ew = R * Math.abs(1 - 2 * lit);
+  ctx.arc(x, y, R, -Math.PI / 2, Math.PI / 2, s < 0);   // 明るい側の半円
+  ctx.ellipse(x, y, Math.max(0.01, ew), R, 0, Math.PI / 2, -Math.PI / 2, (lit < 0.5) === (s > 0));   // 欠け際
+  ctx.fillStyle = '#f4efd8'; ctx.shadowColor = 'rgba(255,248,220,0.8)'; ctx.shadowBlur = R * 0.8; ctx.fill();
+  ctx.restore();
+}
+// 方角 → 帯の横位置（南を真ん中に、東は左・西は右。南を向いて立ったときの見え方）
+function koyomiSkyStripX(az, w) { return ((((az - 180) % 360) + 540) % 360 - 180) / 360 * w + w / 2; }
+window.koyomiSkyStripX = koyomiSkyStripX;
+// 帯を描く（2D）。帯は細いので、3Dにしても見た目は変わらず、電池だけ使う。全面に広げたときだけ3Dにする
+function koyomiDrawSkyStrip(cv, ms, geo) {
+  var ctx = cv.getContext('2d'), w = cv.width, h = cv.height;
+  var b = koyomiSkyBodies(ms, geo.lat, geo.lng), col = koyomiSkyColors(b.sun.alt);
+  var g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, col.top); g.addColorStop(1, col.horizon);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  var sx = koyomiSkyStripX(b.sun.az, w);
+  // 日の出・日の入りの前後は、太陽のある方角の地平線が明るむ
+  if (b.sun.alt > -14 && b.sun.alt < 14) {
+    var k = 1 - Math.abs(b.sun.alt) / 14;
+    [sx, sx - w, sx + w].forEach(function(x) {
+      var rg = ctx.createRadialGradient(x, h, 0, x, h, w * 0.22);
+      rg.addColorStop(0, 'rgba(255,170,100,' + (0.55 * k).toFixed(3) + ')'); rg.addColorStop(1, 'rgba(255,170,100,0)');
+      ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
+    });
+  }
+  // 星（暗くなってから。並びは毎回同じ）
+  var night = Math.max(0, Math.min(1, (-b.sun.alt - 6) / 8));
+  if (night > 0) {
+    var seed = 7;
+    var rnd = function() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (var i = 0; i < Math.round(w / 9); i++) {
+      var x = rnd() * w, y = rnd() * h * 0.85, a = (0.3 + rnd() * 0.6) * night;
+      ctx.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')'; ctx.fillRect(x, y, rnd() < 0.15 ? 2 : 1, rnd() < 0.15 ? 2 : 1);
+    }
+  }
+  // 高さ → 帯の縦位置（地平線が下の端・40度より上は上の端）
+  var yOf = function(alt) { return h - 2 - Math.max(0, Math.min(1, alt / 40)) * (h - 4); };
+  if (b.sun.alt > -1) {
+    var sy = yOf(b.sun.alt), rr = Math.max(3, h * 0.3);
+    var sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, rr * 3);
+    sg.addColorStop(0, 'rgba(255,250,225,1)'); sg.addColorStop(0.3, 'rgba(255,236,170,0.9)'); sg.addColorStop(1, 'rgba(255,220,150,0)');
+    ctx.fillStyle = sg; ctx.fillRect(sx - rr * 3, sy - rr * 3, rr * 6, rr * 6);
+  }
+  if (b.moon.alt > -1) {
+    var mx = koyomiSkyStripX(b.moon.az, w), my = yOf(b.moon.alt), R = Math.max(3, h * 0.28);
+    var d = ((b.sun.az - b.moon.az + 540) % 360) - 180;   // 太陽が月の右（西）にあるか
+    _koyomiDrawPhaseDisk(ctx, mx, Math.min(my, h - R - 1), R, b.moon.lit, d > 0);
+  }
+  return b;
+}
+window.koyomiDrawSkyStrip = koyomiDrawSkyStrip;
+
+// ---- 「〇〇歴」の行の背景を、今の空にする ----
+var _KOYOMI_SKY_LABELS = ['dailyEraLabel', 'weeklyEraLabel', 'monthlyEraLabel', 'gantEraLabel', 'yearlyEraLabel', 'journalEraLabel',
+  'photoViewEraLabel', 'notebookEraLabel', 'travelViewEraLabel', 'dbEraLabel', 'settingsEraLabel'];
+window._KOYOMI_SKY_LABELS = _KOYOMI_SKY_LABELS;
+function koyomiSkyStripOn() {
+  try { return !(allSettings && allSettings.ui && allSettings.ui.skyStrip === false); } catch (e) { return true; }
+}
+function koyomiRefreshSkyStrips() {
+  try {
+    if (window._isTesting) return false;
+    var els = _KOYOMI_SKY_LABELS.map(function(id) { return document.getElementById(id); }).filter(Boolean);
+    if (!koyomiSkyStripOn()) {
+      els.forEach(function(el) { if (el.dataset.sky) { el.style.backgroundImage = ''; el.style.color = el.dataset.skyColor || ''; el.style.textShadow = ''; el.style.cursor = ''; el.title = ''; delete el.dataset.sky; } });
+      return false;
+    }
+    var vis = els.filter(function(el) { return el.offsetWidth > 0; })[0];
+    var cssW = (vis && vis.offsetWidth) || Math.min(window.innerWidth || 600, 1200), cssH = (vis && vis.offsetHeight) || 20;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var cv = document.createElement('canvas'); cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssH * dpr);
+    var b = koyomiDrawSkyStrip(cv, Date.now(), koyomiSkyGeo());
+    var url = cv.toDataURL('image/png'), dark = b.sun.alt < 4;
+    els.forEach(function(el) {
+      if (!el.dataset.sky) el.dataset.skyColor = el.style.color || '';
+      el.dataset.sky = '1';
+      el.style.backgroundImage = 'url(' + url + ')';
+      el.style.backgroundSize = '100% 100%';
+      el.style.color = dark ? '#fdfbf3' : '#163556';
+      el.style.textShadow = dark ? '0 1px 2px rgba(0,0,0,0.6)' : '0 0 3px rgba(255,255,255,0.9),0 0 6px rgba(255,255,255,0.6)';
+      el.style.cursor = 'pointer';
+      el.title = '今の空を見る';
+      if (!el._skyBound) { el._skyBound = true; el.addEventListener('click', function() { if (koyomiSkyStripOn()) openKoyomiSkyView(); }); }
+    });
+    return true;
+  } catch (e) { console.warn('[今の空] 描けませんでした:', e && e.message); return false; }
+}
+window.koyomiRefreshSkyStrips = koyomiRefreshSkyStrips;
+// 1分に1回だけ描き直す。アプリを離れている間は描かない。戻ったら、すぐ今の空に直す
+(function() {
+  var _last = 0;
+  var tick = function(force) {
+    if (document.visibilityState === 'hidden') return;
+    if (!force && Date.now() - _last < 55000) return;
+    _last = Date.now(); koyomiRefreshSkyStrips();
+  };
+  setInterval(function() { tick(false); }, 15000);
+  document.addEventListener('visibilitychange', function() { tick(true); });
+  window.addEventListener('resize', function() { clearTimeout(window._skyResizeT); window._skyResizeT = setTimeout(function() { tick(true); }, 400); });
+  // 起動を遅くしない：カレンダーが出たあとに描く
+  setTimeout(function() { tick(true); }, 1500);
+})();
+
+// ---- 全面に広げた、今の空（3D） ----
+// 地面に立って、指で見回す。月は太陽の光を本当の向きから当てて描くので、欠け方も傾きも本物になる。
+// 動かしたときだけ描く（ずっと描き続けない）。1分ごとに太陽と月を今の位置へ動かす。閉じたら片づける。
+function _koyomiSkyVec(THREE, alt, az, r) {
+  var a = alt * Math.PI / 180, z = az * Math.PI / 180;
+  return new THREE.Vector3(Math.cos(a) * Math.sin(z) * r, Math.sin(a) * r, -Math.cos(a) * Math.cos(z) * r);
+}
+function _koyomiSkyInfoHtml(b, geo) {
+  var line = function(icon, name, o, extra) {
+    return '<div>' + icon + ' ' + name + '　' + (o.alt > -0.9 ? (koyomiDirName(o.az) + '・高さ ' + Math.round(o.alt) + '°') : '地平線の下（' + koyomiDirName(o.az) + '）') + (extra || '') + '</div>';
+  };
+  var age = ''; try { age = '・月齢 ' + calcMoonAgeNAOJ(new Date()).toFixed(1); } catch (e) {}
+  var t = new Date(), hm = t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0');
+  return '<div style="font-weight:700;margin-bottom:4px;">' + (geo.here ? 'いまいる場所' : '東京') + 'の空　' + hm + '</div>' +
+    line('☀️', '太陽', b.sun) + line('🌙', '月', b.moon, age);
+}
+function openKoyomiSkyView() {
+  if (document.getElementById('koyomiSkyView')) return;
+  var geo = koyomiSkyGeo();
+  var ov = document.createElement('div');
+  ov.id = 'koyomiSkyView';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:10050;background:#05081a;touch-action:none;overflow:hidden;';
+  ov.innerHTML =
+    '<div id="koyomiSkyStage" style="position:absolute;inset:0;"></div>' +
+    '<div id="koyomiSkyInfo" style="position:absolute;left:14px;top:calc(12px + env(safe-area-inset-top,0px));color:#fff;font-size:0.82em;line-height:1.7;' +
+      'text-shadow:0 1px 3px rgba(0,0,0,0.7);pointer-events:none;"></div>' +
+    '<button type="button" aria-label="閉じる" id="koyomiSkyClose" style="position:absolute;right:12px;top:calc(10px + env(safe-area-inset-top,0px));width:44px;height:44px;' +
+      'border-radius:22px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:1.2em;cursor:pointer;">✕</button>' +
+    '<div id="koyomiSkyHint" style="position:absolute;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom,0px));text-align:center;color:rgba(255,255,255,0.8);' +
+      'font-size:0.78em;text-shadow:0 1px 3px rgba(0,0,0,0.7);pointer-events:none;">指で見回せます（月の大きさは、見やすく4倍にしています）</div>';
+  document.body.appendChild(ov);
+  var info = ov.querySelector('#koyomiSkyInfo');
+  var cleanup = [];
+  var close = function() {
+    cleanup.forEach(function(f) { try { f(); } catch (e) {} });
+    if (ov.parentNode) ov.parentNode.removeChild(ov);
+  };
+  window._koyomiSkyClose = close;
+  ov.querySelector('#koyomiSkyClose').onclick = close;
+  var onKey = function(e) { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey); cleanup.push(function() { document.removeEventListener('keydown', onKey); });
+  var b0 = koyomiSkyBodies(Date.now(), geo.lat, geo.lng);
+  info.innerHTML = _koyomiSkyInfoHtml(b0, geo);
+  // 3Dが使えないときは、帯の絵を大きく出す
+  var flat = function() {
+    var st = ov.querySelector('#koyomiSkyStage'); if (!st) return;
+    var cv = document.createElement('canvas'), W = window.innerWidth, H = Math.round(window.innerHeight * 0.45);
+    cv.width = W; cv.height = H; cv.style.cssText = 'position:absolute;left:0;bottom:0;width:100%;height:45%;';
+    koyomiDrawSkyStrip(cv, Date.now(), geo); st.appendChild(cv);
+    var hint = ov.querySelector('#koyomiSkyHint'); if (hint) hint.textContent = '左が東・真ん中が南・右が西です';
+  };
+  Promise.all([import('three'), import('three/addons/objects/Sky.js')]).then(function(mods) {
+    if (!ov.parentNode) return;
+    var THREE = mods[0], Sky = mods[1].Sky, stage = ov.querySelector('#koyomiSkyStage');
+    var renderer;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (eR) { flat(); return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    stage.appendChild(renderer.domElement);
+    var scene = new THREE.Scene();
+    var camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 20000);
+    var sky = new Sky(); sky.scale.setScalar(10000); scene.add(sky);
+    var U = sky.material.uniforms;
+    U.turbidity.value = 6; U.rayleigh.value = 1.6; U.mieCoefficient.value = 0.005; U.mieDirectionalG.value = 0.8;
+    // 星（暗くなってから見える。いまは飾りで、星座の並びはまだ本物ではない）
+    var sp = [], seed = 11, rnd = function() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (var i = 0; i < 1600; i++) { var u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, rr = Math.sqrt(1 - u * u); if (u < -0.02) continue; sp.push(rr * Math.cos(th) * 9000, u * 9000, rr * Math.sin(th) * 9000); }
+    var sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    var starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+    scene.add(new THREE.Points(sg, starMat));
+    // 地面
+    var groundMat = new THREE.MeshBasicMaterial({ color: 0x1a2416 });
+    var ground = new THREE.Mesh(new THREE.CircleGeometry(12000, 64), groundMat); ground.rotation.x = -Math.PI / 2; ground.position.y = -3; scene.add(ground);
+    // 月（太陽の向きから光を当てる）
+    var MOON_DIST = 800, moonR = MOON_DIST * Math.tan(0.26 * 4 * Math.PI / 180);
+    var moon = new THREE.Mesh(new THREE.SphereGeometry(moonR, 48, 32), new THREE.MeshLambertMaterial({ color: 0xe8e4d6, emissive: 0x15171c, toneMapped: false }));
+    scene.add(moon);
+    var sunLight = new THREE.DirectionalLight(0xffffff, Math.PI); scene.add(sunLight); scene.add(sunLight.target);
+    // 東西南北
+    var labels = [];
+    [['北', 0], ['東', 90], ['南', 180], ['西', 270]].forEach(function(d) {
+      var c = document.createElement('canvas'); c.width = 128; c.height = 64; var x = c.getContext('2d');
+      x.font = 'bold 40px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(255,255,255,0.85)';
+      x.shadowColor = 'rgba(0,0,0,0.8)'; x.shadowBlur = 6; x.fillText(d[0], 64, 32);
+      var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false, transparent: true, toneMapped: false }));
+      s.scale.set(48, 24, 1); s.position.copy(_koyomiSkyVec(THREE, 1.5, d[1], 700)); scene.add(s); labels.push(s);
+    });
+    // 今の位置へ動かす
+    var cur = b0;
+    var place = function() {
+      cur = koyomiSkyBodies(Date.now(), geo.lat, geo.lng);
+      var sv = _koyomiSkyVec(THREE, cur.sun.alt, cur.sun.az, 1);
+      U.sunPosition.value.copy(sv);
+      var dayK = Math.max(0, Math.min(1, (cur.sun.alt + 8) / 14));
+      renderer.toneMappingExposure = 0.18 + 0.32 * dayK;
+      starMat.opacity = Math.max(0, Math.min(1, (-cur.sun.alt - 5) / 8));
+      groundMat.color.setRGB(0.02 + 0.08 * dayK, 0.03 + 0.11 * dayK, 0.02 + 0.06 * dayK);
+      var mv = _koyomiSkyVec(THREE, cur.moon.alt, cur.moon.az, MOON_DIST);
+      moon.position.copy(mv); moon.visible = cur.moon.alt > -2;
+      sunLight.position.copy(mv).add(sv.clone().multiplyScalar(500)); sunLight.target.position.copy(mv);   // 月を、太陽の向きから照らす
+      info.innerHTML = _koyomiSkyInfoHtml(cur, geo);
+    };
+    place();
+    // 向き：明るいほう（夜で月が出ていれば月、昼なら太陽、どちらもなければ南）
+    var focus = (cur.sun.alt < 0 && cur.moon.alt > 0) ? cur.moon : (cur.sun.alt > 0 ? cur.sun : { az: 180, alt: 15 });
+    var yaw = focus.az, pitch = Math.max(8, Math.min(60, focus.alt));
+    var draw = function() {
+      camera.lookAt(_koyomiSkyVec(THREE, pitch, yaw, 100));
+      renderer.render(scene, camera);
+    };
+    draw();
+    // 指・マウスで見回す（左右は一回り・上下は地面の少し下から真上の手前まで）
+    var pts = {}, lastPinch = 0;
+    var onDown = function(e) { pts[e.pointerId] = { x: e.clientX, y: e.clientY }; try { renderer.domElement.setPointerCapture(e.pointerId); } catch (eC) {} };
+    var onMove = function(e) {
+      var p = pts[e.pointerId]; if (!p) return;
+      var ids = Object.keys(pts);
+      if (ids.length === 2) {
+        var o = pts[ids[0] == e.pointerId ? ids[1] : ids[0]], d = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+        if (lastPinch) { camera.fov = Math.max(20, Math.min(90, camera.fov * lastPinch / d)); camera.updateProjectionMatrix(); }
+        lastPinch = d;
+      } else {
+        var k = camera.fov / window.innerHeight;
+        yaw = (yaw - (e.clientX - p.x) * k + 360) % 360;
+        pitch = Math.max(-10, Math.min(85, pitch + (e.clientY - p.y) * k));
+      }
+      p.x = e.clientX; p.y = e.clientY;
+      requestAnimationFrame(draw);
+    };
+    var onUp = function(e) { delete pts[e.pointerId]; lastPinch = 0; };
+    var onWheel = function(e) { e.preventDefault(); camera.fov = Math.max(20, Math.min(90, camera.fov + e.deltaY * 0.03)); camera.updateProjectionMatrix(); requestAnimationFrame(draw); };
+    var cvEl = renderer.domElement;
+    cvEl.addEventListener('pointerdown', onDown); cvEl.addEventListener('pointermove', onMove);
+    cvEl.addEventListener('pointerup', onUp); cvEl.addEventListener('pointercancel', onUp);
+    cvEl.addEventListener('wheel', onWheel, { passive: false });
+    var onResize = function() { renderer.setSize(window.innerWidth, window.innerHeight); camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); draw(); };
+    window.addEventListener('resize', onResize);
+    var tm = setInterval(function() { if (document.visibilityState !== 'hidden') { place(); draw(); } }, 60000);
+    cleanup.push(function() {
+      clearInterval(tm); window.removeEventListener('resize', onResize);
+      scene.traverse(function(o) { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+      renderer.dispose(); try { renderer.forceContextLoss(); } catch (eL) {}
+    });
+    window._koyomiSkyState = { get sun() { return cur.sun; }, get moon() { return cur.moon; }, get yaw() { return yaw; } };
+  }).catch(function(e) { console.warn('[今の空] 3Dが読めませんでした:', e && e.message); flat(); });
+}
+window.openKoyomiSkyView = openKoyomiSkyView;
+
 // ===== v0.45.1414: 季節の庭（3Dビュー） =====
 // 【権威】2026-07-30、やることクラフトのcraftModeEnabled/craftRenderModeという
 // 入り口だけ用意され中身が空だった機能を、こよみるの「季節と共に生きる」という
@@ -62763,6 +63114,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.141', date: '2026-11-30',
+    items: [
+      { icon:'🌌', t:'画面の上の行に、今の空を描くようにしました',
+        before:'上の行は、白い帯に文字が出ているだけでした',
+        after:'いまの空の色の中に、太陽と月が本当にある方角と高さで出ます（左が東・真ん中が南・右が西）。月は今日の欠け方です。押すと全面に広がり、指で見回せます。設定の「画面の見え方」で消せます' }
+    ]
+  },
   {
     ver: 'v0.99.140', date: '2026-11-30',
     items: [
@@ -102000,6 +102359,48 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-737: 今の空：太陽と月の位置が本物と合う・帯の向き・色・消したら元に戻る（v0.99.141） =====
+     // 【権威】2026-11-30「天然こよみ専門店だぜ。3Dのリッチなこよみを描画して、味わってもらう」→ 今の空（上の行の背景）
+     // 答えは天文計算の標準の道具（astropy 8.0）で出した値。高さ・方角とも0.1度以内で合うこと
+     try {
+       var _x737 = [];
+       [[1796025600000, 35.6895, 139.6917, -6.74, 248.12, -42.54, 0.42], [1796040000000, 35.6895, 139.6917, -54.55, 282.96, -18.46, 61.01],
+        [1782010800000, 35.6895, 139.6917, 77.20, 197.91, 11.42, 96.06], [1800048600000, -33.87, 151.21, 28.82, 97.13, -59.65, 122.50],
+        [1772542800000, 43.06, 141.35, -46.75, 319.50, 45.26, 139.35], [1757269800000, 35.61, 140.12, -21.62, 65.39, 20.79, 245.06]
+       ].forEach(function(c, i) {
+         var b = koyomiSkyBodies(c[0], c[1], c[2]);
+         var da = function(a, r) { return Math.abs(((a - r) % 360 + 540) % 360 - 180); };
+         if (Math.abs(b.sun.trueAlt - c[3]) > 0.1 || da(b.sun.az, c[4]) > 0.1) _x737.push(i + ':太陽' + b.sun.trueAlt.toFixed(2) + '/' + b.sun.az.toFixed(2));
+         if (Math.abs(b.moon.trueAlt - c[5]) > 0.1 || da(b.moon.az, c[6]) > 0.1) _x737.push(i + ':月' + b.moon.trueAlt.toFixed(2) + '/' + b.moon.az.toFixed(2));
+       });
+       // 2025年9月8日の皆既月食の夜は満月（照らされている割合がほぼ1）
+       if (koyomiSkyBodies(1757269800000, 35.61, 140.12).moon.lit < 0.99) _x737.push('満月の明るさ');
+       // 大気で浮き上がる：地平線ちょうどで約0.5度
+       if (Math.abs(_koyomiRefract(0) - 0.48) > 0.05) _x737.push('大気差' + _koyomiRefract(0));
+       // 帯の向き：左が東・真ん中が南・右が西
+       if (koyomiSkyStripX(90, 400) !== 100 || koyomiSkyStripX(180, 400) !== 200 || koyomiSkyStripX(270, 400) !== 300) _x737.push('帯の向き');
+       if (koyomiDirName(0) !== '北' || koyomiDirName(112) !== '東南東' || koyomiDirName(350) !== '北') _x737.push('方角の言葉');
+       // 色：夜は暗く、昼は明るい
+       var _lum = function(c) { var m = c.match(/\d+/g).map(Number); return m[0] + m[1] + m[2]; };
+       if (!(_lum(koyomiSkyColors(-30).top) < _lum(koyomiSkyColors(-4).top) && _lum(koyomiSkyColors(-4).top) < _lum(koyomiSkyColors(40).top))) _x737.push('空の色の明るさ');
+       // 消したら、行の文字の色が元に戻る
+       var _sv737 = { it: window._isTesting, ui: allSettings.ui && allSettings.ui.skyStrip };
+       var _lb = document.getElementById('monthlyEraLabel'), _c0 = _lb ? _lb.style.color : '';
+       try {
+         window._isTesting = false;
+         if (!allSettings.ui) allSettings.ui = {};
+         allSettings.ui.skyStrip = true; koyomiRefreshSkyStrips();
+         if (_lb && !/url\(/.test(_lb.style.backgroundImage)) _x737.push('空が描かれない');
+         allSettings.ui.skyStrip = false; koyomiRefreshSkyStrips();
+         if (_lb && (_lb.style.backgroundImage || _lb.style.color !== _c0)) _x737.push('消しても戻らない:' + _lb.style.color);
+       } finally {
+         window._isTesting = _sv737.it;
+         if (_sv737.ui === undefined) { if (allSettings.ui) delete allSettings.ui.skyStrip; } else allSettings.ui.skyStrip = _sv737.ui;
+         try { koyomiRefreshSkyStrips(); } catch (e) {}
+       }
+       _x737.length === 0 ? ok('ST-737: 今の空：太陽と月の位置が本物と0.1度以内で合い、帯は左が東・右が西、消せば元に戻る') : ng('ST-737: 今の空がずれている', _x737.join(','));
+     } catch (e) { ng('ST-737: 例外', e.message); }
 
      // ===== ST-736: 設定の項目を開いたら、中身の頭まで連れていく・閉じたら動かない（v0.99.140） =====
      // 【権威】2026-11-30「クリックしたら確かに下に出るんだけど、自動でそこまで誘導してあげられないの？」→ A案
