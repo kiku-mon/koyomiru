@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.191 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.192 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.191';
+    const APP_VERSION = 'v0.99.192';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -61680,6 +61680,245 @@ function koyomiOpenSeasonSpace(opts) {
   }).catch(function(e) { say('宇宙の図を読み込めませんでした。'); btn('閉じる', true, close); });
 }
 window.koyomiOpenSeasonSpace = koyomiOpenSeasonSpace;
+// ===== v0.99.192: 🧭 北極星のうつりかわり（地軸の首振り・歳差） =====
+// 【権威】2026-12-01「13,000年後の北極星はベガ、、これ」「トゥバンも入れる。昔の北極星。りゅう座かな？」
+//   りんご飴の棒（地軸）は、黄道の北極のまわりを約26,000年で一周する（国立天文台 暦Wiki・トピックス「歳差・章動と地球の向き」）。
+//   はじめに宇宙から棒の首振りを見せ、つぎに地球の中から空を見上げて、空の回る中心（天の北極）が星のあいだを移るのを年号つきで見せる。
+//   計算：天の北極を黄道の北極のまわりに一様に回す近い式（周期25,772年・傾き23.44°）＋目じるしの星の固有運動。
+//   この式で、北極星の最接近は西暦2100年ごろ0.46°、トゥバンは紀元前2840年ごろ0.15°、デネブは10200年ごろ6.7°、ベガは13700年ごろ4.0°（ぴったりは重ならない）
+var KOYOMI_PRECESSION_YEARS = 25772;
+var KOYOMI_POLE_STARS = [   // [名前, 星座, 赤経, 赤緯（2000年）, 固有運動 赤経×cosδ, 赤緯（ミリ秒/年）]
+  ['北極星', 'こぐま座', 37.9546, 89.2641, 44.48, -11.85],
+  ['トゥバン', 'りゅう座', 211.0973, 64.3758, -56.52, 17.19],
+  ['ベガ', 'こと座', 279.2347, 38.7837, 200.94, 286.23],
+  ['デネブ', 'はくちょう座', 310.3580, 45.2803, 2.01, 1.85]
+];
+window.KOYOMI_POLE_STARS = KOYOMI_POLE_STARS;
+function _koyomiEqVec(ra, dec) { var r = Math.PI / 180; return [Math.cos(dec * r) * Math.cos(ra * r), Math.cos(dec * r) * Math.sin(ra * r), Math.sin(dec * r)]; }
+function _koyomiRotAxis(v, k, a) {
+  var c = Math.cos(a), s = Math.sin(a), d = v[0] * k[0] + v[1] * k[1] + v[2] * k[2];
+  var cr = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+  return [0, 1, 2].map(function(i) { return v[i] * c + cr[i] * s + k[i] * d * (1 - c); });
+}
+var KOYOMI_ECL_POLE = _koyomiEqVec(270, 90 - 23.4393);
+// 西暦 y 年の天の北極の向き（2000年の赤道座標の単位ベクトル）
+function koyomiPoleAt(y) { return _koyomiRotAxis([0, 0, 1], KOYOMI_ECL_POLE, -(y - 2000) / KOYOMI_PRECESSION_YEARS * 2 * Math.PI); }
+window.koyomiPoleAt = koyomiPoleAt;
+// 西暦 y 年の、目じるしの星の向き（固有運動を足す）
+function koyomiPoleStarAt(st, y) {
+  var dt = y - 2000, dec = st[3] + st[5] * dt / 3.6e6, ra = st[2] + st[4] * dt / 3.6e6 / Math.cos(st[3] * Math.PI / 180);
+  return _koyomiEqVec(ra, dec);
+}
+window.koyomiPoleStarAt = koyomiPoleStarAt;
+// 西暦 y 年に、天の北極からその星までの角度（度）
+function koyomiPoleDist(st, y) {
+  var p = koyomiPoleAt(y), v = koyomiPoleStarAt(st, y), d = p[0] * v[0] + p[1] * v[1] + p[2] * v[2];
+  return Math.acos(Math.max(-1, Math.min(1, d))) * 180 / Math.PI;
+}
+window.koyomiPoleDist = koyomiPoleDist;
+function koyomiYearLabel(y) { y = Math.round(y); return y <= 0 ? '紀元前' + (1 - y).toLocaleString() + '年' : '西暦' + y.toLocaleString() + '年'; }
+window.koyomiYearLabel = koyomiYearLabel;
+// 止まる場面（年・言葉）
+function koyomiPolarisStops(nowY) {
+  var deg = function(i, y) { var d = koyomiPoleDist(KOYOMI_POLE_STARS[i], y); return d < 1 ? '0.' + Math.max(1, Math.round(d * 10)) + '°' : Math.round(d) + '°'; };
+  return [
+    { y: nowY, star: 0, t: 'いま、空の回る中心のすぐそばにあるのが、こぐま座の北極星。<br>北の空の星は、みんなこの近くを中心に、1日でぐるりと回ります。' },
+    { y: -2839, star: 1, t: koyomiYearLabel(-2839) + 'ごろ、エジプトでピラミッドが造られていたころ。<br>北極星は、りゅう座のトゥバンでした。中心から' + deg(1, -2839) + 'ほど。いまの北極星よりも、ぴったりです。' },
+    { y: 2100, star: 0, t: koyomiYearLabel(2100) + 'ごろ、いまの北極星が中心にいちばん近づきます（' + deg(0, 2100) + 'ほど）。<br>そのあとは、少しずつ離れていきます。' },
+    { y: 10200, star: 3, t: koyomiYearLabel(10200) + 'ごろ。はくちょう座のデネブが、中心から' + deg(3, 10200) + 'ほどのところへ。<br>ぴったりではないけれど、北の目じるしの星になります。' },
+    { y: 13700, star: 2, t: koyomiYearLabel(13700) + 'ごろ。こと座のベガが、中心から' + deg(2, 13700) + 'ほどのところへ。<br>いまから約12,000年後、織姫星が北の空の目じるしになります。' },
+    { y: nowY + KOYOMI_PRECESSION_YEARS, star: 0, end: true, t: 'そして、約26,000年でひとまわり。中心は、また北極星のそばへ戻ってきます。<br>りんご飴の棒の、ゆっくりした首振り。いま見えている北極星は、人の一生では動かない、でも永遠でもない目じるしです。' }
+  ];
+}
+window.koyomiPolarisStops = koyomiPolarisStops;
+
+function koyomiOpenPolaris(opts) {
+  opts = opts || {};
+  if (document.getElementById('koyomiPolarisView')) return;
+  var nowY = new Date().getFullYear();
+  var ov = document.createElement('div'); ov.id = 'koyomiPolarisView';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:#02040c;overflow:hidden;touch-action:none;opacity:0;transition:opacity .8s ease;';
+  ov.innerHTML = '<' + 'div data-p="stage" style="position:absolute;inset:0;"></' + 'div>' +
+    '<' + 'div data-p="year" style="position:absolute;left:14px;top:calc(16px + env(safe-area-inset-top,0px));color:#f0ce78;font-size:1.25em;font-weight:700;text-shadow:0 1px 4px #000;"></' + 'div>' +
+    '<button type="button" data-p="x" aria-label="閉じる" style="position:absolute;right:14px;top:calc(14px + env(safe-area-inset-top,0px));width:44px;height:44px;border-radius:22px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:1.2em;cursor:pointer;">✕</button>' +
+    '<' + 'div style="position:absolute;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));width:min(92vw,500px);box-sizing:border-box;padding:12px 16px;border-radius:14px;background:rgba(10,14,32,0.9);border:1px solid rgba(240,206,120,0.5);color:#fff;">' +
+    '<' + 'div style="color:#f0ce78;font-size:0.82em;">🧭 北極星のうつりかわり</' + 'div>' +
+    '<' + 'div data-p="tx" style="margin-top:6px;line-height:1.75;font-size:0.95em;min-height:3.4em;transition:opacity .5s ease;"></' + 'div>' +
+    '<' + 'div data-p="bt" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px;"></' + 'div></' + 'div>';
+  document.body.appendChild(ov);
+  requestAnimationFrame(function() { ov.style.opacity = '1'; });
+  var q = function(k) { return ov.querySelector('[data-p=' + k + ']'); };
+  var tx = q('tx'), bt = q('bt'), yearEl = q('year');
+  var raf = 0, dead = false, renderer = null, onResize = null;
+  var close = function(after) {
+    dead = true; cancelAnimationFrame(raf);
+    if (onResize) window.removeEventListener('resize', onResize);
+    ov.style.opacity = '0';
+    setTimeout(function() { try { if (renderer) { renderer.dispose(); renderer.forceContextLoss(); } } catch (e) {} if (ov.parentNode) ov.parentNode.removeChild(ov); if (typeof after === 'function') try { after(); } catch (e2) {} }, 800);
+  };
+  q('x').onclick = function() { close(); };
+  var say = function(html) { tx.style.opacity = '0'; setTimeout(function() { if (!dead) { tx.innerHTML = html; tx.style.opacity = '1'; } }, 450); };
+  var btn = function(label, primary, fn) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    b.style.cssText = 'height:40px;padding:0 16px;border-radius:20px;font-size:0.9em;cursor:pointer;font-family:inherit;' +
+      (primary ? 'border:none;background:#f0ce78;color:#1a1a2e;font-weight:700;' : 'border:1px solid rgba(255,255,255,0.4);background:transparent;color:#fff;');
+    b.onclick = fn; bt.appendChild(b); return b;
+  };
+  import('three').then(function(THREE) {
+    if (dead) return;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (eR) { say('この端末では、宇宙の図を描けませんでした。'); btn('閉じる', true, function() { close(); }); return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(window.innerWidth, window.innerHeight); q('stage').appendChild(renderer.domElement);
+    var scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 1000), r = Math.PI / 180, SR = 100;
+    var W = function(v) { return new THREE.Vector3(v[0], v[2], -v[1]); };   // 赤道座標 → 画面の座標（北を上に）
+    // 星（明るさで3つの大きさ）
+    var SD = KOYOMI_STAR_DATA, buckets = [[], [], []];
+    SD.s.forEach(function(st) { var m = st[2] / 10, v = W(_koyomiEqVec(st[0] / 100, st[1] / 100)).multiplyScalar(SR); buckets[m < 1.5 ? 0 : m < 3 ? 1 : 2].push(v.x, v.y, v.z); });
+    [[5.5, 1], [3.4, 0.9], [2.1, 0.7]].forEach(function(o, k) {
+      var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(buckets[k], 3));
+      scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe8eeff, size: o[0], sizeAttenuation: false, transparent: true, opacity: o[1] })));
+    });
+    // 北の星座の線と名前
+    var NORTH = ['UMi', 'Dra', 'Lyr', 'Cyg', 'Cep', 'Cas', 'UMa'], lp = [];
+    SD.c.forEach(function(cn) { if (NORTH.indexOf(cn[0]) < 0) return; cn[4].forEach(function(seg) { for (var j = 0; j + 3 < seg.length; j += 2) { var a = W(_koyomiEqVec(seg[j] / 100, seg[j + 1] / 100)).multiplyScalar(SR * 0.999), b = W(_koyomiEqVec(seg[j + 2] / 100, seg[j + 3] / 100)).multiplyScalar(SR * 0.999); lp.push(a.x, a.y, a.z, b.x, b.y, b.z); } }); });
+    var lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+    var conLines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x7f9ee6, transparent: true, opacity: 0 })); scene.add(conLines);
+    var label = function(text, sub, color, scale) {
+      var cv = document.createElement('canvas'), cx = cv.getContext('2d'); cv.width = 320; cv.height = 128;
+      cx.textAlign = 'center'; cx.shadowColor = 'rgba(0,0,0,0.95)'; cx.shadowBlur = 8;
+      cx.fillStyle = color || '#ffe7a6'; cx.font = 'bold 50px sans-serif'; cx.fillText(text, 160, 60);
+      if (sub) { cx.font = '30px sans-serif'; cx.fillText(sub, 160, 104); }
+      var tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 })); var sc = (scale || 1) * 2.3; sp.scale.set(10 * sc, 4 * sc, 1); scene.add(sp); return sp;
+    };
+    var conLabels = SD.c.filter(function(cn) { return NORTH.indexOf(cn[0]) >= 0 && cn[0] !== 'UMa'; }).map(function(cn) {
+      var sp = label(cn[1], '', 'rgba(176,196,255,0.95)', 0.8); sp.position.copy(W(_koyomiEqVec(cn[2] / 100, cn[3] / 100)).multiplyScalar(SR * 0.98)); return sp;
+    });
+    // 目じるしの星（固有運動で、年とともに少し動く）
+    var marks = KOYOMI_POLE_STARS.map(function(st) {
+      var dot = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), new THREE.MeshBasicMaterial({ color: 0xfff2c2, transparent: true, opacity: 0 })); scene.add(dot);
+      return { st: st, dot: dot, lb: label(st[0], st[1], '#ffe7a6', 0.95) };
+    });
+    // 天の北極が描く円（26,000年分）と年の目じるし
+    var cp = []; for (var k = 0; k <= 240; k++) cp.push(W(koyomiPoleAt(2000 + k / 240 * KOYOMI_PRECESSION_YEARS)).multiplyScalar(SR * 0.995));
+    var circ = new THREE.Line(new THREE.BufferGeometry().setFromPoints(cp), new THREE.LineBasicMaterial({ color: 0xf0ce78, transparent: true, opacity: 0 })); scene.add(circ);
+    var poleMark = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.5, 40), new THREE.MeshBasicMaterial({ color: 0xffd060, transparent: true, opacity: 0, side: THREE.DoubleSide })); scene.add(poleMark);
+    var poleLb = label('空の回る中心', '', '#ffd98a', 0.8);
+    // 星の回る跡（止まった場面だけ。中心のまわりを、北の星が回るようす）
+    var trails = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x9fb4ff, transparent: true, opacity: 0 })); scene.add(trails);
+    var makeTrails = function(y) {
+      var p = W(koyomiPoleAt(y)).normalize(), tp = [];
+      SD.s.forEach(function(st) {
+        if (st[2] / 10 > 3.2) return;
+        var v = W(_koyomiEqVec(st[0] / 100, st[1] / 100)).normalize(), ang = Math.acos(Math.max(-1, Math.min(1, v.dot(p))));
+        if (ang > 40 * r || ang < 0.6 * r) return;
+        for (var j = 0; j < 12; j++) { var a = v.clone().applyAxisAngle(p, j * 3 * r).multiplyScalar(SR * 0.99), b = v.clone().applyAxisAngle(p, (j + 1) * 3 * r).multiplyScalar(SR * 0.99); tp.push(a.x, a.y, a.z, b.x, b.y, b.z); }
+      });
+      trails.geometry.dispose(); trails.geometry = new THREE.BufferGeometry(); trails.geometry.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
+    };
+    // 地球（りんご飴）と棒。宇宙から見る場面だけ
+    scene.add(new THREE.AmbientLight(0x334466, 0.5)); var sunL = new THREE.DirectionalLight(0xffffff, 2.2); sunL.position.set(5, 2, 4); scene.add(sunL);
+    var ecv = document.createElement('canvas'); ecv.width = 512; ecv.height = 256; var ex = ecv.getContext('2d');
+    var eg = ex.createLinearGradient(0, 0, 0, 256); eg.addColorStop(0, '#eef6ff'); eg.addColorStop(0.1, '#3f86d8'); eg.addColorStop(0.5, '#2f6fc2'); eg.addColorStop(0.9, '#3f86d8'); eg.addColorStop(1, '#eef6ff');
+    ex.fillStyle = eg; ex.fillRect(0, 0, 512, 256); ex.fillStyle = '#5fae6b';
+    [[60, 70, 70, 40], [110, 150, 40, 50], [250, 80, 90, 45], [270, 150, 35, 40], [400, 110, 45, 30], [420, 70, 30, 20]].forEach(function(c4) { ex.beginPath(); ex.ellipse(c4[0], c4[1], c4[2], c4[3], 0.3, 0, Math.PI * 2); ex.fill(); });
+    var etex = new THREE.CanvasTexture(ecv); etex.colorSpace = THREE.SRGBColorSpace;
+    var apple = new THREE.Group(); scene.add(apple);
+    var earth = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.MeshPhongMaterial({ map: etex, shininess: 60, specular: 0x666666, transparent: true })); apple.add(earth);
+    var stickM = new THREE.MeshLambertMaterial({ color: 0xd9b38c, transparent: true });
+    var stick = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 2.4, 12), stickM); stick.position.y = -1.8; apple.add(stick);
+    var cap = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 10), stickM); cap.position.y = 1.25; apple.add(cap);
+    var beamM = new THREE.LineBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.6 });
+    var beam = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0, SR * 0.99, 0)]), beamM); apple.add(beam);   // 棒をのばした先＝空の回る中心
+    var tipTrail = [], tipLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.85 })); scene.add(tipLine);
+    var E = W(KOYOMI_ECL_POLE).normalize();
+    // 時刻（年）を置く
+    var curY = nowY;
+    var setYear = function(y, trail) {
+      curY = y; var p = W(koyomiPoleAt(y)).normalize();
+      apple.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p);
+      poleMark.position.copy(p.clone().multiplyScalar(SR * 0.99)); poleMark.lookAt(0, 0, 0);
+      poleLb.position.copy(p.clone().multiplyScalar(SR * 0.97)).add(inUp.clone().multiplyScalar(-6));
+      marks.forEach(function(m) { var v = W(koyomiPoleStarAt(m.st, y)).normalize(); m.dot.position.copy(v.clone().multiplyScalar(SR * 0.99)); m.lb.position.copy(v.clone().multiplyScalar(SR * 0.97)).add(inUp.clone().multiplyScalar(6.5)); });
+      if (trail) { tipTrail.push(p.clone().multiplyScalar(3.2)); tipLine.geometry.dispose(); tipLine.geometry = new THREE.BufferGeometry().setFromPoints(tipTrail); }
+      yearEl.textContent = koyomiYearLabel(y);
+    };
+    // カメラ：宇宙から見る場所と、地球の中から北を見上げる場所
+    var side = new THREE.Vector3().crossVectors(E, new THREE.Vector3(1, 0, 0)).normalize();
+    // 宇宙から見る場所は、首振りの円が、だ円に見える高さから
+    var outPos = side.clone().multiplyScalar(12).add(E.clone().multiplyScalar(9)), outLook = E.clone().multiplyScalar(1.6), inPos = new THREE.Vector3(0, 0, 0);
+    var inUp = W([0, 0, 1]).sub(E.clone().multiplyScalar(W([0, 0, 1]).dot(E))).normalize();
+    var fitFov = function() { var asp = window.innerWidth / window.innerHeight, need = 31 * r; return Math.min(110, Math.max(62, 2 * Math.atan(Math.tan(need) / Math.min(1, asp)) / r)); };
+    cam.position.copy(outPos); cam.up.set(0, 1, 0); cam.lookAt(outLook);
+    var shiftUp = function() { cam.setViewOffset(window.innerWidth, window.innerHeight, 0, Math.round(window.innerHeight * 0.16), window.innerWidth, window.innerHeight); };   // 絵を上へ寄せる（下は言葉の枠）
+    shiftUp();
+    onResize = function() { renderer.setSize(window.innerWidth, window.innerHeight); cam.aspect = window.innerWidth / window.innerHeight; shiftUp(); cam.updateProjectionMatrix(); };
+    window.addEventListener('resize', onResize);
+    var ease = function(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+    var stops = koyomiPolarisStops(nowY), si = -1, phase = 'space', ph0 = performance.now(), paused = false, pausedAt = 0, waitUntil = 0, segFrom = nowY, segTo = nowY, segDur = 1, lastNow = 0;
+    var fadeIn = { con: 0, circ: 0, marks: 0, trails: 0, apple: 1 }, fadeGoal = { con: 0, circ: 0, marks: 0, trails: 0, apple: 1 };
+    setYear(nowY);
+    say('地球は、りんご飴。その棒（地軸）は、いつも同じ向き…と思いきや、<br>こまの首振りのように、とてもゆっくり円をえがいています。ひとまわり、約26,000年。');
+    var ctrl = function() {
+      bt.innerHTML = '';
+      if (phase === 'done') {
+        btn('もう一度 ▶', false, function() { si = -1; tipTrail = []; phase = 'space'; ph0 = performance.now(); fadeGoal.apple = 1; fadeGoal.con = fadeGoal.circ = fadeGoal.marks = fadeGoal.trails = 0; setYear(nowY); say('地球は、りんご飴。その棒（地軸）は、こまの首振りのように、とてもゆっくり円をえがいています。ひとまわり、約26,000年。'); ctrl(); });
+        btn('空にもどる', true, function() { close(); }); return;
+      }
+      if (phase === 'stop' && si >= 0 && stops[si] && stops[si].star === 2 && typeof opts.onMyth === 'function') btn('🎵 こと座の神話へ', false, function() { close(opts.onMyth); });
+      btn('次へ ›', false, function() { if (phase === 'move') { setYear(segTo); arrive(); } else if (phase === 'space') { ph0 = -1e9; } else if (phase === 'stop') { waitUntil = 1; } });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (paused) pausedAt = performance.now() - ph0; else ph0 = performance.now() - pausedAt; ctrl(); });
+    };
+    var arrive = function() {
+      var st = stops[si]; phase = 'stop'; makeTrails(st.y); fadeGoal.trails = 1;
+      say(st.t); waitUntil = performance.now() + (st.end ? 1e12 : 9000);
+      if (st.end) { phase = 'done'; }
+      ctrl();
+    };
+    var nextSeg = function() {
+      si++; if (si >= stops.length) return;
+      fadeGoal.trails = 0;
+      segFrom = curY; segTo = stops[si].y; segDur = Math.max(3000, Math.abs(segTo - segFrom) / 1800 * 1000);   // 1秒で1800年ほど
+      if (si === 0) { segDur = 1; }
+      phase = 'move'; ph0 = performance.now(); ctrl();
+      if (si === 1) say('時間をさかのぼります…');
+      else if (si > 1 && !stops[si].end) say('時間を進めます…');
+      else if (stops[si].end) say('さらに先へ…');
+    };
+    ctrl();
+    var loop = function(now) {
+      if (dead) return;
+      raf = requestAnimationFrame(loop);
+      var dt = now - (lastNow || now); lastNow = now; var al = 1 - Math.exp(-dt / 700);
+      if (!paused) {
+        if (phase === 'space') {   // 宇宙から：棒の首振りを、26,000年ぶん早回し（14秒）
+          var x = Math.min(1, (now - ph0) / 14000); setYear(nowY + x * KOYOMI_PRECESSION_YEARS, true);
+          if (x >= 1) { phase = 'dive'; ph0 = now; setYear(nowY); tipTrail = []; say('棒をまっすぐのばした先が、空の回る中心＝北極星のある場所。<br>では、地球の中から、北の空を見上げてみましょう。'); fadeGoal.apple = 0; fadeGoal.con = 1; fadeGoal.circ = 1; fadeGoal.marks = 1; }
+        } else if (phase === 'dive') {
+          var y2 = Math.min(1, (now - ph0) / 4200), e2 = ease(y2);
+          cam.position.lerpVectors(outPos, inPos, e2); cam.fov = 50 + (fitFov() - 50) * e2; cam.updateProjectionMatrix();
+          cam.up.copy(new THREE.Vector3(0, 1, 0).lerp(inUp, e2).normalize());
+          var look = outLook.clone().lerp(E.clone().multiplyScalar(SR), e2); cam.lookAt(look);
+          if (y2 >= 1) { phase = 'stop'; si = -1; nextSeg(); setYear(nowY); arrive(); }
+        } else if (phase === 'move') {
+          var y3 = Math.min(1, (now - ph0) / segDur); setYear(segFrom + (segTo - segFrom) * ease(y3));
+          if (y3 >= 1) arrive();
+        } else if (phase === 'stop' && waitUntil && now > waitUntil) { waitUntil = 0; nextSeg(); }
+      }
+      if (phase === 'stop' || phase === 'move' || phase === 'done') { cam.position.set(0, 0, 0); cam.up.copy(inUp); cam.lookAt(E.clone().multiplyScalar(SR)); }
+      Object.keys(fadeIn).forEach(function(k2) { fadeIn[k2] += (fadeGoal[k2] - fadeIn[k2]) * al; });
+      conLines.material.opacity = 0.45 * fadeIn.con; conLabels.forEach(function(l) { l.material.opacity = 0.85 * fadeIn.con; });
+      circ.material.opacity = 0.55 * fadeIn.circ; poleMark.material.opacity = fadeIn.circ; poleLb.material.opacity = fadeIn.circ;
+      marks.forEach(function(m) { m.dot.material.opacity = fadeIn.marks; m.lb.material.opacity = fadeIn.marks; });
+      trails.material.opacity = 0.45 * fadeIn.trails;
+      earth.material.opacity = fadeIn.apple; stickM.opacity = fadeIn.apple; beamM.opacity = 0.6 * fadeIn.apple; tipLine.material.opacity = 0.85 * fadeIn.apple;
+      apple.visible = fadeIn.apple > 0.02; tipLine.visible = apple.visible;
+      renderer.render(scene, cam);
+    };
+    raf = requestAnimationFrame(loop);
+    window._koyomiPolaris = { get phase() { return phase; }, get year() { return curY; }, next: function() { if (phase === 'space') ph0 = -1e9; else if (phase === 'move') { setYear(segTo); arrive(); } else if (phase === 'stop') waitUntil = 1; }, stops: stops };   // 検査用
+  }).catch(function() { say('宇宙の図を読み込めませんでした。'); btn('閉じる', true, function() { close(); }); });
+}
+window.koyomiOpenPolaris = koyomiOpenPolaris;
 function koyomiSkyDayBand(nowMs, fromMin, toMin, geo) {
   var stops = [], n = Math.round((toMin - fromMin) / 30);
   for (var i = 0; i <= n; i++) {
@@ -62581,6 +62820,7 @@ function openKoyomiSkyView(opts) {
       ['season', '🌌 季節の星座ツアー', '春・夏・秋・冬の星座と、大三角'], ['birth', '🎂 生まれた日の空ツアー', 'あなたが生まれた日の空へ（どこにも保存しません）'],
       ['eclipse', '🌑 日食と月食ツアー', 'これからこの場所で見られる、日食と月食'], ['sekki', '🌏 二十四節気めぐりツアー', '太陽の通り道を、目盛りごとに一周'],
       ['shikumi', '🍎 季節のしくみ（宇宙から見る）', '地球はりんご飴。傾いたまま、太陽をまわる'],
+      ['polaris', '🧭 北極星のうつりかわり', 'トゥバン → 北極星 → ベガ。26,000年の首振り'],
       ['year', '☀️ 一年の太陽ツアー', '冬は低く、夏は高い。季節が生まれるわけ'], ['month', '🌗 ひと月の月ツアー', '30日の満ち欠けを、毎晩の空で'],
       ['day', '🕰️ 今日一日の空ツアー', '日の出から星の夜まで、南を向いて'], ['around', '🔭 ぐるり一周ツアー', '東・南・西・北の空を、ゆっくり']];
     var menu = document.createElement('div');
@@ -62702,7 +62942,8 @@ function openKoyomiSkyView(opts) {
     var endTour = function() { playlist = null; if (fxShowBelow && !fx) setBelow(false); if (dayArcOn) setDayArc(false); setTourMode(false); tourPause = function() {}; if (typeof clearAster === 'function') clearAster(); if (typeof moonLook === 'function') moonLook(null); tOff = 0; tRange.value = 0; tShow(); place(); draw(); };
     var startTour = function(id) {
       fxStop();
-      if (id === 'shikumi') { koyomiOpenSeasonSpace(); return; }   // v0.99.190: 宇宙から見る季節のしくみ（別の画面を上に重ねる）
+      if (id === 'shikumi') { koyomiOpenSeasonSpace(); return; }
+      if (id === 'polaris') { koyomiOpenPolaris({ onMyth: function() { runSteps('my:lyra', null); } }); return; }   // v0.99.192: ベガの場面から、こと座の神話へ   // v0.99.190: 宇宙から見る季節のしくみ（別の画面を上に重ねる）
       if (id === 'today') TOUR_TITLE.today = KOYOMI_OPENING_TITLE[koyomiOpeningMode(Date.now(), geo.lat, geo.lng)];
       if (id === 'opening') TOUR_TITLE.opening = '🌏 今日のツアー';   // v0.99.180: 【権威】2026-12-01「今日のお点前は、管理者のきくモンがユーザーをおもてなしする隠語として使えば？ユーザーはツアーでいいよ」→ 画面は「今日のツアー」、中の呼び名（隠語）は「お点前」
       if (['opening', 'today', 'tonight', 'otsukimi', 'kou', 'season', 'eclipse', 'birth'].indexOf(id) === -1 && String(id).indexOf('ev:') !== 0 && String(id).indexOf('my:') !== 0) { FX[id](); return; }
@@ -66483,6 +66724,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.192', date: '2026-12-01',
+    items: [
+      { icon:'🧭', t:'新番組「北極星のうつりかわり」',
+        before:'北極星は、ずっと同じ星だと思われがちでした',
+        after:'りんご飴の地球の棒が、こまの首振りのように26,000年で円をえがくようすを宇宙から見て、そのあと地球の中から北の空を見上げます。ピラミッドのころのトゥバン、いまの北極星、約8,000年後のデネブ、約12,000年後のベガへ。ベガの場面から、こと座の神話へも行けます' }
+    ]
+  },
   {
     ver: 'v0.99.191', date: '2026-12-01',
     items: [
@@ -106185,6 +106434,24 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-781: 🧭 北極星のうつりかわり（v0.99.192） =====
+     // 【権威】2026-12-01「13,000年後の北極星はベガ、、これ」「トゥバンも入れる。昔の北極星。りゅう座かな？」
+     try {
+       var _x781 = [], _S = KOYOMI_POLE_STARS;
+       var _best = function(i, y0, y1) { var b = [999, 0]; for (var y = y0; y <= y1; y += 10) { var d = koyomiPoleDist(_S[i], y); if (d < b[0]) b = [d, y]; } return b; };
+       var _po = _best(0, 1900, 2300), _th = _best(1, -3500, -2000), _ve = _best(2, 12000, 15000), _de = _best(3, 9000, 11500);
+       if (!(_po[0] < 0.5 && Math.abs(_po[1] - 2100) <= 30)) _x781.push('北極星は2100年ごろ0.5°以内');
+       if (!(_th[0] < 0.3 && Math.abs(_th[1] + 2830) <= 60)) _x781.push('トゥバンは紀元前2830年ごろ');
+       if (!(_ve[0] > 3.5 && _ve[0] < 4.5 && Math.abs(_ve[1] - 13700) <= 150)) _x781.push('ベガは13700年ごろ約4°');
+       if (!(_de[0] > 6 && _de[0] < 7.5)) _x781.push('デネブは約7°');
+       if (koyomiYearLabel(-2839) !== '紀元前2,840年' || koyomiYearLabel(13700) !== '西暦13,700年') _x781.push('年の言い方');
+       var _st781 = koyomiPolarisStops(2026).map(function(x) { return x.t; }).join('|');
+       if (!/トゥバン/.test(_st781) || !/りゅう座/.test(_st781) || !/ベガ/.test(_st781) || !/26,000年/.test(_st781) || /NaN|undefined/.test(_st781)) _x781.push('場面の言葉');
+       var _sv781 = String(openKoyomiSkyView);
+       if (!/\['polaris', '🧭 北極星のうつりかわり'/.test(_sv781) || !/runSteps\('my:lyra', null\)/.test(_sv781)) _x781.push('番組表と、こと座の神話への道');
+       _x781.length === 0 ? ok('ST-781: 北極星のうつりかわり：トゥバン（紀元前2830年ごろ）→北極星（2100年ごろ最接近）→デネブ（約7°）→ベガ（13700年ごろ約4°）→26,000年でひとまわり') : ng('ST-781: 北極星のうつりかわり', _x781.join(','));
+     } catch (e) { ng('ST-781: 例外', e.message); }
 
      // ===== ST-780: 🍎 季節のしくみ（宇宙から見る）（v0.99.190） =====
      // 【権威】2026-12-01「俯瞰図で、冬至、夏至とか、春、秋の地球、月、太陽の位置関係」「右手で、りんご飴をもって、その傾き具合で、冬か夏か決まる」→ 1
