@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.196 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.197 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.196';
+    const APP_VERSION = 'v0.99.197';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -60002,6 +60002,13 @@ function koyomiLaunchOpen() {
 window.koyomiLaunchOpen = koyomiLaunchOpen;
 // v0.99.196: 【権威】2026-12-01「頭の上、頭頂にはカシオペアやベガがあって、繋がって、見守ってくれている」→「123」の2 → 1
 //   開いた時刻に、真上にいちばん近い名前つきの明るい星と、その星座（星座の線の頂点と重なる星座）
+// v0.99.197: 地球の影とビーナスベルトの見え方（太陽の高さ → 見える強さ k・影の上の縁の高さ top）
+function koyomiVenusBelt(sunAlt) {
+  var sm = function(a, b, x) { var t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  var k = sm(-8, -5, sunAlt) * (1 - sm(0.5, 3, sunAlt));
+  return { k: k, top: Math.max(0.3, Math.min(8, -sunAlt + 0.3)) };
+}
+window.koyomiVenusBelt = koyomiVenusBelt;
 function koyomiOverheadStar(ms, lat, lng) {
   var SD = KOYOMI_STAR_DATA, best = null;
   SD.n.forEach(function(st) {
@@ -60057,6 +60064,9 @@ function koyomiOpeningSteps(ms, lat, lng, here) {
   flow.push({ t: T.transit.ms, txt: '南中。太陽は真南で、いちばん高く' + Math.round(T.transit.alt) + '°', aim: { az: T.transit.az, alt: Math.min(50, T.transit.alt) }, fov: 80 });
   if (gold) flow.push({ t: gold, txt: 'マジックアワー、金色の時間のはじまり', aim: sunAt(gold), fov: 75 });
   if (T.set) flow.push({ t: T.set.ms + 2 * 60000, txt: '日の入り（' + koyomiDirName(T.set.az) + '）', aim: { az: T.set.az, alt: 3 }, fov: 70 });
+  // v0.99.197: 日の入りのあと、太陽が−3°のころ。太陽と反対の東の空に、ビーナスベルトと地球の影
+  var belt = T.set ? _koyomiSunCrossAlt(T.set.ms, dZ, -3, false, lat, lng) : null;
+  if (belt) { var bAz = (koyomiSkyBodies(belt, lat, lng).sun.az + 180) % 360; flow.push({ t: belt, txt: koyomiDirName(bAz) + 'の空に、ピンクの帯（ビーナスベルト）。<br>その下の青い影は、地球そのものの影です', aim: { az: bAz, alt: 4 }, fov: 30, low: true }); }
   if (blue) flow.push({ t: blue, txt: '青い時間（ブルーアワー）<span style="font-size:0.78em;opacity:0.7;">　※マジックアワーは写真の言い方で、決まった定義はありません</span>', aim: { az: T.set ? T.set.az : 240, alt: 12 }, fov: 85 });
   if (T.astroEnd) flow.push({ t: T.astroEnd, txt: '本当の夜。6等星まで見える暗さに', aim: { az: lat >= 0 ? 180 : 0, alt: 45 }, fov: 90 });
   // v0.99.181: 【権威】2026-12-01「夜開いた人は？どうなるの？」→ 1
@@ -60066,7 +60076,7 @@ function koyomiOpeningSteps(ms, lat, lng, here) {
   var lead = late ? '夜明けまで、早回しで。<br>' : (T.astroEnd && ms > T.astroEnd ? '今日の一日を、ふり返って。<br>' : '今日の一日を、早回しで。<br>');
   var pushFlow = function(list) {
     list.forEach(function(f, k) {
-      steps.push({ text: (k === 0 ? lead : '') + '⏩ <b>' + HM(f.t) + '</b>　' + f.txt, aim: f.aim, at: f.t, fov: f.fov, read: k === 0 ? 4200 : 3200, jump: k === 0 && f.t < ms, dayArc: true });
+      steps.push({ text: (k === 0 ? lead : '') + '⏩ <b>' + HM(f.t) + '</b>　' + f.txt, aim: f.aim, at: f.t, fov: f.fov, read: k === 0 ? 4200 : (f.low ? 5200 : 3200), jump: k === 0 && f.t < ms, dayArc: true, low: !!f.low });
     });
   };
   if (!late) pushFlow(flow);
@@ -62230,6 +62240,29 @@ function openKoyomiSkyView(opts) {
     var sky = new Sky(); sky.scale.setScalar(10000); scene.add(sky);
     var U = sky.material.uniforms;
     U.turbidity.value = 6; U.rayleigh.value = 1.6; U.mieCoefficient.value = 0.005; U.mieDirectionalG.value = 0.8;
+    // ===== v0.99.197: 地球の影とビーナスベルト =====
+    // 【権威】2026-12-01「プラネタリウムを続ける」→ 1：日の入り直後・日の出直前、太陽と反対の空の低いところに、青い地球の影と、その上のピンクの帯（ビーナスベルト）。
+    //   影の上の縁は、太陽が沈むほど高くなる（太陽の高さが−2°なら、およそ2°）。太陽が−7°ほどまで沈むと、影は夜空にとけて見えなくなる
+    var venusMat = new THREE.ShaderMaterial({
+      uniforms: { uAnti: { value: new THREE.Vector2(0, 1) }, uTop: { value: 1 }, uK: { value: 0 } },
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec2 uAnti; uniform float uTop; uniform float uK; varying vec3 vDir;' +
+        'void main(){ vec3 d = normalize(vDir); float alt = degrees(asin(clamp(d.y, -1.0, 1.0))); if (alt < -0.5 || uK <= 0.001) discard;' +
+        ' float c = dot(normalize(d.xz), uAnti); float az = exp(-pow(acos(clamp(c, -1.0, 1.0)) / radians(75.0), 2.0));' +
+        ' float sh = 1.0 - smoothstep(uTop - 0.6, uTop + 1.2, alt);' +
+        ' float belt = smoothstep(uTop - 1.4, uTop + 1.0, alt) * (1.0 - smoothstep(uTop + 5.0, uTop + 15.0, alt));' +
+        ' vec3 colS = vec3(0.25, 0.31, 0.50), colB = vec3(0.97, 0.64, 0.70);' +
+        ' float aS = sh * 0.92, aB = belt * 0.5, a = (aS + aB) * uK * az; if (a < 0.002) discard;' +
+        ' gl_FragColor = vec4((colS * aS + colB * aB) / max(0.0001, aS + aB), a); }',
+      transparent: true, depthWrite: false, side: THREE.BackSide, toneMapped: false
+    });
+    var venus = new THREE.Mesh(new THREE.SphereGeometry(860, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2 + 0.02), venusMat); venus.frustumCulled = false; venus.renderOrder = 1; scene.add(venus);   // 地平線の光の上に重ねる（描く順を後ろに）
+    var placeVenus = function(sunAlt, sunAz) {
+      var k = (koyomiVenusBelt(sunAlt) || {}).k || 0; venusMat.uniforms.uK.value = k; venus.visible = k > 0.001;
+      if (!venus.visible) return;
+      var a = (sunAz + 180) * Math.PI / 180; venusMat.uniforms.uAnti.value.set(Math.sin(a), -Math.cos(a));   // 太陽と反対の方角（_koyomiSkyVec と同じ向きの取り方）
+      venusMat.uniforms.uTop.value = koyomiVenusBelt(sunAlt).top;
+    };
     // v0.99.143: 本物の星・星座・惑星（飾りの星はやめた）
     var SKY_R = 900, dpr = Math.min(window.devicePixelRatio || 1, 2);
     var textSprite = function(text, color, px) {
@@ -62483,6 +62516,7 @@ function openKoyomiSkyView(opts) {
       cur = koyomiSkyBodies(_ms(), geo.lat, geo.lng);
       var sv = _koyomiSkyVec(THREE, cur.sun.alt, cur.sun.az, 1);
       U.sunPosition.value.copy(sv);
+      try { placeVenus(cur.sun.alt, cur.sun.az); } catch (eV) {}
       var dayK = Math.max(0, Math.min(1, (cur.sun.alt + 8) / 14));
       renderer.toneMappingExposure = 0.18 + 0.32 * dayK;
       groundMat.color.setRGB(0.07 + 0.05 * dayK, 0.08 + 0.09 * dayK, 0.11 + 0.02 * dayK);   // v0.99.147: 夜の地面は、真っ黒ではなく、ほんのり紺色
@@ -62527,7 +62561,9 @@ function openKoyomiSkyView(opts) {
     ov.appendChild(groundNote);
     if (ground.userData.lines) groundNote.innerHTML = ground.userData.lines.map(function(t) { return '<div>' + t + '</div>'; }).join('');
     // v0.99.154: 下を向ける限り。地平線が画面の下から4分の1より上に来ないようにする（地面で画面が黒く埋まらない）
-    var pitchFloor = function() { return Math.atan(0.5 * Math.tan(camera.fov / 2 * Math.PI / 180)) * 180 / Math.PI; };
+    // v0.99.197: low の場面（地平線すれすれの地球の影）だけは、地平線を案内の枠より上に出す
+    var lowView = false;
+    var pitchFloor = function() { var f = Math.atan(0.5 * Math.tan(camera.fov / 2 * Math.PI / 180)) * 180 / Math.PI; return lowView ? Math.min(f, 1.0) : f; };
     // v0.99.173: 【権威】2026-12-01 スクショ「東」が案内の枠に隠れる → ツアー中は、方角の文字と出入りの目じるしを、枠の上まで持ち上げる
     var liftHorizonMarks = function() {
       var lift = 0;
@@ -63368,6 +63404,7 @@ function openKoyomiSkyView(opts) {
         var st = steps[i]; clearTimeout(timer);
         if (!!st.below !== fxShowBelow) setBelow(!!st.below);
         setMeteors(st.meteors || null);   // v0.99.194: 流星群の場面だけ、流れ星
+        lowView = !!st.low;
         if (!!st.dayArc !== dayArcOn) setDayArc(!!st.dayArc);   // v0.99.171: 今日の太陽の道   // v0.99.167: 地平線の下の星座（さいだん座）は、地面を透かして見せる
         // v0.99.181: 「間」の場面は、言葉をすっと消して空だけ（次の場面で、言葉が戻る）
         tq.tx.style.transition = 'opacity 0.9s ease';
@@ -66993,6 +67030,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.197', date: '2026-12-01',
+    items: [
+      { icon:'🌆', t:'今の空に、地球の影とビーナスベルト',
+        before:'日の入りのあとの東の空は、ただ暗くなっていくだけでした',
+        after:'日の入りの直後と日の出の直前、太陽と反対の空の低いところに、青い地球の影と、その上のピンクの帯（ビーナスベルト）が出ます。今日のツアーでも、日の入りのあとに案内します。晴れた日に、外で確かめてみてください' }
+    ]
+  },
   {
     ver: 'v0.99.196', date: '2026-12-01',
     items: [
@@ -106736,6 +106781,18 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        ng('ST-697: 例外', e.message);
      }
 
+     // ===== ST-786: 地球の影とビーナスベルト（v0.99.197） =====
+     try {
+       var _x786 = [];
+       if (koyomiVenusBelt(10).k !== 0 || koyomiVenusBelt(-12).k !== 0 || !(koyomiVenusBelt(-3).k > 0.9)) _x786.push('見える太陽の高さ（日の入り直後〜−7°ごろ）');
+       if (!(koyomiVenusBelt(-2).top > 2 && koyomiVenusBelt(-2).top < 2.6 && koyomiVenusBelt(-6).top > koyomiVenusBelt(-2).top)) _x786.push('影は、太陽が沈むほど高くなる');
+       var _st786 = koyomiOpeningSteps(new Date(2026, 11, 1, 9, 0).getTime(), 35.6, 140.1, true), _b = _st786.filter(function(x) { return /ビーナスベルト/.test(x.text); })[0];
+       if (!_b || !/東/.test(_b.text) || !/地球そのものの影/.test(_b.text) || !(_b.aim.az > 45 && _b.aim.az < 135)) _x786.push('今日のツアーで、東の空を案内');
+       var _sv786 = String(openKoyomiSkyView);
+       if (!/placeVenus\(cur\.sun\.alt, cur\.sun\.az\)/.test(_sv786)) _x786.push('今の空に描く');
+       _x786.length === 0 ? ok('ST-786: 日の入り直後・日の出直前、太陽と反対の空に地球の影とビーナスベルト。今日のツアーでも東の空を案内') : ng('ST-786: ビーナスベルト', _x786.join(','));
+     } catch (e) { ng('ST-786: 例外', e.message); }
+
      // ===== ST-785: いま、頭の上の星（v0.99.196） =====
      // 【権威】2026-12-01「頭の上、頭頂にはカシオペアやベガがあって、繋がって、見守ってくれている」→ 1
      try {
@@ -107024,7 +107081,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        // v0.99.179: あいさつ → 今日の一日の早回し（時刻を朝へ戻すのは最初の一回だけ・溶かして） → 今夜の見どころ → 月 → しめくくり
        [[9, 'おはようございます'], [14, 'こんにちは'], [21, 'こんばんは']].forEach(function(c) {
          var t0 = new Date(2026, 11, 1, c[0], 0).getTime(), st = koyomiOpeningSteps(t0, 35.6, 140.12, true);
-         if (st.length < 8 || st.length > 15) _x767.push(c[0] + '時の場面数' + st.length);
+         if (st.length < 8 || st.length > 17) _x767.push(c[0] + '時の場面数' + st.length);
          if (st[0].text.indexOf(c[1]) === -1) _x767.push(c[0] + '時のあいさつ');
          var _all = st.map(function(x) { return x.text; }).join('|');
          ['天文薄明のはじめ', '夜明', '日の出', '南中', '金色の時間', '日の入り', '青い時間', '本当の夜', '月'].forEach(function(w) { if (_all.indexOf(w) === -1) _x767.push(c[0] + '時に「' + w + '」がない'); });
