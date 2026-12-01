@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.174 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.175 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.174';
+    const APP_VERSION = 'v0.99.175';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -28357,7 +28357,19 @@ window._koyomiAnyOverlayOpen = _koyomiAnyOverlayOpen;
       var last = ''; try { last = localStorage.getItem(KOYOMI_TODAY_KEY) || ''; } catch (eL) {}
       if (!koyomiKazeResumeShould(getKoyomiOrder(), away, last === getLocalDateStr(new Date()))) return;
       if (_koyomiAnyOverlayOpen()) return;
-      try { if (typeof koyomiOrderAskByTiming === 'function' && koyomiOrderAskByTiming()) _koyomiOpenOrderAsk(true); } catch (eO) {}   // v0.99.70: 戻ってきたときも、注文票が先（閉じたら風だより）
+      // v0.99.175: しばらくして戻ってきたときも、起動したときに開くものに合わせる（今の空／風だより／注文票→風だより／なにも開かない）
+      var _loR = typeof koyomiLaunchOpen === 'function' ? koyomiLaunchOpen() : 'order';
+      if (_loR === 'none') return;
+      if (_loR === 'sky') {
+        whenStartupClear(function() {
+          if (_koyomiAnyOverlayOpen() || document.getElementById('koyomiSkyView')) return;
+          if (typeof window.koyomiSaigaiStartupInstead === 'function' && window.koyomiSaigaiStartupInstead()) return;
+          _koyomiMarkKazeShown();
+          if (typeof openKoyomiSkyView === 'function') openKoyomiSkyView({ opening: true });
+        });
+        return;
+      }
+      if (_loR === 'order') try { if (typeof koyomiOrderAskByTiming === 'function' && koyomiOrderAskByTiming()) _koyomiOpenOrderAsk(true); } catch (eO) {}   // v0.99.70: 戻ってきたときも、注文票が先（閉じたら風だより）
       whenStartupClear(function() {
         if (document.getElementById('koyomiOrderOverlay')) return;
         if (_koyomiAnyOverlayOpen()) return;
@@ -28461,6 +28473,9 @@ function _koyomiOpenOrderAsk(byTiming) {
 }
 function maybeShowKoyomiToday() {
   try { renderKoyomiChips(); bindKoyomiChipOrderGesture(); } catch (eC) {}
+  // v0.99.175: 【権威】2026-12-01「アニメはじまって、さらに注文票始まってうざい」→ 注文票を自動で聞くのは、起動したときに開くものが「注文票 → 季節の風だより」の人だけ
+  //   （読み込みの終わりにもここが呼ばれていて、今の空と注文票が二重に開いていた）
+  if (typeof koyomiLaunchOpen === 'function' && koyomiLaunchOpen() !== 'order') return false;
   // v0.58.4: 注文票を聞く回は、まず注文票（季節の風だよりは、閉じたあとに順番に出る）
   try {
     if (!window._koyomiOrderAskQueued) {
@@ -65841,6 +65856,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.175', date: '2026-12-01',
+    items: [
+      { icon:'🍵', t:'開いたときに、今の空と注文票が二重に開くのを直しました',
+        before:'今の空「今日の一杯」が始まったあと、こよみの注文票も開いていました',
+        after:'起動したときに開くものが「今の空」なら、注文票は自動では開きません。しばらくして戻ってきたときも、設定に合わせて今の空から始まります' }
+    ]
+  },
   {
     ver: 'v0.99.174', date: '2026-12-01',
     items: [
@@ -105401,6 +105424,22 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-770: 今の空と注文票が二重に開かない（v0.99.175） =====
+     // 【権威】2026-12-01「アニメはじまって、さらに注文票始まってうざい」
+     try {
+       var _x770 = [], _mk = String(maybeShowKoyomiToday);
+       if (!/koyomiLaunchOpen\(\) !== 'order'\) return false;/.test(_mk)) _x770.push('読み込みの終わりに注文票を聞く');
+       var _keep770 = allSettings.ui && allSettings.ui.launchOpen, _q = window._koyomiOrderAskQueued;
+       if (!allSettings.ui) allSettings.ui = {};
+       allSettings.ui.launchOpen = 'sky'; window._koyomiOrderAskQueued = false;
+       maybeShowKoyomiToday();
+       if (window._koyomiOrderAskQueued || document.getElementById('koyomiOrderOverlay')) _x770.push('今の空の人に注文票が出た');
+       if (_keep770 === undefined) delete allSettings.ui.launchOpen; else allSettings.ui.launchOpen = _keep770;
+       window._koyomiOrderAskQueued = _q;
+       if (!/var _loR = typeof koyomiLaunchOpen/.test(document.documentElement.innerHTML)) _x770.push('戻ってきたときも設定に合わせる');
+       _x770.length === 0 ? ok('ST-770: 起動したときに開くものが「今の空」なら、注文票は自動で開かない（戻ってきたときも今の空）') : ng('ST-770: 今の空と注文票の二重', _x770.join(','));
+     } catch (e) { ng('ST-770: 例外', e.message); }
 
      // ===== ST-769: 「予定に入れる」は見逃すと二度と来ないものだけ（v0.99.174） =====
      // 【権威】2026-12-01「カレンダーに入れるって何を入れるの？…これいる？…素人には要らないよね」→「もったいないかな？」→ A
