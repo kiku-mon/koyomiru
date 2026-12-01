@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.183 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.184 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.183';
+    const APP_VERSION = 'v0.99.184';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -61348,6 +61348,50 @@ function koyomiSkyHelpHtml(ms) {
 }
 window.koyomiSkyHelpHtml = koyomiSkyHelpHtml;
 // 時刻の目盛りの帯（その時刻の空の色を並べる。明るい＝昼、暗い＝夜）
+// ===== v0.99.184: 太陽と月のダンス（今日のツアーの進み具合を、小さな一日の空で見せる） =====
+// 【権威】2026-12-01「横スライダーバー、悪くないけど、良くもない。太陽と月のダンスとかのアイコンとか、アニメとか作って、それを、横スライダーしたら」→ 1
+//   帯の色＝その時刻の空の色。金色の線＝太陽の通り道、銀色の線＝月の通り道（本当の高さ。真ん中より上が地平線の上）。
+//   いまの時刻に ☀️ と 🌙（満ち欠けつき）。見終わったところは明るく、これからのところは暗く
+function koyomiDanceStripData(t0, t1, lat, lng, n) {
+  n = n || 160; var pts = [];
+  for (var i = 0; i <= n; i++) {
+    var t = t0 + (t1 - t0) * i / n, b = koyomiSkyBodies(t, lat, lng);
+    pts.push({ t: t, s: b.sun.alt, m: b.moon.alt, lit: b.moon.lit, right: (((b.sun.az - b.moon.az + 540) % 360) - 180) > 0, col: koyomiSkyColors(b.sun.alt).top });
+  }
+  return { t0: t0, t1: t1, pts: pts };
+}
+window.koyomiDanceStripData = koyomiDanceStripData;
+// 高さ → 帯の上下（地平線は62%の所。太陽・月は60°で帯のいちばん上。沈んだら地平線の下へ少しだけ）
+function koyomiDanceY(alt, h, R) {
+  var hz = h * 0.62;
+  return alt >= 0 ? hz - Math.min(1, alt / 60) * (hz - R - 1) : hz + Math.min(1, -alt / 30) * (h - hz - R * 0.6);
+}
+window.koyomiDanceY = koyomiDanceY;
+function koyomiDanceStripDraw(cv, data, cur) {
+  var ctx = cv.getContext('2d'), w = cv.width, h = cv.height, P = data.pts, n = P.length - 1, hz = h * 0.62, R = Math.max(3, h * 0.2);
+  var span = Math.max(1, data.t1 - data.t0), xOf = function(t) { return (t - data.t0) / span * w; };
+  ctx.clearRect(0, 0, w, h);
+  for (var i = 0; i < n; i++) { ctx.fillStyle = P[i].col; ctx.fillRect(Math.floor(i / n * w), 0, Math.ceil(w / n) + 1, h); }
+  ctx.fillStyle = 'rgba(14,22,18,0.5)'; ctx.fillRect(0, hz, w, h - hz);   // 地面
+  ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fillRect(0, Math.round(hz), w, Math.max(1, h / 40));   // 地平線
+  var path = function(key, color) {
+    ctx.beginPath(); P.forEach(function(p, k) { var x = k / n * w, y = koyomiDanceY(p[key], h, R); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(1, h / 22); ctx.stroke();
+  };
+  path('m', 'rgba(214,224,255,0.65)'); path('s', 'rgba(255,206,110,0.85)');
+  var cx = Math.max(0, Math.min(w, xOf(cur)));
+  ctx.fillStyle = 'rgba(5,8,26,0.45)'; ctx.fillRect(cx, 0, w - cx, h);   // これから
+  var f = Math.max(0, Math.min(n, (cur - data.t0) / span * n)), i0 = Math.floor(f), i1 = Math.min(n, i0 + 1), k = f - i0;
+  var sA = P[i0].s + (P[i1].s - P[i0].s) * k, mA = P[i0].m + (P[i1].m - P[i0].m) * k;
+  ctx.save(); ctx.globalAlpha = mA < 0 ? 0.35 : 1;
+  _koyomiDrawPhaseDisk(ctx, cx, koyomiDanceY(mA, h, R), R * 0.9, P[i0].lit, P[i0].right); ctx.restore();
+  var sy = koyomiDanceY(sA, h, R), sg = ctx.createRadialGradient(cx, sy, 0, cx, sy, R * 2.6);
+  ctx.save(); ctx.globalAlpha = sA < 0 ? 0.35 : 1;
+  sg.addColorStop(0, 'rgba(255,252,232,1)'); sg.addColorStop(0.38, 'rgba(255,226,140,0.95)'); sg.addColorStop(1, 'rgba(255,200,110,0)');
+  ctx.fillStyle = sg; ctx.fillRect(cx - R * 2.6, sy - R * 2.6, R * 5.2, R * 5.2); ctx.restore();
+  return { x: cx, sunY: sy, sunAlt: sA, moonAlt: mA };
+}
+window.koyomiDanceStripDraw = koyomiDanceStripDraw;
 function koyomiSkyDayBand(nowMs, fromMin, toMin, geo) {
   var stops = [], n = Math.round((toMin - fromMin) / 30);
   for (var i = 0; i <= n; i++) {
@@ -61778,7 +61822,8 @@ function openKoyomiSkyView(opts) {
     draw();
     // v0.99.146: 【権威】2026-11-30「指で今日一日を回す」→ 下の目盛りで、きのう12時間前からあす24時間後まで時刻を進める
     var tRange = ov.querySelector('#koyomiSkyTimeRange'), tLbl = ov.querySelector('#koyomiSkyTimeLbl'), tRaf = 0;
-    var tShow = function() { tLbl.textContent = koyomiSkyTimeLabel(_ms(), Date.now()); };
+    var danceHook = null;   // v0.99.184: 時刻が動くたびに、太陽と月のダンスの帯も動かす
+    var tShow = function() { tLbl.textContent = koyomiSkyTimeLabel(_ms(), Date.now()); if (danceHook) { try { danceHook(); } catch (eD) {} } };
     // v0.99.151: 目盛りを動かしたときの動きは、下の「季節のものさし」で決める
     tShow();
     // v0.99.149: 【権威】2026-11-30「スライダーで、非常に明るくなったり暗くなったりする」→ 目盛りの上に、昼と夜の帯を出す（どこで明るくなるかが先に分かる）
@@ -62480,7 +62525,23 @@ function openKoyomiSkyView(opts) {
       var i = 0, timer = null, paused = false, cal = steps.filter(function(x) { return x.cal; })[0];
       setTourMode(true);
       var readMs = function(st) { if (st.read) return st.read; var n = String(st.text).replace(/<[^>]+>/g, '').length; return Math.max(4500, Math.min(12000, 2200 + n * 95)); };
-      var bar = function(ms0) { tq.no.innerHTML = (TOUR_TITLE[id] || EV_TITLE[id] || (String(id).indexOf('my:') === 0 ? '第' + koyomiMythChapter(String(id).slice(3)) + '話' : '') || '🧭 ツアー') + '　' + (i + 1) + ' / ' + steps.length + '<div style="height:3px;background:rgba(255,255,255,0.15);border-radius:2px;margin-top:5px;overflow:hidden;"><div data-t="pg" style="height:100%;width:0;background:#f0ce78;transition:width ' + (ms0 / 1000) + 's linear;"></div></div>'; var pg = tq.no.querySelector('[data-t=pg]'); requestAnimationFrame(function() { requestAnimationFrame(function() { if (pg) pg.style.width = '100%'; }); }); };
+      // v0.99.184: 今日のツアーは、進み具合の線の代わりに「太陽と月のダンス」の帯
+      var dance = null, danceCv = null;
+      if (id === 'opening') {
+        var _ats = steps.map(function(x) { return x.at; }).filter(Boolean).concat([Date.now()]);
+        var _d0 = Math.min.apply(null, _ats) - 20 * 60000, _d1 = Math.max.apply(null, _ats) + 20 * 60000;
+        try { dance = koyomiDanceStripData(_d0, _d1, geo.lat, geo.lng); } catch (eDS) { dance = null; }
+      }
+      danceHook = function() { if (dance && danceCv && danceCv.isConnected) koyomiDanceStripDraw(danceCv, dance, _ms()); };
+      cleanup.push(function() { danceHook = null; });
+      var bar = function(ms0) {
+        if (dance) {
+          tq.no.innerHTML = (TOUR_TITLE[id] || '🧭 ツアー') + '　' + (i + 1) + ' / ' + steps.length + '<canvas data-t="dance" style="display:block;width:100%;height:30px;border-radius:7px;margin-top:6px;"></canvas>';
+          danceCv = tq.no.querySelector('[data-t=dance]');
+          var _dpr = Math.min(2, window.devicePixelRatio || 1); danceCv.width = Math.max(60, Math.round((danceCv.clientWidth || 300) * _dpr)); danceCv.height = Math.round(30 * _dpr);
+          danceHook(); return;
+        }
+        tq.no.innerHTML = (TOUR_TITLE[id] || EV_TITLE[id] || (String(id).indexOf('my:') === 0 ? '第' + koyomiMythChapter(String(id).slice(3)) + '話' : '') || '🧭 ツアー') + '　' + (i + 1) + ' / ' + steps.length + '<div style="height:3px;background:rgba(255,255,255,0.15);border-radius:2px;margin-top:5px;overflow:hidden;"><div data-t="pg" style="height:100%;width:0;background:#f0ce78;transition:width ' + (ms0 / 1000) + 's linear;"></div></div>'; var pg = tq.no.querySelector('[data-t=pg]'); requestAnimationFrame(function() { requestAnimationFrame(function() { if (pg) pg.style.width = '100%'; }); }); };
       var ctrl = function() {
         tq.bt.innerHTML = '';
         if (playlist && !paused) {   // 全巻再生中
@@ -66118,6 +66179,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.184', date: '2026-12-01',
+    items: [
+      { icon:'☀️', t:'今日のツアーの進み具合が、太陽と月のダンスに',
+        before:'ツアーの進み具合は、細い線が伸びるだけでした',
+        after:'線の代わりに、小さな一日の空の帯が出ます。帯の色はその時刻の空の色、金色の線は太陽、銀色の線は月の通り道（本当の高さ）。ツアーの時刻に合わせて、太陽と月が帯の上を動きます' }
+    ]
+  },
   {
     ver: 'v0.99.183', date: '2026-12-01',
     items: [
@@ -105756,6 +105825,21 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-777: 太陽と月のダンス（v0.99.184） =====
+     // 【権威】2026-12-01「太陽と月のダンスとかのアイコンとか、アニメとか作って、それを、横スライダーしたら」→ 1
+     try {
+       var _x777 = [], _sv777 = String(openKoyomiSkyView);
+       var _t0 = new Date(2026, 11, 1, 5, 0).getTime(), _t1 = new Date(2026, 11, 2, 1, 0).getTime();
+       var _dd = koyomiDanceStripData(_t0, _t1, 35.6, 140.1);
+       if (_dd.pts.length !== 161 || _dd.pts.some(function(p) { return !(typeof p.s === 'number' && typeof p.m === 'number' && p.col); })) _x777.push('帯のもと');
+       if (!(koyomiDanceY(30, 60, 12) < koyomiDanceY(0, 60, 12) && koyomiDanceY(0, 60, 12) < koyomiDanceY(-10, 60, 12)) || koyomiDanceY(90, 60, 12) < 12) _x777.push('高さと上下');
+       var _cv = document.createElement('canvas'); _cv.width = 300; _cv.height = 60;
+       var _noon = koyomiDanceStripDraw(_cv, _dd, new Date(2026, 11, 1, 11, 28).getTime()), _night = koyomiDanceStripDraw(_cv, _dd, new Date(2026, 11, 1, 21, 0).getTime());
+       if (!(_noon.sunAlt > 25 && _night.sunAlt < -20 && _noon.x < _night.x)) _x777.push('時刻に合わせて動く');
+       if (!/id === 'opening'/.test(_sv777) || !/data-t="dance"/.test(_sv777) || !/if \(danceHook\)/.test(_sv777)) _x777.push('今日のツアーにダンスの帯');
+       _x777.length === 0 ? ok('ST-777: 今日のツアーの進み具合は、太陽と月のダンスの帯（空の色・太陽と月の本当の高さ・時刻に合わせて動く）') : ng('ST-777: 太陽と月のダンス', _x777.join(','));
+     } catch (e) { ng('ST-777: 例外', e.message); }
 
      // ===== ST-776: 今の空を、わたしの場所の空に（v0.99.183） =====
      // 【権威】2026-12-01「福井の人は福井でツアー？大丈夫？自分は東京扱いだったよ」→ 1
