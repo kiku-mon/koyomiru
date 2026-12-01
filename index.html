@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.169 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.170 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.169';
+    const APP_VERSION = 'v0.99.170';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -61388,6 +61388,9 @@ function openKoyomiSkyView() {
         var h2 = _koyomiEclToHorizon(m.lon, 0, jd, geo.lat, geo.lng, 0), a2 = _koyomiRefract(h2.alt);
         m.sp.position.copy(_koyomiSkyVec(THREE, a2 + 1.6, h2.az, SKY_R - 40)); m.sp.visible = a2 > 0;
         m.sp.material.opacity = (m.lon === nx.lon) ? 1 : 0.7;
+        // v0.99.170: 【権威】2026-12-01 スクショ「木星」と「小暑」が重なる → 夜は節気の札を小さく薄く（星と惑星の名前が主役）。節気めぐり（地面を透かす）のときは元の大きさ
+        if (!m.base0) m.base0 = m.sp.scale.clone();
+        if (!fxShowBelow) { var nightK = Math.max(0, Math.min(1, (-cur.sun.alt - 2) / 8)); m.sp.scale.copy(m.base0).multiplyScalar(1 - 0.35 * nightK); m.sp.material.opacity *= 1 - 0.45 * nightK; }
       });
       return nx;
     };
@@ -61578,6 +61581,44 @@ function openKoyomiSkyView() {
       moonTag.position.copy(_koyomiSkyVec(THREE, cur.moon.alt - 3.2, cur.moon.az, SKY_R - 60)); moonTag.visible = cur.moon.alt > -1 || fxShowBelow;
       sunTag.position.copy(_koyomiSkyVec(THREE, cur.sun.alt - 2.6, cur.sun.az, SKY_R - 60)); sunTag.visible = cur.sun.alt > -1 || fxShowBelow;
       if (fxShowBelow) { sekkiMarks.forEach(function(m) { m.sp.visible = true; }); eclArrows.forEach(function(o) { o.sp.visible = true; }); }
+      try { declutter(); } catch (eD) {}
+    };
+    // v0.99.170: 【権威】2026-12-01 スクショ「火星」と「レグルス」が重なる → 名前どうしが重なったら、大事なほうを残し、ほかは少し下へずらす（だめなら隠す）
+    //   大事な順：惑星 → 月・太陽 → 星の名前 → 星座の名前 → 節気の札。札は空の上で同じ角度の大きさなので、角度で重なりを見る
+    var declutter = function() {
+      var R0 = 180 / Math.PI, kept = [];
+      var box = function(sp) {
+        var v = sp.position.clone(), d = v.length(); v.normalize();
+        var alt = Math.asin(v.y) * R0, az = Math.atan2(v.x, -v.z) * R0;
+        return { alt: alt, az: az, w: sp.scale.x / d * R0, h: sp.scale.y / d * R0 * 0.62 };   // 文字の高さは、絵の高さの6割ほど
+      };
+      var hit = function(a, b) {
+        var dAz = ((a.az - b.az + 540) % 360) - 180, cosA = Math.cos((a.alt + b.alt) / 2 / R0);
+        return Math.abs(dAz * cosA) < (a.w + b.w) / 2 && Math.abs(a.alt - b.alt) < (a.h + b.h) / 2;
+      };
+      var clash = function(bx) { return kept.some(function(k) { return hit(bx, k); }); };
+      var put = function(sp, mode) {
+        if (!sp || !sp.visible) return;
+        if (!sp.userData.home) sp.userData.home = new THREE.Vector3();
+        sp.userData.home.copy(sp.position);
+        var bx = box(sp);
+        if (mode !== 'keep' && clash(bx)) {
+          if (mode === 'hide') { sp.visible = false; return; }
+          var ok2 = false;
+          for (var tryK = 1; tryK <= 2 && !ok2; tryK++) {   // 下へ、文字1つ分ずつ
+            var nb = { alt: bx.alt - bx.h * 1.1 * tryK, az: bx.az, w: bx.w, h: bx.h };
+            if (!clash(nb)) { sp.position.copy(_koyomiSkyVec(THREE, nb.alt, nb.az, sp.position.length())); bx = nb; ok2 = true; }
+          }
+          if (!ok2) { if (mode === 'shift') { sp.visible = false; return; } }
+        }
+        kept.push(bx);
+      };
+      plNames.forEach(function(sp) { put(sp, 'keep'); });
+      put(moonTag, 'keep'); put(sunTag, 'keep');
+      sNames.forEach(function(o) { put(o.sp, 'shift'); }); waNames.forEach(function(o) { put(o.sp, 'shift'); });
+      cNames.forEach(function(o) { put(o.sp, 'soft'); });   // 星座の名前は、ずらせなければ重なっても残す（大きくて読める）
+      sekkiMarks.forEach(function(m) { put(m.sp, fxShowBelow ? 'keep' : 'hide'); });
+      if (typeof eclLabel !== 'undefined') put(eclLabel, 'hide');
     };
     place(); draw();
     // ② 押すと説明カード
@@ -65647,6 +65688,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.170', date: '2026-12-01',
+    items: [
+      { icon:'🔤', t:'今の空で、名前が重なって読めないのを直しました',
+        before:'月の近くに惑星や明るい星が集まると、「火星」と「レグルス」、「木星」と節気の札が重なっていました',
+        after:'名前どうしが重なると、惑星・月の名前を残し、星の名前は少し下へずらします。節気の札は夜は小さく薄くし、重なるときは隠します（節気めぐりのツアーのときは元の大きさ）' }
+    ]
+  },
   {
     ver: 'v0.99.169', date: '2026-12-01',
     items: [
@@ -105167,6 +105216,18 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-765: 名前の重なり（v0.99.170） =====
+     // 【権威】2026-12-01 スクショ：「火星」と「レグルス」、「木星」と節気の札「小暑」が重なって読めない
+     try {
+       var _x765 = [], _sv765 = String(openKoyomiSkyView);
+       if (!/var declutter = function/.test(_sv765) || !/try \{ declutter\(\); \}/.test(_sv765)) _x765.push('重なりを見る処理');
+       var _dc = _sv765.slice(_sv765.indexOf('var declutter = function'), _sv765.indexOf('var declutter = function') + 3000);
+       var _iP = _dc.indexOf("plNames.forEach(function(sp) { put(sp, 'keep')"), _iS = _dc.indexOf("sNames.forEach(function(o) { put(o.sp, 'shift')"), _iK = _dc.indexOf("sekkiMarks.forEach(function(m) { put(m.sp, fxShowBelow ? 'keep' : 'hide')");
+       if (!(_iP > 0 && _iP < _iS && _iS < _iK)) _x765.push('惑星→星→節気の順に大事');
+       if (!/m\.sp\.scale\.copy\(m\.base0\)\.multiplyScalar\(1 - 0\.35 \* nightK\)/.test(_sv765)) _x765.push('夜は節気の札を小さく');
+       _x765.length === 0 ? ok('ST-765: 名前が重なったら、惑星・月を残し、星の名前は下へずらし、節気の札は隠す。夜は節気の札を小さく薄く') : ng('ST-765: 名前の重なり', _x765.join(','));
+     } catch (e) { ng('ST-765: 例外', e.message); }
 
      // ===== ST-764: 今日の太陽の時刻表（薄明・夜明・南中・日暮）（v0.99.169） =====
      // 【権威】2026-12-01「薄明はじめやおわりや、南中、とかも出す？内容を密に」→ 国立天文台と同じ決め方
