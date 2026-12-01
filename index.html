@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.176 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.177 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.176';
+    const APP_VERSION = 'v0.99.177';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -59952,6 +59952,24 @@ function koyomiSunDayTimes(ms, lat, lng) {
 }
 window.koyomiSunDayTimes = koyomiSunDayTimes;
 
+// v0.99.177: 磁石の北と真北のずれ（偏角・西へのずれを＋）。日本の中だけの近い式（国土地理院の磁気図に、千葉・東京で約7.5°、札幌で約9°、那覇で約5°と合う程度）。
+//   日本の外は分からないので null（「月に合わせる」で直してもらう）
+function koyomiMagDeclination(lat, lng) {
+  if (!(lat > 20 && lat < 46 && lng > 122 && lng < 154)) return null;
+  return 7.3 + 0.32 * (lat - 35) - 0.1 * (lng - 139);
+}
+window.koyomiMagDeclination = koyomiMagDeclination;
+// スマホのカメラの写る広さ（長い辺で約70°と見る）と、画面への切り取り方（隙間なく埋める）から、空の絵の縦の広さを出す
+function koyomiArFov(vidW, vidH, scrW, scrH, longFov) {
+  longFov = longFov || 70;
+  if (!(vidW > 0 && vidH > 0 && scrW > 0 && scrH > 0)) return 60;
+  var r = Math.PI / 180, tLong = Math.tan(longFov / 2 * r);
+  var tV = vidH >= vidW ? tLong : tLong * vidH / vidW;   // 映像の縦の広さ
+  var scale = Math.max(scrW / vidW, scrH / vidH), visFrac = scrH / (vidH * scale);   // 画面に見えている縦の割合
+  return 2 * Math.atan(tV * visFrac) / r;
+}
+window.koyomiArFov = koyomiArFov;
+
 // ===== v0.99.172: 起動したら、毎回「今の空」（今日の一杯） =====
 // 【権威】2026-12-01「注文票の前に、今日の。今の空を見せちゃえば？そのあとで、注文票なり、何かで、微調整したい人はする」
 //   「いや、毎回アニメ見せろ。洗脳する。ｗ」→ 起動したら毎回、今の空の短い番組「🍵 今日の一杯」（4場面・30秒ほど）。いつでも「カレンダーへ ›」で抜けられる
@@ -61310,7 +61328,7 @@ function openKoyomiSkyView(opts) {
     if (!ov.parentNode) return;
     var THREE = mods[0], Sky = mods[1].Sky, stage = ov.querySelector('#koyomiSkyStage');
     var renderer;
-    try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (eR) { flat(); return; }
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch (eR) { flat(); return; }   // v0.99.177: カメラの景色を後ろに透かすため
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -61629,10 +61647,10 @@ function openKoyomiSkyView(opts) {
       });
     };
     var draw = function() {
-      if (!fxShowBelow) pitch = Math.max(pitch, pitchFloor());
+      if (!fxShowBelow && !arOn) pitch = Math.max(pitch, pitchFloor());   // v0.99.177: かざしている間は、下も向ける
       groundNote.style.opacity = (pitch <= pitchFloor() + 1.5 && !fxShowBelow) ? '1' : '0';   // いちばん下まで向いたら、月と太陽の出る時刻
       var zs = dpr * Math.sqrt(70 / camera.fov); starMat.uniforms.uScale.value = zs; plMat.uniforms.uScale.value = zs;   // 寄ると、星も少し大きく
-      camera.lookAt(_koyomiSkyVec(THREE, pitch, yaw, 100));
+      if (arOn && arQ) camera.quaternion.copy(arQ); else camera.lookAt(_koyomiSkyVec(THREE, pitch, yaw, 100));   // v0.99.177: かざしている間は、スマホの向き
       camera.updateMatrixWorld();
       try { liftHorizonMarks(); } catch (eL) {}
       eclArrows.forEach(function(o) {   // 矢印を、画面の上で太陽の進む向きへ回す
@@ -61668,6 +61686,8 @@ function openKoyomiSkyView(opts) {
         var o = pts[ids[0] == e.pointerId ? ids[1] : ids[0]], d = Math.hypot(e.clientX - o.x, e.clientY - o.y);
         if (lastPinch) { camera.fov = Math.max(20, Math.min(90, camera.fov * lastPinch / d)); camera.updateProjectionMatrix(); }
         lastPinch = d;
+      } else if (arOn) {   // v0.99.177: かざしている間の横すべりは、方角のずれ直し
+        arUser = (arUser + (e.clientX - p.x) * camera.fov / window.innerHeight + 360) % 360;
       } else {
         var k = camera.fov / window.innerHeight;
         yaw = (yaw - (e.clientX - p.x) * k + 360) % 360;
@@ -62395,6 +62415,104 @@ function openKoyomiSkyView(opts) {
     stopBtn.onclick = fxStop;
     // 開いたら、今夜の空ツアーが自動で始まる（B）
     showTools(false);
+    // ===== v0.99.177: 📱 空にかざす（カメラの景色の上に、本物の空を重ねる） =====
+    // 【権威】2026-12-01「２」（スマホを空にかざす）→「Ｂ」（カメラの本物の景色を映す）
+    //   iPhone：ボタンを押したときに向きの許可（requestPermission）→ deviceorientation と webkitCompassHeading で北を取る
+    //   Android：deviceorientationabsolute で北を取る。どちらも磁石の北なので、偏角で真北に直す。ずれは「月に合わせる」と指の横すべりで直す
+    //   カメラが使えないときは、空の絵だけで動かす。パソコン（向きのセンサーがない）にはボタンを出さない
+    var arOn = false, arQ = null, arTarget = null, arVideo = null, arStream = null, arOffset = null, arUser = 0, arAbs = false, arRaf = 0, arHud = null, arAcc = -1;
+    var _arZ = new THREE.Vector3(0, 0, 1), _arE = new THREE.Euler(), _arQ0 = new THREE.Quaternion(), _arQ1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+    var arCanUse = (function() { try { return 'DeviceOrientationEvent' in window && window.matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
+    var arAngDiff = function(a, b) { return ((a - b + 540) % 360) - 180; };
+    var arOnOrient = function(e, isAbs) {
+      if (e.alpha == null) return;
+      var alpha = e.alpha, decl = koyomiMagDeclination(geo.lat, geo.lng) || 0;
+      if (isAbs) { arAbs = true; alpha = alpha + decl; }
+      else if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
+        arAcc = typeof e.webkitCompassAccuracy === 'number' ? e.webkitCompassAccuracy : -1;
+        var want = (360 - e.webkitCompassHeading) - e.alpha;   // 磁石の北に合わせるための足し分（ゆっくりならす）
+        arOffset = arOffset === null ? want : arOffset + arAngDiff(want, arOffset) * 0.05;
+        alpha = alpha + arOffset + decl;
+      } else if (arAbs) return;   // 北の取れる知らせが来ているなら、そちらを使う
+      var orient = (screen.orientation && typeof screen.orientation.angle === 'number') ? screen.orientation.angle : (window.orientation || 0);
+      var r = Math.PI / 180;
+      _arE.set(e.beta * r, (alpha + arUser) * r, -e.gamma * r, 'YXZ');
+      var q = new THREE.Quaternion().setFromEuler(_arE); q.multiply(_arQ1); q.multiply(_arQ0.setFromAxisAngle(_arZ, -orient * r));
+      arTarget = q;
+    };
+    var arOnRel = function(e) { arOnOrient(e, false); }, arOnAbs = function(e) { arOnOrient(e, true); };
+    var arLoop = function() {
+      if (!arOn) return;
+      if (arTarget) { if (!arQ) arQ = arTarget.clone(); else arQ.slerp(arTarget, 0.25); }   // 手ぶれをならす
+      if (arQ) {
+        var f = new THREE.Vector3(0, 0, -1).applyQuaternion(arQ), az = (Math.atan2(f.x, -f.z) * 180 / Math.PI + 360) % 360, alt = Math.asin(Math.max(-1, Math.min(1, f.y))) * 180 / Math.PI;
+        yaw = az; pitch = alt;
+        if (arHud) arHud.innerHTML = koyomiDirName(az) + '・高さ' + Math.round(alt) + '°' + (arAcc > 25 ? '<' + 'div style="font-size:0.85em;color:#ffd27a;">方位が不確か。スマホを8の字にゆっくり回してください</' + 'div>' : '');
+        draw();
+      }
+      arRaf = requestAnimationFrame(arLoop);
+    };
+    var arFit = function() {
+      if (arVideo && arVideo.videoWidth) { camera.fov = koyomiArFov(arVideo.videoWidth, arVideo.videoHeight, window.innerWidth, window.innerHeight); camera.updateProjectionMatrix(); }
+    };
+    var arStart = function() {
+      var go = function() {
+        arOn = true; arQ = null; arTarget = null; arOffset = null; arUser = 0; arAbs = false;
+        if (inTour) { try { tourPause(); } catch (eP) {} }
+        window.addEventListener('deviceorientationabsolute', arOnAbs); window.addEventListener('deviceorientation', arOnRel);
+        arBtn.textContent = '✋ かざすのをやめる'; arMoonBtn.style.display = ''; arHud.style.display = 'block';
+        arHud.innerHTML = 'スマホを空に向けてください';
+        // カメラの景色（使えなければ、空の絵だけ）
+        try {
+          navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function(stream) {
+            if (!arOn) { stream.getTracks().forEach(function(t) { t.stop(); }); return; }
+            arStream = stream; arVideo.srcObject = stream; arVideo.style.display = 'block';
+            arVideo.onloadedmetadata = function() { try { arVideo.play(); } catch (e) {} arFit(); };
+            sky.visible = false; ground.visible = false; hzGlow.visible = false; renderer.setClearColor(0x000000, 0); draw();
+          }).catch(function() { arHud.innerHTML = 'カメラが使えないので、空の絵だけで動かします'; });
+        } catch (eC) {}
+        arLoop();
+      };
+      // iPhone：押したときに、向きの許可を聞く（許可がないと動かない）
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission().then(function(s) {
+          if (s === 'granted') go(); else showArNote('スマホの向きを使う許可がないので、指で動かしてください');
+        }).catch(function() { showArNote('スマホの向きを使う許可がないので、指で動かしてください'); });
+      } else go();
+    };
+    var arStop = function() {
+      arOn = false; cancelAnimationFrame(arRaf);
+      window.removeEventListener('deviceorientationabsolute', arOnAbs); window.removeEventListener('deviceorientation', arOnRel);
+      if (arStream) { arStream.getTracks().forEach(function(t) { t.stop(); }); arStream = null; }
+      if (arVideo) { arVideo.srcObject = null; arVideo.style.display = 'none'; }
+      sky.visible = true; ground.visible = !fxShowBelow; hzGlow.visible = !fxShowBelow; renderer.setClearColor(0x000000, 1);
+      camera.fov = 70; camera.updateProjectionMatrix();
+      arBtn.textContent = '📱 空にかざす'; arMoonBtn.style.display = 'none'; arHud.style.display = 'none';
+      pitch = Math.max(8, Math.min(60, pitch)); draw();
+    };
+    // 月に合わせる：本物の月（昼は太陽、どちらもなければ明るい惑星）にスマホを向けて押すと、横のずれを直す
+    var arMatchMoon = function() {
+      var tgt = cur.moon.alt > 0 ? { az: cur.moon.az, alt: cur.moon.alt, nm: '月' } : cur.sun.alt > 0 ? { az: cur.sun.az, alt: cur.sun.alt, nm: '太陽' } : null;
+      if (!tgt) { var pl = koyomiPlanetsHorizon(_ms(), geo.lat, geo.lng).filter(function(p) { return p.alt > 5; }).sort(function(a, b) { return ['venus', 'jupiter', 'mars', 'saturn', 'mercury'].indexOf(a.id) - ['venus', 'jupiter', 'mars', 'saturn', 'mercury'].indexOf(b.id); })[0]; if (pl) tgt = { az: pl.az, alt: pl.alt, nm: pl.name }; }
+      if (!tgt) { showArNote('いまは、合わせる目じるし（月・太陽・明るい惑星）が空に出ていません'); return; }
+      arUser = (arUser - arAngDiff(tgt.az, yaw) + 360) % 360;   // いま向いている方角が、目じるしの方角になるように
+      showArNote(tgt.nm + 'に合わせました');
+    };
+    var showArNote = function(t) { if (!arHud) return; arHud.style.display = 'block'; arHud.innerHTML = t; setTimeout(function() { if (!arOn && arHud) arHud.style.display = 'none'; }, 3000); };
+    arVideo = document.createElement('video'); arVideo.setAttribute('playsinline', ''); arVideo.muted = true; arVideo.autoplay = true;
+    arVideo.style.cssText = 'display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(0.72);';
+    stage.insertBefore(arVideo, renderer.domElement);
+    renderer.domElement.style.position = 'absolute'; renderer.domElement.style.left = '0'; renderer.domElement.style.top = '0';
+    renderer.setClearColor(0x000000, 1);
+    var arBtn = mkBtn('📱 空にかざす', 'position:absolute;right:14px;bottom:calc(74px + env(safe-area-inset-bottom,0px));' + pill + (arCanUse ? '' : 'display:none;'));
+    arBtn.onclick = function() { if (arOn) arStop(); else arStart(); };
+    var arMoonBtn = mkBtn('🌙 月に合わせる', 'position:absolute;right:14px;bottom:calc(126px + env(safe-area-inset-bottom,0px));display:none;' + pill);
+    arMoonBtn.onclick = arMatchMoon;
+    arHud = document.createElement('div');
+    arHud.style.cssText = 'display:none;position:absolute;left:50%;transform:translateX(-50%);top:calc(16px + env(safe-area-inset-top,0px));padding:6px 14px;border-radius:14px;background:rgba(0,0,0,0.5);color:#fff;font-size:0.9em;text-align:center;pointer-events:none;';
+    ov.appendChild(arHud);
+    cleanup.push(function() { if (arOn) arStop(); });
+    window.addEventListener('resize', function() { if (arOn) arFit(); });
     // v0.99.172: 起動したときは、短い「今日の一杯」。帯から開いたときは、時刻に合わせた番組（v0.99.168）
     if (opts.opening) {
       var calBtn = mkBtn('カレンダーへ ›', 'position:absolute;left:14px;top:calc(14px + env(safe-area-inset-top,0px));' + pill + 'background:rgba(240,206,120,0.92);color:#1a1a2e;font-weight:700;border-color:rgba(240,206,120,1);');
@@ -65863,6 +65981,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.177', date: '2026-12-01',
+    items: [
+      { icon:'📱', t:'今の空を、スマホで空にかざして見られるように',
+        before:'今の空は、指で動かして見回すだけでした',
+        after:'今の空の右下の「📱 空にかざす」を押すと、カメラに映る本物の景色の上に、星座・月・惑星の名前が重なります。スマホを向けた方へ空が動きます。方角がずれていたら、月（昼は太陽）にスマホを向けて「🌙 月に合わせる」を押すか、指で横にすべらせて直せます。iPhoneでは、はじめにスマホの向きとカメラを使う許可を聞かれます。カメラの映像はどこにも送らず、保存もしません' }
+    ]
+  },
   {
     ver: 'v0.99.176', date: '2026-12-01',
     items: [
@@ -105442,6 +105568,22 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-772: 📱 空にかざす（v0.99.177） =====
+     // 【権威】2026-12-01「２」（スマホを空にかざす）→「Ｂ」（カメラの本物の景色を映す）
+     try {
+       var _x772 = [];
+       // 偏角：国土地理院の磁気図で、千葉・東京 約7.5°、札幌 約9°、那覇 約5°（すべて西へ）。日本の外は分からない
+       var _d = function(a, b) { return koyomiMagDeclination(a, b); };
+       if (!(Math.abs(_d(35.6, 140.12) - 7.5) < 0.6 && Math.abs(_d(43.06, 141.35) - 9.2) < 0.8 && Math.abs(_d(26.21, 127.68) - 5.2) < 0.8)) _x772.push('偏角' + [_d(35.6, 140.12), _d(43.06, 141.35), _d(26.21, 127.68)].map(function(v) { return v.toFixed(1); }).join('/'));
+       if (_d(51.5, -0.1) !== null) _x772.push('日本の外は分からない（月に合わせてもらう）');
+       // カメラの写る広さ：縦長の映像を縦長の画面に → 縦は約70°。横長の映像なら約55°
+       if (Math.abs(koyomiArFov(1080, 1440, 390, 844) - 70) > 1 || Math.abs(koyomiArFov(1440, 1080, 390, 844) - 55.4) > 1.5) _x772.push('カメラの広さ');
+       var _sv772 = String(openKoyomiSkyView);
+       ['DeviceOrientationEvent.requestPermission()', "'deviceorientationabsolute'", 'webkitCompassHeading', 'getUserMedia', "facingMode: { ideal: 'environment' }", 'getTracks().forEach(function(t) { t.stop(); })', '(pointer: coarse)', '🌙 月に合わせる', 'koyomiMagDeclination(geo.lat, geo.lng)', 'alpha: true'].forEach(function(k) { if (_sv772.indexOf(k) === -1) _x772.push('無い:' + k); });
+       if (!/if \(!fxShowBelow && !arOn\) pitch/.test(_sv772) || !/if \(arOn && arQ\) camera\.quaternion\.copy\(arQ\)/.test(_sv772)) _x772.push('かざす間はスマホの向きで');
+       _x772.length === 0 ? ok('ST-772: 📱 空にかざす：iPhoneは押したときに許可、北は磁石から偏角で真北へ、カメラの景色の上に本物の空、月に合わせて直せる、やめたらカメラを止める') : ng('ST-772: 空にかざす', _x772.join(','));
+     } catch (e) { ng('ST-772: 例外', e.message); }
 
      // ===== ST-771: ツアーのしめくくりは余韻のまま消える・南中（v0.99.176） =====
      // 【権威】2026-12-01「南中が知りたいよ。これはニーズある。で、ツアー後に4個もチップを出すのは、余韻を壊してる」
