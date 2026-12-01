@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.207 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.208 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.207';
+    const APP_VERSION = 'v0.99.208';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -61524,6 +61524,40 @@ function koyomiDuoTrackHtml(a0, ch) {
     '</' + 'div>';
 }
 window.koyomiDuoTrackHtml = koyomiDuoTrackHtml;
+// ===== v0.99.208: ショーのページのスライダー =====
+// 【権威】2026-12-01「ショーのスライダーバーが欲しい。このページがあとどのくらいか、知りたいから」→ 案 → 1
+//   ツアーと同じ線（昼は太陽・夜は月が、つまみの上をすべる）。長さは「今のページ」だけ。ページが変わると左へもどる。とめると止まる。
+//   getProg(now) が { no, all, frac(0〜1), paused } を返す。線は毎フレーム、その値に合わせる（跳ねたり揺れたりはしない）
+function koyomiShowBar(ov, getProg) {
+  koyomiDuoStyle();
+  var head = null, divs = ov.querySelectorAll('div');
+  for (var i = 0; i < divs.length; i++) if (divs[i].children.length === 0 && /^🎪 宇宙のショー/.test(divs[i].textContent)) { head = divs[i]; break; }
+  if (!head) return;
+  var g = koyomiSkyGeo(), ch = null; try { ch = koyomiCharAt(Date.now(), g.lat, g.lng); } catch (e) {}
+  var wrap = document.createElement('div'); wrap.style.cssText = 'display:flex;align-items:center;'; wrap.innerHTML = koyomiDuoTrackHtml(0, ch); head.parentNode.insertBefore(wrap, head.nextSibling);
+  wrap.firstChild.style.flex = '1';
+  var no = document.createElement('span'); no.style.cssText = 'flex:none;font-size:0.8em;color:rgba(255,255,255,0.7);white-space:nowrap;'; wrap.appendChild(no);   // ページ番号は線の右に（見出しが折り返さない）
+  var pg = wrap.querySelector('[data-t=pg]'), hd = wrap.querySelector('[data-t=hd]'), lastNo = -1, shown = 0;
+  var tick = function(now) {
+    if (!ov.isConnected) return;
+    requestAnimationFrame(tick);
+    var p = null; try { p = getProg(now); } catch (e) {}
+    if (!p) return;
+    if (p.no !== lastNo) { lastNo = p.no; no.textContent = p.no + ' / ' + p.all; shown = 0; }
+    if (!p.paused) shown = Math.max(0, Math.min(1, p.frac));
+    pg.style.width = (shown * 100).toFixed(2) + '%'; hd.style.left = (shown * 100).toFixed(2) + '%';
+  };
+  requestAnimationFrame(tick);
+}
+window.koyomiShowBar = koyomiShowBar;
+// 「動いて、止まって読む」ページの進み具合。H：止まって読む時間。move：そのページに動きがあるか
+function _koyomiPageFrac(phase, now, ph0, segDur, waitUntil, H, move) {
+  if (phase === 'done') return 1;
+  var T = (move ? segDur : 0) + H;
+  if (phase === 'move' || phase === 'slow') return (now - ph0) / T;
+  if (waitUntil > 1) return (T - (waitUntil - now)) / T;
+  return 1;
+}
 // ===== v0.99.190: 🍎 季節のしくみ（宇宙から見る） =====
 // 【権威】2026-12-01「three.jsは天体と相性がいい。もっともっと、可能性を探りたい」→「千葉市科学館に展示があって、感動したんだ」
 //   「俯瞰図で、冬至、夏至とか、春、秋の地球、月、太陽の位置関係」「右手で、りんご飴をもって、その傾き具合で、冬か夏か決まる、みたいな印象だった」→ 1
@@ -61751,7 +61785,7 @@ function koyomiOpenSeasonSpace(opts) {
       bt.innerHTML = '';
       if (phase === 'done') { btn('もう一度 ▶', false, function() { stopIdx = -1; placeAt(t0); say(koyomiSeasonText('start', t0, lat, place, { toTouji: touji ? Math.round((touji.ms - t0) / 86400000) : null })); phase = 'stop'; waitUntil = performance.now() + 6000; ctrl(); }); btn('空にもどる', true, close); return; }
       btn('次へ ›', false, function() { if (phase === 'move') { placeAt(segTo); arrive(); } else if (phase === 'intro' || phase === 'stop') { phase = 'stop'; waitUntil = 1; } });
-      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (!paused && phase === 'move') { ph0 = performance.now() - pausedAt; } if (paused) pausedAt = performance.now() - ph0; ctrl(); });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; var _n = performance.now(); if (!paused && phase === 'move') { ph0 = _n - pausedAt; } if (!paused && waitUntil > 1) waitUntil += _n - (ctrl.pz || _n); if (paused) { pausedAt = _n - ph0; ctrl.pz = _n; } ctrl(); });   // v0.99.208
     };
     var pausedAt = 0;
     placeAt(t0);
@@ -61780,6 +61814,13 @@ function koyomiOpenSeasonSpace(opts) {
       renderer.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
+    koyomiShowBar(ov, function(now) {   // v0.99.208: 1枚目＝引いていく＋はじめの言葉、つぎから季節ごと（動き＋読む）、最後＝今日へもどる
+      var all = stops.length + 2;
+      if (phase === 'intro') return { no: 1, all: all, frac: (now - ph0) / 10100, paused: paused };
+      if (phase === 'stop' && stopIdx < 0) return { no: 1, all: all, frac: waitUntil > 1 ? 1 - (waitUntil - now) / 10100 : 1, paused: paused };
+      var last = stopIdx >= stops.length;
+      return { no: phase === 'done' ? all : stopIdx + 2, all: all, frac: _koyomiPageFrac(phase, now, ph0, segDur, waitUntil, last ? 0 : 8000, true), paused: paused };
+    });
     window._koyomiSeason = { stops: stops, get phase() { return phase; }, get cur() { return cur; }, next: function() { waitUntil = 1; if (phase === 'move') { placeAt(segTo); arrive(); } }, earthPos: function() { return epos.clone(); }, axis: axis, cam: cam };   // 検査用
   }).catch(function(e) { say('宇宙の図を読み込めませんでした。'); btn('閉じる', true, close); });
 }
@@ -61970,7 +62011,7 @@ function koyomiOpenPolaris(opts) {
       }
       if (phase === 'stop' && si >= 0 && stops[si] && stops[si].star === 2 && typeof opts.onMyth === 'function') btn('🎵 こと座の神話へ', false, function() { close(opts.onMyth); });
       btn('次へ ›', false, function() { if (phase === 'move') { setYear(segTo); arrive(); } else if (phase === 'space') { ph0 = -1e9; } else if (phase === 'stop') { waitUntil = 1; } });
-      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (paused) pausedAt = performance.now() - ph0; else ph0 = performance.now() - pausedAt; ctrl(); });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; var _n = performance.now(); if (paused) { pausedAt = _n - ph0; ctrl.pz = _n; } else { ph0 = _n - pausedAt; if (waitUntil > 1) waitUntil += _n - (ctrl.pz || _n); } ctrl(); });   // v0.99.208: 止まって読む時間も、とめたぶん延ばす
     };
     var arrive = function() {
       var st = stops[si]; phase = 'stop'; makeTrails(st.y); fadeGoal.trails = 1;
@@ -62019,6 +62060,15 @@ function koyomiOpenPolaris(opts) {
       renderer.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
+    koyomiShowBar(ov, function(now) {   // v0.99.208: 1枚目＝宇宙から、2枚目＝地球の中へ＋今、つぎから時代ごと
+      var all = stops.length + 1;
+      if (phase === 'space') return { no: 1, all: all, frac: (now - ph0) / 14000, paused: paused };
+      if (phase === 'dive') return { no: 2, all: all, frac: (now - ph0) / 13200, paused: paused };
+      if (phase === 'done') return { no: all, all: all, frac: 1, paused: paused };
+      if (si <= 0) return { no: 2, all: all, frac: waitUntil > 1 ? 1 - (waitUntil - now) / 13200 : 1, paused: paused };
+      var end = stops[si] && stops[si].end;
+      return { no: si + 2, all: all, frac: _koyomiPageFrac(phase, now, ph0, segDur, waitUntil, end ? 0 : 9000, true), paused: paused };
+    });
     window._koyomiPolaris = { get phase() { return phase; }, get year() { return curY; }, next: function() { if (phase === 'space') ph0 = -1e9; else if (phase === 'move') { setYear(segTo); arrive(); } else if (phase === 'stop') waitUntil = 1; }, stops: stops };   // 検査用
   }).catch(function() { say('宇宙の図を読み込めませんでした。'); btn('閉じる', true, function() { close(); }); });
 }
@@ -62170,7 +62220,7 @@ function koyomiOpenMoonEarth(opts) {
       bt.innerHTML = '';
       if (phase === 'done') { btn('もう一度 ▶', false, function() { si = -2; setTime(t0); say(koyomiMoonEarthText('start', t0)); phase = 'stop'; waitUntil = performance.now() + 7000; ctrl(); }); btn('空にもどる', true, close); return; }
       btn('次へ ›', false, function() { if (phase === 'move') { setTime(segTo); arrive(); } else if (phase === 'stop') { waitUntil = 1; } });
-      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (paused) pausedAt = performance.now() - ph0; else ph0 = performance.now() - pausedAt; ctrl(); });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; var _n = performance.now(); if (paused) { pausedAt = _n - ph0; ctrl.pz = _n; } else { ph0 = _n - pausedAt; if (waitUntil > 1) waitUntil += _n - (ctrl.pz || _n); } ctrl(); });   // v0.99.208: 止まって読む時間も、とめたぶん延ばす
     };
     var arrive = function() {
       phase = 'stop';
@@ -62197,6 +62247,12 @@ function koyomiOpenMoonEarth(opts) {
       renderer.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
+    koyomiShowBar(ov, function(now) {   // v0.99.208: はじめ・地球は沈まない・月の日ごと・しめくくり
+      var all = stops.length + 3;
+      if (phase === 'done') return { no: all, all: all, frac: 1, paused: paused };
+      if (si < 0) return { no: si + 3, all: all, frac: waitUntil > 1 ? 1 - (waitUntil - now) / (si === -2 ? 7000 : 9000) : 1, paused: paused };
+      return { no: si + 3, all: all, frac: _koyomiPageFrac(phase, now, ph0, segDur, waitUntil, si < stops.length ? 9000 : 0, true), paused: paused };
+    });
     window._koyomiMoonEarth = { get phase() { return phase; }, get cur() { return cur; }, stops: stops, next: function() { if (phase === 'move') { setTime(segTo); arrive(); } else if (phase === 'stop') waitUntil = 1; } };   // 検査用
   }).catch(function() { say('月の上の景色を読み込めませんでした。'); btn('閉じる', true, close); });
 }
@@ -62316,7 +62372,7 @@ function koyomiOpenMoonPhase() {
       bt.innerHTML = '';
       if (phase === 'done') { btn('もう一度 ▶', false, function() { si = -1; setTime(t0); say(koyomiPhaseText('start', t0)); phase = 'stop'; waitUntil = performance.now() + 9000; ctrl(); }); btn('空にもどる', true, close); return; }
       btn('次へ ›', false, function() { if (phase === 'move') { setTime(segTo); arrive(); } else if (phase === 'stop') { waitUntil = 1; } });
-      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (paused) pausedAt = performance.now() - ph0; else ph0 = performance.now() - pausedAt; ctrl(); });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; var _n = performance.now(); if (paused) { pausedAt = _n - ph0; ctrl.pz = _n; } else { ph0 = _n - pausedAt; if (waitUntil > 1) waitUntil += _n - (ctrl.pz || _n); } ctrl(); });   // v0.99.208: 止まって読む時間も、とめたぶん延ばす
     };
     var arrive = function() {
       phase = 'stop';
@@ -62340,6 +62396,12 @@ function koyomiOpenMoonPhase() {
       renderer.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
+    koyomiShowBar(ov, function(now) {   // v0.99.208
+      var all = stops.length + 2;
+      if (phase === 'done') return { no: all, all: all, frac: 1, paused: paused };
+      if (si < 0) return { no: 1, all: all, frac: waitUntil > 1 ? 1 - (waitUntil - now) / 9000 : 1, paused: paused };
+      return { no: si + 2, all: all, frac: _koyomiPageFrac(phase, now, ph0, segDur, waitUntil, si < stops.length ? 8000 : 0, true), paused: paused };
+    });
     window._koyomiPhase = { get phase() { return phase; }, get cur() { return cur; }, stops: stops, next: function() { if (phase === 'move') { setTime(segTo); arrive(); } else if (phase === 'stop') waitUntil = 1; } };   // 検査用
   }).catch(function() { say('図を読み込めませんでした。'); btn('閉じる', true, close); });
 }
@@ -62388,7 +62450,7 @@ function koyomiOpenPlanetDance() {
   ov.innerHTML = '<' + 'div data-w="stage" style="position:absolute;inset:0;"></' + 'div>' +
     '<canvas data-w="ven" width="240" height="240" style="position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top,0px));width:120px;height:120px;border-radius:12px;border:1px solid rgba(255,255,255,0.25);"></canvas>' +
     '<' + 'div data-w="date" style="position:absolute;left:12px;top:calc(138px + env(safe-area-inset-top,0px));color:#f0ce78;font-size:0.9em;text-shadow:0 1px 3px #000;"></' + 'div>' +
-    '<canvas data-w="band" width="840" height="230" style="position:absolute;left:50%;transform:translateX(-50%);bottom:calc(236px + env(safe-area-inset-bottom,0px));width:min(92vw,420px);height:auto;aspect-ratio:840/230;border-radius:12px;background:rgba(6,10,26,0.82);border:1px solid rgba(240,206,120,0.4);"></canvas>' +
+    '<canvas data-w="band" width="840" height="230" style="position:absolute;left:50%;transform:translateX(-50%);bottom:calc(266px + env(safe-area-inset-bottom,0px));width:min(92vw,420px);height:auto;aspect-ratio:840/230;border-radius:12px;background:rgba(6,10,26,0.82);border:1px solid rgba(240,206,120,0.4);"></canvas>' +
     '<button type="button" data-w="x" aria-label="閉じる" style="position:absolute;right:14px;top:calc(14px + env(safe-area-inset-top,0px));width:44px;height:44px;border-radius:22px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:1.2em;cursor:pointer;">✕</button>' +
     '<' + 'div style="position:absolute;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));width:min(92vw,500px);box-sizing:border-box;padding:12px 16px;border-radius:14px;background:rgba(10,14,32,0.9);border:1px solid rgba(240,206,120,0.5);color:#fff;">' +
     '<' + 'div style="color:#f0ce78;font-size:0.82em;">🎪 宇宙のショー｜🪐 惑星のダンスショー</' + 'div>' +
@@ -62495,7 +62557,7 @@ function koyomiOpenPlanetDance() {
       bt.innerHTML = '';
       if (phase === 'done') { btn('もう一度 ▶', false, function() { si = -1; setTime(t0); say('太陽のまわりを、内側から水星・金星・地球・火星。内側ほど速くまわります。'); phase = 'stop'; waitUntil = performance.now() + 6000; ctrl(); }); btn('空にもどる', true, close); return; }
       btn('次へ ›', false, function() { if (phase === 'move') { setTime(segTo); arrive(); } else if (phase === 'stop') waitUntil = 1; });
-      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (paused) pausedAt = performance.now() - ph0; else ph0 = performance.now() - pausedAt; ctrl(); });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; var _n = performance.now(); if (paused) { pausedAt = _n - ph0; ctrl.pz = _n; } else { ph0 = _n - pausedAt; if (waitUntil > 1) waitUntil += _n - (ctrl.pz || _n); } ctrl(); });   // v0.99.208: 止まって読む時間も、とめたぶん延ばす
     };
     var arrive = function() {
       phase = 'stop';
@@ -62513,6 +62575,12 @@ function koyomiOpenPlanetDance() {
       renderer.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
+    koyomiShowBar(ov, function(now) {   // v0.99.208
+      var all = stops.length + 2;
+      if (phase === 'done') return { no: all, all: all, frac: 1, paused: paused };
+      if (si < 0) return { no: 1, all: all, frac: waitUntil > 1 ? 1 - (waitUntil - now) / 9000 : 1, paused: paused };
+      return { no: si + 2, all: all, frac: _koyomiPageFrac(phase, now, ph0, segDur, waitUntil, si < stops.length ? 9000 : 0, true), paused: paused };
+    });
     window._koyomiPlanet = { get phase() { return phase; }, get cur() { return cur; }, R: R, next: function() { if (phase === 'move') { setTime(segTo); arrive(); } else if (phase === 'stop') waitUntil = 1; } };   // 検査用
   }).catch(function() { say('図を読み込めませんでした。'); btn('閉じる', true, close); });
 }
@@ -62687,7 +62755,7 @@ function koyomiOpenEclipseShow() {
       bt.innerHTML = '';
       if (phase === 'done') { btn('もう一度 ▶', false, restart); btn('空にもどる', true, close); return; }
       btn('次へ ›', false, skip);
-      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (paused) pausedAt = performance.now() - ph0; else ph0 = performance.now() - pausedAt; ctrl(); });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; var _n = performance.now(); if (paused) { pausedAt = _n - ph0; ctrl.pz = _n; } else { ph0 = _n - pausedAt; if (waitUntil > 1) waitUntil += _n - (ctrl.pz || _n); } ctrl(); });   // v0.99.208: 止まって読む時間も、とめたぶん延ばす
     };
     var go = function() {
       si++; var s = S[si];
@@ -62720,6 +62788,15 @@ function koyomiOpenEclipseShow() {
       renderer.render(scene, cam);
     };
     raf = requestAnimationFrame(loop);
+    koyomiShowBar(ov, function(now) {   // v0.99.208: 場面ごとに1枚
+      var all = S.length + 1;
+      if (phase === 'done') return { no: all, all: all, frac: 1, paused: paused };
+      if (!started || si < 0) return { no: 1, all: all, frac: 0, paused: paused };
+      var s = S[si], H = s.kind === 'jump' ? 8000 : 9000;
+      if (phase === 'jump') return { no: si + 1, all: all, frac: 0, paused: paused };
+      if (s.kind === 'move' || s.kind === 'slow') return { no: si + 1, all: all, frac: phase === 'stop' ? 1 : (now - ph0) / segDur, paused: paused };
+      return { no: si + 1, all: all, frac: waitUntil > 1 ? 1 - (waitUntil - now) / H : 1, paused: paused };
+    });
     window._koyomiEclipse = { get phase() { return phase; }, get cur() { return cur; }, get si() { return si; }, LE: LE, SE: SE, miss: miss, next: function() { if (!started) { started = true; go(); } else skip(); } };   // 検査用
   }).catch(function() { say('図を読み込めませんでした。'); btn('閉じる', true, close); });
 }
@@ -62915,6 +62992,12 @@ function koyomiOpenGalaxyShow() {
     };
     say(''); go(performance.now());
     raf = requestAnimationFrame(loop);
+    koyomiShowBar(ov, function(now) {   // v0.99.208
+      var all = S.length + 1;
+      if (done) return { no: all, all: all, frac: 1, paused: paused };
+      var s = S[Math.max(0, si)];
+      return { no: si + 1, all: all, frac: paused ? 0 : 1 - (waitUntil - now) / s.hold, paused: paused };
+    });
     window._koyomiGalaxy = { get si() { return si; }, get done() { return done; }, face: face, dbg: { skyGlow: skyGlow, skyPts: skyPts, galaxy: galaxy }, next: function() { go(performance.now()); } };   // 検査用
   }).catch(function() { say('図を読み込めませんでした。'); btn('閉じる', true, close); });
 }
@@ -63810,7 +63893,7 @@ function openKoyomiSkyView(opts) {
       yearTrail.visible = true; yearTrail.geometry.setDrawRange(0, 0);
       var arr = yearTrail.geometry.attributes.position.array, lastDay = -1;
       // 南中の時刻のグラフ（いちばん上）
-      if (!hachiGraph) { hachiGraph = document.createElement('canvas'); hachiGraph.width = 840; hachiGraph.height = 250; hachiGraph.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(182px + env(safe-area-inset-bottom,0px));width:min(92vw,420px);height:auto;aspect-ratio:840/250;border-radius:12px;background:rgba(6,10,26,0.78);border:1px solid rgba(240,206,120,0.4);pointer-events:none;'; ov.appendChild(hachiGraph); }
+      if (!hachiGraph) { hachiGraph = document.createElement('canvas'); hachiGraph.width = 840; hachiGraph.height = 250; hachiGraph.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:calc(222px + env(safe-area-inset-bottom,0px));width:min(92vw,420px);height:auto;aspect-ratio:840/250;border-radius:12px;background:rgba(6,10,26,0.78);border:1px solid rgba(240,206,120,0.4);pointer-events:none;'; ov.appendChild(hachiGraph); }
       hachiGraph.style.display = 'block';
       var mins = tab.map(function(x) { return x.min; }), mn = Math.min.apply(null, mins), mx = Math.max.apply(null, mins);
       var iMin = mins.indexOf(mn), iMax = mins.indexOf(mx), hm = function(m) { var h = Math.floor(m / 60), mm = Math.round(m % 60); if (mm === 60) { h++; mm = 0; } return h + ':' + String(mm).padStart(2, '0'); };
@@ -63842,8 +63925,23 @@ function openKoyomiSkyView(opts) {
       if (gs) { var ig = dayOf(gs.ms); stops.push({ i: ig, t: '夏至。正午の太陽は、一年でいちばん高い' + altAt(ig) + '°。<br>南中の時刻は' + hm(tab[ig].min) + '。' }); }
       stops.push({ i: iMin, t: md(iMin) + 'ごろ、南中がいちばん早くなります（' + hm(mn) + '）。<br>いちばん遅い日と、' + Math.round(mx - mn) + '分ほどちがいます。' });
       stops.sort(function(a, b) { return a.i - b.i; });
+      // v0.99.208: ページのスライダー（ツアーと同じ線）。1枚目＝はじめ、つぎから止まる日ごと（動き＋読む7秒）、最後＝しめくくり
+      koyomiDuoStyle();
+      var pgAll = stops.length + 2, pgNo = 1, pgT0 = performance.now(), pgDur = 5000, pzAcc = 0, pzAt = 0, pgCh = null;
+      try { pgCh = koyomiCharAt(Date.now(), geo.lat, geo.lng); } catch (eCh) {}
+      var setPg = function(n, d) { pgNo = n; pgDur = Math.max(1, d); pgT0 = performance.now(); pzAcc = 0; pzAt = 0; };
+      var hb = function() { return '<' + 'div style="color:#f0ce78;font-size:0.82em;">🎪 宇宙のショー｜☀️ 南中の8の字ショー</' + 'div><' + 'div style="display:flex;align-items:center;margin-bottom:4px;"><' + 'div style="flex:1;">' + koyomiDuoTrackHtml(0, pgCh) + '</' + 'div><span data-t="hn" style="flex:none;font-size:0.8em;color:rgba(255,255,255,0.7);white-space:nowrap;">' + pgNo + ' / ' + pgAll + '</span></' + 'div>'; };
+      var sayP = function(t) { say(hb() + t); };
+      var pgTick = function(now) {
+        if (f.stopped) return; requestAnimationFrame(pgTick);
+        if (f.paused) { if (!pzAt) pzAt = now; } else if (pzAt) { pzAcc += now - pzAt; pzAt = 0; }
+        var fr = Math.max(0, Math.min(1, (now - pgT0 - pzAcc - (pzAt ? now - pzAt : 0)) / pgDur));
+        var pgE = cap.querySelector('[data-t=pg]'), hdE = cap.querySelector('[data-t=hd]'), hnE = cap.querySelector('[data-t=hn]');
+        if (pgE) pgE.style.width = (fr * 100).toFixed(2) + '%'; if (hdE) hdE.style.left = (fr * 100).toFixed(2) + '%'; if (hnE) hnE.textContent = pgNo + ' / ' + pgAll;
+      };
+      requestAnimationFrame(pgTick);
       var endText = '毎日12時の太陽は、空に8の字をえがきます（アナレンマ）。<br>地球の通り道が少しだ円で、地軸も傾いているので、太陽の12時は、時計の12時とぴったりではないのです。';
-      say('☀️ 南中の8の字ショー<br>毎日12時に、太陽の場所へ点を打っていきます。上のグラフは、その日の南中（太陽が真南に来る）時刻です。');
+      sayP('毎日12時に、太陽の場所へ点を打っていきます。上のグラフは、その日の南中（太陽が真南に来る）時刻です。');
       var plotTo = function(day) {
         for (var dd = Math.max(0, lastDay + 1); dd <= day; dd++) {
           var b = koyomiSkyBodies(tab[dd].day, geo.lat, geo.lng).sun, v = _koyomiSkyVec(THREE, b.alt, b.az, SKY_R - 80);
@@ -63854,12 +63952,14 @@ function openKoyomiSkyView(opts) {
       var seg = function(k0, from) {
         if (f.stopped) return;
         if (k0 >= stops.length) {   // 残りを描いて、しめくくり
-          flowTime(f, Math.max(1500, (N - 1 - from) * 45), function(k) { var dd = from + Math.floor(k * (N - 1 - from)); plotTo(dd); return noon0 + dd * 1440; }, null, function() { say(endText); });
+          setPg(pgAll, Math.max(1500, (N - 1 - from) * 45));
+          flowTime(f, Math.max(1500, (N - 1 - from) * 45), function(k) { var dd = from + Math.floor(k * (N - 1 - from)); plotTo(dd); return noon0 + dd * 1440; }, null, function() { sayP(endText); });
           return;
         }
         var to = stops[k0].i;
+        setPg(k0 + 2, Math.max(1500, (to - from) * 45) + 7000);
         flowTime(f, Math.max(1500, (to - from) * 45), function(k) { var dd = from + Math.floor(k * (to - from)); plotTo(dd); return noon0 + dd * 1440; }, null, function() {
-          plotTo(to); say(stops[k0].t); wait(f, 7000, function() { seg(k0 + 1, to); });
+          plotTo(to); sayP(stops[k0].t); wait(f, 7000, function() { seg(k0 + 1, to); });
         });
       };
       aimTo(f, geo.lat >= 0 ? 180 : 0, 46, 110, 1500, function() { wait(f, 3500, function() { seg(0, 0); }); });   // 夏の高い太陽まで入る広さ
@@ -67962,6 +68062,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.208', date: '2026-12-01',
+    items: [
+      { icon:'🎪', t:'ショーにも、ページのスライダー',
+        before:'ショーでは、今のページがあとどのくらいで次へ進むのか、分かりませんでした',
+        after:'8本のショーぜんぶに、ツアーと同じ線とページ番号（3 / 6 など）を付けました。昼は太陽、夜は月が、今のページの終わりへ向かってすべります。とめると線も止まり、とめていたぶん、読む時間も延びます' }
+    ]
+  },
   {
     ver: 'v0.99.207', date: '2026-12-01',
     items: [
@@ -107792,6 +107900,17 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-796: ショーのページのスライダー（v0.99.208） =====
+     try {
+       var _x796 = [], _src796 = String(koyomiOpenPlanetDance) + String(koyomiOpenEclipseShow) + String(koyomiOpenGalaxyShow) + String(koyomiOpenSeasonSpace) + String(koyomiOpenPolaris) + String(koyomiOpenMoonEarth) + String(koyomiOpenMoonPhase);
+       if ((_src796.match(/koyomiShowBar\(ov,/g) || []).length !== 7) _x796.push('7本のショーに線');
+       if (!/sayP\(/.test(String(openKoyomiSkyView))) _x796.push('8の字ショーに線');
+       if (_koyomiPageFrac('move', 1000, 0, 1000, 0, 1000, true) !== 0.5) _x796.push('動きの途中は半分');
+       if (_koyomiPageFrac('stop', 1000, 0, 1000, 1500, 1000, true) !== 0.75) _x796.push('読む途中');
+       if (_koyomiPageFrac('done', 0, 0, 1, 0, 0, true) !== 1) _x796.push('おわりは右端');
+       _x796.length === 0 ? ok('ST-796: ショーのページのスライダー：8本ぜんぶ・ページごとの進み具合') : ng('ST-796: ショーのスライダー', _x796.join(','));
+     } catch (e) { ng('ST-796: 例外', e.message); }
 
      // ===== ST-795: 天の川の中のわたしたちショー（v0.99.207） =====
      try {
