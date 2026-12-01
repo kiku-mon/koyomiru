@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.198 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.199 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.198';
+    const APP_VERSION = 'v0.99.199';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -62140,6 +62140,149 @@ function koyomiOpenMoonEarth(opts) {
   }).catch(function() { say('月の上の景色を読み込めませんでした。'); btn('閉じる', true, close); });
 }
 window.koyomiOpenMoonEarth = koyomiOpenMoonEarth;
+// ===== v0.99.199: 🌗 月の満ち欠けのしくみ（上から見た図と、地上から見た月を並べる） =====
+// 【権威】2026-12-01「月の満ち欠けの仕組み：上から見た太陽・地球・月と、地上から見た月の形を並べて動かします」（プラネタリウムの続き）→「やれ」
+//   太陽の光は右から。月はいつも太陽の側の半分が光る。地球から見て、その光った半分がどれだけこちらを向いているかで形が変わる。
+//   今夜の月から、ひと月を早回し（有明・新月・三日月・上弦・満月・下弦で止まる）。左上の小窓に「地上から見た月」
+var KOYOMI_PHASE_STOPS = [
+  { e: 330, key: 'ariake', t: '有明の月。光った半分は、ほとんど向こう側。<br>夜明け前の東の空に、細く残ります（左側が光る）。' },
+  { e: 0, key: 'shingetsu', t: '新月。月は太陽と同じ方向にいます。<br>光った面は向こう側なので、地球からは見えません。' },
+  { e: 35, key: 'mikazuki', t: '三日月。光った面が、少しだけこちらを向きました。<br>夕方、西の空に細く光ります（右側が光る）。' },
+  { e: 90, key: 'jougen', t: '上弦の月。月は太陽から90°。<br>光った半分の、そのまた半分が見えて、右半分が光る半月。夕方、南の空に。' },
+  { e: 180, key: 'mangetsu', t: '満月。月は太陽の反対側。光った面が、まるごとこちらを向いています。<br>日の入りのころ東から昇り、一晩中見えます。' },
+  { e: 270, key: 'kagen', t: '下弦の月。左半分が光る半月。<br>夜中に昇って、明け方の南の空に見えます。' }
+];
+window.KOYOMI_PHASE_STOPS = KOYOMI_PHASE_STOPS;
+function koyomiPhaseStops(t0) {
+  return KOYOMI_PHASE_STOPS.map(function(d) { var ms = koyomiElongCross(t0, d.e); return ms ? { e: d.e, key: d.key, t: d.t, ms: ms } : null; })
+    .filter(Boolean).sort(function(a, b) { return a.ms - b.ms; });
+}
+window.koyomiPhaseStops = koyomiPhaseStops;
+function koyomiPhaseText(kind, ms) {
+  if (kind === 'start') { var mn = koyomiMoonName(ms); return '太陽・地球・月を、上から見ています。太陽の光は右から。<br>月はいつも、太陽の側の半分が光っています。地球から見て、その光った半分がどれだけこちらを向いているかで、形が変わります。今夜は「' + mn.name + '」。'; }
+  return 'ひと月（約29.5日）で、ひとめぐり。<br>月の形は、太陽・地球・月の並び方そのものです。今夜、見上げて確かめてみてください。';
+}
+window.koyomiPhaseText = koyomiPhaseText;
+function koyomiOpenMoonPhase() {
+  if (document.getElementById('koyomiPhaseView')) return;
+  var ov = document.createElement('div'); ov.id = 'koyomiPhaseView';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:#03050f;overflow:hidden;touch-action:none;opacity:0;transition:opacity .8s ease;';
+  ov.innerHTML = '<' + 'div data-f="stage" style="position:absolute;inset:0;"></' + 'div>' +
+    '<canvas data-f="mini" width="300" height="300" style="position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top,0px));width:150px;height:150px;border-radius:14px;border:1px solid rgba(255,255,255,0.25);"></canvas>' +
+    '<' + 'div data-f="date" style="position:absolute;left:12px;top:calc(168px + env(safe-area-inset-top,0px));color:#f0ce78;font-size:0.9em;text-shadow:0 1px 3px #000;"></' + 'div>' +
+    '<button type="button" data-f="x" aria-label="閉じる" style="position:absolute;right:14px;top:calc(14px + env(safe-area-inset-top,0px));width:44px;height:44px;border-radius:22px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:1.2em;cursor:pointer;">✕</button>' +
+    '<' + 'div style="position:absolute;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));width:min(92vw,500px);box-sizing:border-box;padding:12px 16px;border-radius:14px;background:rgba(10,14,32,0.9);border:1px solid rgba(240,206,120,0.5);color:#fff;">' +
+    '<' + 'div style="color:#f0ce78;font-size:0.82em;">🌗 月の満ち欠けのしくみ</' + 'div>' +
+    '<' + 'div data-f="tx" style="margin-top:6px;line-height:1.75;font-size:0.95em;min-height:3.4em;transition:opacity .5s ease;"></' + 'div>' +
+    '<' + 'div data-f="bt" style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;"></' + 'div></' + 'div>';
+  document.body.appendChild(ov);
+  requestAnimationFrame(function() { ov.style.opacity = '1'; });
+  var q = function(k) { return ov.querySelector('[data-f=' + k + ']'); };
+  var tx = q('tx'), bt = q('bt'), mini = q('mini'), dateEl = q('date');
+  var raf = 0, dead = false, renderer = null, onResize = null;
+  var close = function() {
+    dead = true; cancelAnimationFrame(raf);
+    if (onResize) window.removeEventListener('resize', onResize);
+    ov.style.opacity = '0';
+    setTimeout(function() { try { if (renderer) { renderer.dispose(); renderer.forceContextLoss(); } } catch (e) {} if (ov.parentNode) ov.parentNode.removeChild(ov); }, 800);
+  };
+  q('x').onclick = close;
+  var say = function(html) { tx.style.opacity = '0'; setTimeout(function() { if (!dead) { tx.innerHTML = html; tx.style.opacity = '1'; } }, 450); };
+  var btn = function(label, primary, fn) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    b.style.cssText = 'height:40px;padding:0 16px;border-radius:20px;font-size:0.9em;cursor:pointer;font-family:inherit;' +
+      (primary ? 'border:none;background:#f0ce78;color:#1a1a2e;font-weight:700;' : 'border:1px solid rgba(255,255,255,0.4);background:transparent;color:#fff;');
+    b.onclick = fn; bt.appendChild(b); return b;
+  };
+  var t0 = Date.now(), month = KOYOMI_SYNODIC_DAYS * 86400000, stops = koyomiPhaseStops(t0);
+  import('three').then(function(THREE) {
+    if (dead) return;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (eR) { say('この端末では、図を描けませんでした。'); btn('閉じる', true, close); return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(window.innerWidth, window.innerHeight); q('stage').appendChild(renderer.domElement);
+    var scene = new THREE.Scene(), r = Math.PI / 180;
+    var cam = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 500);
+    var sp = [], k; for (k = 0; k < 500; k++) sp.push((Math.random() - 0.5) * 200, -30 - Math.random() * 20, (Math.random() - 0.5) * 200);
+    var sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.3, sizeAttenuation: false, transparent: true, opacity: 0.6 })));
+    // 太陽の光（右から）
+    var light = new THREE.DirectionalLight(0xffffff, 3); light.position.set(50, 0, 0); scene.add(light); scene.add(new THREE.AmbientLight(0x223355, 0.35));
+    var rayMat = new THREE.LineBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.45 });
+    [-5, -3, -1, 1, 3, 5].forEach(function(z) {
+      scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(8.2, 0, z), new THREE.Vector3(6.3, 0, z)]), rayMat));
+      var tip = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.45, 8), new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0.6 })); tip.position.set(6.2, 0, z); tip.rotation.z = Math.PI / 2; scene.add(tip);
+    });
+    var lb = function(text, color) {
+      var cv = document.createElement('canvas'), cx = cv.getContext('2d'); cv.width = 256; cv.height = 96; cx.textAlign = 'center'; cx.shadowColor = '#000'; cx.shadowBlur = 8; cx.fillStyle = color; cx.font = 'bold 44px sans-serif'; cx.fillText(text, 128, 62);
+      var t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); s.scale.set(3.2, 1.2, 1); scene.add(s); return s;
+    };
+    var sunLb = lb('☀ 太陽の光', '#ffd98a'); sunLb.position.set(5.6, 0, -6.2);
+    // 地球（まん中）
+    var ecv = document.createElement('canvas'); ecv.width = 256; ecv.height = 128; var ex = ecv.getContext('2d'); ex.fillStyle = '#2f6fc2'; ex.fillRect(0, 0, 256, 128); ex.fillStyle = '#5fae6b';
+    [[40, 40, 30, 18], [120, 70, 36, 22], [200, 50, 22, 16]].forEach(function(c4) { ex.beginPath(); ex.ellipse(c4[0], c4[1], c4[2], c4[3], 0.3, 0, Math.PI * 2); ex.fill(); });
+    var et = new THREE.CanvasTexture(ecv); et.colorSpace = THREE.SRGBColorSpace;
+    var earth = new THREE.Mesh(new THREE.SphereGeometry(1.25, 48, 32), new THREE.MeshLambertMaterial({ map: et })); scene.add(earth);
+    var eLb = lb('地球', '#cfe3ff'); eLb.position.set(0, 0, 1.9);
+    // 月の通り道と月
+    var op = []; for (k = 0; k <= 120; k++) op.push(new THREE.Vector3(4.4 * Math.cos(k * 3 * r), 0, -4.4 * Math.sin(k * 3 * r)));
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(op), new THREE.LineBasicMaterial({ color: 0x8fa3d8, transparent: true, opacity: 0.35 })));
+    var moon = new THREE.Mesh(new THREE.SphereGeometry(0.66, 40, 24), new THREE.MeshLambertMaterial({ color: 0xf2eedb })); scene.add(moon);
+    var mLb = lb('月', '#f6efd2');
+    var sight = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.25, gapSize: 0.18, transparent: true, opacity: 0.55 })); scene.add(sight);   // 地球から月を見る線
+    var cur = t0;
+    var STOP_NAME = { ariake: '有明の月', shingetsu: '新月', mikazuki: '三日月', jougen: '上弦の月', mangetsu: '満月', kagen: '下弦の月' };
+    var setTime = function(ms, key) {
+      cur = ms; var e = koyomiElongAt(ms), p = new THREE.Vector3(4.4 * Math.cos(e * r), 0, -4.4 * Math.sin(e * r));
+      moon.position.copy(p); mLb.position.copy(p).add(new THREE.Vector3(0, 0, p.z > 0 ? 1.05 : -1.05));
+      var dir = p.clone().normalize(); sight.geometry.setFromPoints([dir.clone().multiplyScalar(1.2), p.clone().sub(dir.clone().multiplyScalar(0.6))]); sight.computeLineDistances();
+      earth.rotation.y = (ms / 86400000) * 2 * Math.PI * 0.08;
+      var d = new Date(ms); dateEl.textContent = (d.getMonth() + 1) + '月' + d.getDate() + '日';
+      _koyomiDrawEarthViewMoon(mini, e, (key && STOP_NAME[key]) || koyomiMoonName(ms).name);   // 止まった場面は、言葉と同じ名前（旧暦の日付の名前とずれないように）
+    };
+    // 真上から少しだけ傾けて見下ろす（画面の上＝月が太陽から90°進んだ向き）。下は言葉の枠なので、絵は上へ寄せる
+    var fit = function() {
+      var asp = window.innerWidth / window.innerHeight, hf = 2 * Math.atan(Math.tan(cam.fov / 2 * r) * asp), need = 7.4;
+      var D = Math.max(need / Math.tan(hf / 2), 7.0 / Math.tan(cam.fov / 2 * r));
+      cam.position.set(0, D, D * 0.12); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0);
+      cam.setViewOffset(window.innerWidth, window.innerHeight, 0, Math.round(window.innerHeight * 0.14), window.innerWidth, window.innerHeight); cam.updateProjectionMatrix();
+    };
+    fit();
+    onResize = function() { renderer.setSize(window.innerWidth, window.innerHeight); cam.aspect = window.innerWidth / window.innerHeight; fit(); };
+    window.addEventListener('resize', onResize);
+    var ease = function(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+    var phase = 'stop', si = -1, ph0 = performance.now(), paused = false, pausedAt = 0, waitUntil = performance.now() + 9000, segFrom = t0, segTo = t0, segDur = 1;
+    setTime(t0); say(koyomiPhaseText('start', t0));
+    var ctrl = function() {
+      bt.innerHTML = '';
+      if (phase === 'done') { btn('もう一度 ▶', false, function() { si = -1; setTime(t0); say(koyomiPhaseText('start', t0)); phase = 'stop'; waitUntil = performance.now() + 9000; ctrl(); }); btn('空にもどる', true, close); return; }
+      btn('次へ ›', false, function() { if (phase === 'move') { setTime(segTo); arrive(); } else if (phase === 'stop') { waitUntil = 1; } });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (paused) pausedAt = performance.now() - ph0; else ph0 = performance.now() - pausedAt; ctrl(); });
+    };
+    var arrive = function() {
+      phase = 'stop';
+      if (si < stops.length) { setTime(stops[si].ms, stops[si].key); say(stops[si].t); waitUntil = performance.now() + 8000; }
+      else { setTime(t0 + month); say(koyomiPhaseText('end', t0)); phase = 'done'; }
+      ctrl();
+    };
+    var nextSeg = function() {
+      si++; segFrom = cur; segTo = si < stops.length ? stops[si].ms : t0 + month;
+      segDur = Math.max(2200, (segTo - segFrom) / 86400000 / 2.2 * 1000);   // 1秒で2.2日ほど
+      phase = 'move'; ph0 = performance.now(); ctrl();
+    };
+    ctrl();
+    var loop = function(now) {
+      if (dead) return;
+      raf = requestAnimationFrame(loop);
+      if (!paused) {
+        if (phase === 'move') { var y = Math.min(1, (now - ph0) / segDur); setTime(segFrom + (segTo - segFrom) * ease(y)); if (y >= 1) arrive(); }
+        else if (phase === 'stop' && waitUntil && now > waitUntil) { waitUntil = 0; nextSeg(); }
+      }
+      renderer.render(scene, cam);
+    };
+    raf = requestAnimationFrame(loop);
+    window._koyomiPhase = { get phase() { return phase; }, get cur() { return cur; }, stops: stops, next: function() { if (phase === 'move') { setTime(segTo); arrive(); } else if (phase === 'stop') waitUntil = 1; } };   // 検査用
+  }).catch(function() { say('図を読み込めませんでした。'); btn('閉じる', true, close); });
+}
+window.koyomiOpenMoonPhase = koyomiOpenMoonPhase;
 function koyomiSkyDayBand(nowMs, fromMin, toMin, geo) {
   var stops = [], n = Math.round((toMin - fromMin) / 30);
   for (var i = 0; i <= n; i++) {
@@ -63108,6 +63251,7 @@ function openKoyomiSkyView(opts) {
       ['eclipse', '🌑 日食と月食ツアー', 'これからこの場所で見られる、日食と月食'], ['sekki', '🌏 二十四節気めぐりツアー', '太陽の通り道を、目盛りごとに一周'],
       ['shikumi', '🍎 季節のしくみ（宇宙から見る）', '地球はりんご飴。傾いたまま、太陽をまわる'],
       ['polaris', '🧭 北極星のうつりかわり', 'トゥバン → 北極星 → ベガ。26,000年の首振り'],
+      ['mikake', '🌗 月の満ち欠けのしくみ', '上から見た太陽・地球・月と、地上から見た月'],
       ['tsukikara', '🌏 月から見た地球', '地球にも満ち欠け。月の空に浮かんだまま'],
       ['year', '☀️ 一年の太陽ツアー', '冬は低く、夏は高い。季節が生まれるわけ'], ['month', '🌗 ひと月の月ツアー', '30日の満ち欠けを、毎晩の空で'],
       ['day', '🕰️ 今日一日の空ツアー', '日の出から星の夜まで、南を向いて'], ['around', '🔭 ぐるり一周ツアー', '東・南・西・北の空を、ゆっくり']];
@@ -63232,6 +63376,7 @@ function openKoyomiSkyView(opts) {
       fxStop();
       if (id === 'shikumi') { koyomiOpenSeasonSpace(); return; }
       if (id === 'tsukikara') { koyomiOpenMoonEarth(); return; }   // v0.99.193
+      if (id === 'mikake') { koyomiOpenMoonPhase(); return; }   // v0.99.199
       if (id === 'polaris') { koyomiOpenPolaris({ onMyth: function() { runSteps('my:lyra', null); } }); return; }   // v0.99.192: ベガの場面から、こと座の神話へ   // v0.99.190: 宇宙から見る季節のしくみ（別の画面を上に重ねる）
       if (id === 'today') TOUR_TITLE.today = KOYOMI_OPENING_TITLE[koyomiOpeningMode(Date.now(), geo.lat, geo.lng)];
       if (id === 'opening') TOUR_TITLE.opening = '🌏 今日のツアー';   // v0.99.180: 【権威】2026-12-01「今日のお点前は、管理者のきくモンがユーザーをおもてなしする隠語として使えば？ユーザーはツアーでいいよ」→ 画面は「今日のツアー」、中の呼び名（隠語）は「お点前」
@@ -67035,6 +67180,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.199', date: '2026-12-01',
+    items: [
+      { icon:'🌗', t:'新番組「月の満ち欠けのしくみ」',
+        before:'月の形が変わるわけを、図で見られませんでした',
+        after:'太陽・地球・月を上から見た図と、地上から見た月の形を並べて、ひと月を早回しします。有明の月・新月・三日月・上弦・満月・下弦で止まって、なぜその形に見えるのかを案内します' }
+    ]
+  },
   {
     ver: 'v0.99.198', date: '2026-12-01',
     items: [
@@ -106793,6 +106946,18 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-788: 🌗 月の満ち欠けのしくみ（v0.99.199） =====
+     try {
+       var _x788 = [], _t788 = new Date(2026, 11, 1, 12, 0).getTime(), _st788 = koyomiPhaseStops(_t788);
+       var _ks = _st788.map(function(x) { return x.key; }).join(',');   // 12月1日15時は、ちょうど下弦
+       if (_ks !== 'kagen,ariake,shingetsu,mikazuki,jougen,mangetsu') _x788.push('時刻の順に6つ（12月1日は下弦から）' + _ks);
+       var _by = function(k) { return _st788.filter(function(x) { return x.key === k; })[0]; }, _sg = new Date(_by('shingetsu').ms), _mg = new Date(_by('mangetsu').ms);
+       if (!(_sg.getDate() === 9 && (_mg.getDate() === 24 || _mg.getDate() === 23))) _x788.push('新月12月9日・満月24日ごろ');
+       if (!/右半分が光る/.test(_by('jougen').t) || !/左半分が光る/.test(_by('kagen').t) || /NaN|undefined/.test(koyomiPhaseText('start', _t788))) _x788.push('言葉');
+       if (!/\['mikake', '🌗 月の満ち欠けのしくみ'/.test(String(openKoyomiSkyView))) _x788.push('番組表');
+       _x788.length === 0 ? ok('ST-788: 月の満ち欠けのしくみ：上から見た図と地上から見た月。下弦・有明・新月・三日月・上弦・満月で止まる') : ng('ST-788: 月の満ち欠けのしくみ', _x788.join(','));
+     } catch (e) { ng('ST-788: 例外', e.message); }
 
      // ===== ST-787: 「間」は枠ごと消す・番号に数えない（v0.99.198） =====
      try {
