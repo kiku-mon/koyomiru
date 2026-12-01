@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.199 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.200 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.199';
+    const APP_VERSION = 'v0.99.200';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -60009,6 +60009,53 @@ function koyomiVenusBelt(sunAlt) {
   return { k: k, top: Math.max(0.3, Math.min(8, -sunAlt + 0.3)) };
 }
 window.koyomiVenusBelt = koyomiVenusBelt;
+// ===== v0.99.200: 番組表の検索 =====
+// 【権威】2026-12-01「コンテンツがありすぎて、検索窓が欲しいかな。キーワードで引っかかるようにしたい。ペルセウスとか、北極星とか」→ 1
+//   題名・説明に加えて、番組の中で話している言葉も探す。ひらがな・カタカナは区別しない。題名に入っている番組を上に
+function koyomiSearchNorm(t) {
+  return String(t || '').replace(/<[^>]+>/g, '').replace(/[ァ-ヶ]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 0x60); }).replace(/\s+/g, '').toLowerCase();
+}
+window.koyomiSearchNorm = koyomiSearchNorm;
+// 漢字の言葉は、読みでも引っかかるように（ひらがなで打つ人のため）
+var KOYOMI_SEARCH_READ = [['北極星', 'ほっきょくせい'], ['満月', 'まんげつ'], ['新月', 'しんげつ'], ['三日月', 'みかづき'], ['上弦', 'じょうげん'], ['下弦', 'かげん'], ['流星群', 'りゅうせいぐん'], ['流れ星', 'ながれぼし'],
+  ['冬至', 'とうじ'], ['夏至', 'げし'], ['春分', 'しゅんぶん'], ['秋分', 'しゅうぶん'], ['日食', 'にっしょく'], ['月食', 'げっしょく'], ['二十四節気', 'にじゅうしせっき'], ['七十二候', 'しちじゅうにこう'],
+  ['満ち欠け', 'みちかけ'], ['地球照', 'ちきゅうしょう'], ['南中', 'なんちゅう'], ['日の出', 'ひので'], ['日の入り', 'ひのいり'], ['星座', 'せいざ'], ['神話', 'しんわ'], ['誕生日', 'たんじょうび'],
+  ['織姫', 'おりひめ'], ['彦星', 'ひこぼし'], ['天の川', 'あまのがわ'], ['惑星', 'わくせい'], ['土星', 'どせい'], ['木星', 'もくせい'], ['金星', 'きんせい'], ['火星', 'かせい'], ['太陽', 'たいよう'], ['地球', 'ちきゅう'], ['季節', 'きせつ'], ['お月見', 'おつきみ'], ['地軸', 'ちじく']];
+window.KOYOMI_SEARCH_READ = KOYOMI_SEARCH_READ;
+function _koyomiWithReadings(t) { var add = []; KOYOMI_SEARCH_READ.forEach(function(p) { if (t.indexOf(p[0]) >= 0) add.push(p[1]); }); return t + ' ' + add.join(' '); }
+var KOYOMI_TOUR_KEYWORDS = {
+  tonight: '今夜 星空 星座 惑星 月', otsukimi: '月 お月見 満月 月の出 月の名前', kou: '七十二候 季節', season: '星座 大三角 冬の大三角 夏の大三角 春 夏 秋 冬',
+  birth: '誕生日 生まれた日', eclipse: '日食 月食 金環日食 皆既', sekki: '二十四節気 黄道 太陽の通り道 冬至 夏至 春分 秋分', year: '太陽 季節 冬至 夏至 南中',
+  month: '月 満ち欠け 新月 満月', day: '日の出 日の入り 南中 一日 マジックアワー', around: '東 西 南 北 方角',
+  shikumi: '季節 地軸 りんご飴 冬至 夏至 春分 秋分 公転 地球 太陽 南中', polaris: '北極星 トゥバン りゅう座 ベガ こと座 デネブ はくちょう座 歳差 首振り こぐま座 ピラミッド',
+  tsukikara: '地球 月 地球照 満地球 新地球 満ち欠け', mikake: '月 満ち欠け 新月 三日月 上弦 満月 下弦 有明', playall: 'ギリシャ神話 全巻', playcont: 'ギリシャ神話 続き'
+};
+window.KOYOMI_TOUR_KEYWORDS = KOYOMI_TOUR_KEYWORDS;
+// 番組の中身の言葉（題名と説明は、ボタンの文字から取る）
+function koyomiTourSearchBody(id) {
+  id = String(id || ''); var out = [];
+  try {
+    var cname = function(ab) { var c = (KOYOMI_STAR_DATA.c || []).filter(function(x) { return x[0] === ab; })[0]; return c ? c[1] : ''; };
+    if (id.indexOf('my:') === 0) {
+      var m = KOYOMI_MYTHS.filter(function(x) { return x.id === id.slice(3); })[0];
+      if (m) { out.push(m.title, m.note, m.close || ''); (m.main || []).forEach(function(ab) { out.push(cname(ab)); }); (m.scenes || []).forEach(function(sc) { out.push(sc.t || ''); (sc.c || []).forEach(function(ab) { out.push(cname(ab)); }); }); }
+    } else if (id.indexOf('ev:') === 0) {
+      var k = id.slice(3), M = (typeof KOYOMI_METEORS !== 'undefined' && KOYOMI_METEORS[k]) || null;
+      if (M) out.push(M.name, M.where, M.parent || '', '流れ星 流星群 放射点');
+    } else if (KOYOMI_TOUR_KEYWORDS[id]) out.push(KOYOMI_TOUR_KEYWORDS[id]);
+  } catch (e) {}
+  return out.join(' ');
+}
+window.koyomiTourSearchBody = koyomiTourSearchBody;
+// 検索の点数：題名に入っていれば3、説明（sub）なら2、中身だけなら1、なければ0
+function koyomiTourSearchScore(q, title, body, sub) {
+  q = koyomiSearchNorm(q); if (!q) return 0;
+  var has = function(t) { return koyomiSearchNorm(_koyomiWithReadings(String(t || ''))).indexOf(q) >= 0; };
+  if (has(title)) return 3;
+  if (sub && has(sub)) return 2;
+  return has(body) ? 1 : 0;
+}
+window.koyomiTourSearchScore = koyomiTourSearchScore;
 function koyomiOverheadStar(ms, lat, lng) {
   var SD = KOYOMI_STAR_DATA, best = null;
   SD.n.forEach(function(st) {
@@ -63265,6 +63312,7 @@ function openKoyomiSkyView(opts) {
       b.innerHTML = '<div style="font-size:1.12em;font-weight:600;">' + title + (extra ? '<span style="font-size:0.72em;font-weight:400;color:#f0ce78;margin-left:6px;">' + extra + '</span>' : '') + '</div><div style="font-size:0.88em;opacity:0.75;margin-top:2px;">' + sub + '</div>';
       b.style.cssText = 'display:block;width:100%;text-align:left;padding:12px 14px;border:none;background:transparent;color:#fff;cursor:pointer;font-family:inherit;border-radius:8px;';
       b.onclick = function() { menu.style.display = 'none'; startTour(id); };
+      b.dataset.sid = id; b.dataset.stitle = String(title).replace(/<[^>]+>/g, ''); b.dataset.ssub = sub || '';   // v0.99.200: 検索用
       return b;
     };
     var mHead = function(t) { var d = document.createElement('div'); d.style.cssText = 'color:#f0ce78;font-size:0.95em;padding:10px 12px 4px;'; d.textContent = t; return d; };
@@ -63317,7 +63365,30 @@ function openKoyomiSkyView(opts) {
       menu.appendChild(_other('🍃 季節の風だより', '今日の季節のたより', function() { if (typeof showKazedayoriModal === 'function') showKazedayoriModal(); }));
       menu.appendChild(_other('🍵 こよみの注文票', '暦の出し方の好みを変える', function() { if (typeof openKoyomiOrderSheet === 'function') openKoyomiOrderSheet(); }));
     };
-    var openMenu = function() { buildMenu(); menu.style.display = 'block'; };
+    // v0.99.200: 番組表のいちばん上に検索窓（1文字ごとに絞る。題名に入っている番組を上に）
+    var attachSearch = function() {
+      var body = document.createElement('div'); while (menu.firstChild) body.appendChild(menu.firstChild);
+      var row = document.createElement('div'); row.style.cssText = 'position:sticky;top:-6px;z-index:1;background:rgba(12,16,34,0.98);padding:6px 4px 8px;margin:-6px -6px 0;';
+      var inp = document.createElement('input'); inp.type = 'search'; inp.placeholder = '🔍 さがす（例：ペルセウス、北極星）'; inp.setAttribute('aria-label', '番組をさがす');
+      inp.style.cssText = 'width:100%;box-sizing:border-box;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.3);background:#111a33;color:#fff;font-family:inherit;';
+      row.appendChild(inp);
+      var res = document.createElement('div'); res.style.display = 'none';
+      menu.appendChild(row); menu.appendChild(res); menu.appendChild(body);
+      var btns = Array.prototype.slice.call(body.querySelectorAll('button')).filter(function(b) { return b.dataset && b.dataset.sid; });
+      var bodies = {};
+      inp.oninput = function() {
+        var q = inp.value.trim();
+        if (!q) { res.style.display = 'none'; body.style.display = ''; res.innerHTML = ''; return; }
+        var hits = btns.map(function(b, i) {
+          var sid = b.dataset.sid; if (!(sid in bodies)) bodies[sid] = koyomiTourSearchBody(sid);
+          return { b: b, i: i, sc: koyomiTourSearchScore(q, b.dataset.stitle || b.textContent, bodies[sid] + ' ' + b.textContent, b.dataset.ssub) };
+        }).filter(function(h) { return h.sc > 0; }).sort(function(x, y) { return (y.sc - x.sc) || (x.i - y.i); });
+        res.innerHTML = ''; body.style.display = 'none'; res.style.display = '';
+        if (!hits.length) { var no = document.createElement('div'); no.style.cssText = 'color:#cfd6ff;opacity:0.8;padding:14px 12px;font-size:0.92em;'; no.textContent = '見つかりませんでした。別の言葉でどうぞ'; res.appendChild(no); return; }
+        hits.forEach(function(h) { var c = h.b.cloneNode(true); c.onclick = h.b.onclick; res.appendChild(c); });
+      };
+    };
+    var openMenu = function() { buildMenu(); attachSearch(); menu.style.display = 'block'; };
     ov.appendChild(menu);
     tourBtn.onclick = function() { if (menu.style.display === 'block') menu.style.display = 'none'; else openMenu(); };
     // 今夜の空ツアー（字幕と「次へ」。自分のペースで進む。指で見回しても、ツアーは終わらない）
@@ -67180,6 +67251,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.200', date: '2026-12-01',
+    items: [
+      { icon:'🔍', t:'番組表に、さがす窓',
+        before:'番組が増えて、見たい番組を探しにくくなっていました',
+        after:'「🧭 ツアー」の番組表のいちばん上で、言葉で探せます。「ペルセウス」「北極星」「満月」のように打つと、題名だけでなく、番組の中で話している言葉からも見つかります。ひらがなとカタカナは区別しません' }
+    ]
+  },
   {
     ver: 'v0.99.199', date: '2026-12-01',
     items: [
@@ -106946,6 +107025,22 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-789: 番組表の検索（v0.99.200） =====
+     // 【権威】2026-12-01「コンテンツがありすぎて、検索窓が欲しいかな。キーワードで引っかかるようにしたい。ペルセウスとか、北極星とか」→ 1
+     try {
+       var _x789 = [];
+       if (koyomiSearchNorm('ペルセウス') !== koyomiSearchNorm('ぺるせうす')) _x789.push('ひらがな・カタカナを区別しない');
+       var _myP = KOYOMI_MYTHS.filter(function(m) { return koyomiTourSearchScore('ペルセウス', m.title + ' ' + m.note, koyomiTourSearchBody('my:' + m.id)) > 0; });
+       if (_myP.length < 2) _x789.push('ペルセウスで神話が2話以上（' + _myP.length + '）');
+       if (koyomiTourSearchScore('ペルセウス', '🌠 ペルセウス座流星群ツアー', koyomiTourSearchBody('ev:perseids')) !== 3) _x789.push('流星群は題名で上に');
+       if (koyomiTourSearchScore('北極星', '🍎 季節のしくみ', koyomiTourSearchBody('polaris')) !== 1 || koyomiTourSearchScore('北極星', '🧭 北極星のうつりかわり', '') !== 3 || koyomiTourSearchScore('北極星', 'おおぐまとこぐまツアー', '', '北極星のある星座') !== 2) _x789.push('北極星（題名＞説明＞中身）');
+       if (koyomiTourSearchScore('とぅばん', 'x', koyomiTourSearchBody('polaris')) !== 1 || koyomiTourSearchScore('ほっきょくせい', '🧭 北極星のうつりかわり', '') !== 3) _x789.push('ひらがな・読みでも');
+       if (koyomiTourSearchScore('', 'x', 'x') !== 0 || koyomiTourSearchScore('さんま', 'x', koyomiTourSearchBody('polaris')) !== 0) _x789.push('見つからないとき');
+       var _sv789 = String(openKoyomiSkyView);
+       if (!/var openMenu = function\(\) \{ buildMenu\(\); attachSearch\(\);/.test(_sv789) || !/見つかりませんでした。別の言葉でどうぞ/.test(_sv789)) _x789.push('番組表の検索窓');
+       _x789.length === 0 ? ok('ST-789: 番組表の検索：題名・説明・番組の中の言葉から。ひらがな・カタカナは区別せず、題名に入っている番組を上に') : ng('ST-789: 番組表の検索', _x789.join(','));
+     } catch (e) { ng('ST-789: 例外', e.message); }
 
      // ===== ST-788: 🌗 月の満ち欠けのしくみ（v0.99.199） =====
      try {
