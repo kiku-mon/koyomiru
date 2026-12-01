@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.189 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.190 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.189';
+    const APP_VERSION = 'v0.99.190';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -60171,7 +60171,7 @@ function koyomiDayTourSteps(ms, lat, lng, here) {
   if (sekkiStep) {
     var tE = T.astroEnd || ms, jdE = tE / 86400000 + 2440587.5, topE = null;
     for (var L = 0; L < 360; L += 10) { var hE = _koyomiEclToHorizon(L, 0, jdE, lat, lng, 0); if (!topE || hE.alt > topE.alt) topE = hE; }
-    steps.push({ text: 'ここからは、1年の話。<br>' + sekkiStep.text, aim: { az: topE.az, alt: Math.min(60, topE.alt) }, at: tE + 60000, fov: 95 });
+    steps.push({ text: 'ここからは、1年の話。<br>' + sekkiStep.text, aim: { az: topE.az, alt: Math.min(60, topE.alt) }, at: tE + 60000, fov: 95, space: true });
   }
   // 今夜の予告：時間を進めて、日が沈んだあとの空へ
   var eve = Math.max(ss ? ss.ms + 100 * 60000 : d0.getTime() + 20 * 3600000, T.astroEnd || 0);
@@ -61422,6 +61422,266 @@ function koyomiDuoTrackHtml(a0, ch) {
     '</' + 'div>';
 }
 window.koyomiDuoTrackHtml = koyomiDuoTrackHtml;
+// ===== v0.99.190: 🍎 季節のしくみ（宇宙から見る） =====
+// 【権威】2026-12-01「three.jsは天体と相性がいい。もっともっと、可能性を探りたい」→「千葉市科学館に展示があって、感動したんだ」
+//   「俯瞰図で、冬至、夏至とか、春、秋の地球、月、太陽の位置関係」「右手で、りんご飴をもって、その傾き具合で、冬か夏か決まる、みたいな印象だった」→ 1
+//   地球はりんご飴（棒＝地軸。23.4°傾けたまま、1年中おなじ向き）。今日の位置から1年を早回しし、冬至・春分・夏至・秋分で止まって言葉。
+//   隅の小窓に「この場所の正午の太陽の高さと、昼の長さ」を連動させる（宇宙と地上をつなぐ）。月は止まっている場面だけ（早回し中は1年で12周して忙しいので出さない）。
+//   展示の絵や文はまねず、こよみる版として一から描く
+var KOYOMI_OBLIQUITY = 23.44;
+// その時刻の、太陽の黄経・赤緯・この緯度の正午の太陽の高さ・昼の長さ（時間）
+function koyomiSeasonState(ms, lat) {
+  var r = Math.PI / 180, L = ((_koyomiSunApparentLon(ms / 86400000 + 2440587.5) % 360) + 360) % 360;
+  var dec = Math.asin(Math.sin(KOYOMI_OBLIQUITY * r) * Math.sin(L * r)) / r;
+  var noonAlt = 90 - Math.abs(lat - dec);
+  var c = (Math.sin(-0.833 * r) - Math.sin(lat * r) * Math.sin(dec * r)) / (Math.cos(lat * r) * Math.cos(dec * r));
+  var dayH = c <= -1 ? 24 : c >= 1 ? 0 : 2 * Math.acos(c) / r / 15;
+  return { L: L, dec: dec, noonAlt: noonAlt, dayH: dayH };
+}
+window.koyomiSeasonState = koyomiSeasonState;
+// 今日から1年のうちの、冬至・春分・夏至・秋分の時刻（近い順）
+var KOYOMI_SEASON_POINTS = [{ lon: 270, key: 'touji', name: '冬至', read: 'とうじ' }, { lon: 0, key: 'shunbun', name: '春分', read: 'しゅんぶん' },
+  { lon: 90, key: 'geshi', name: '夏至', read: 'げし' }, { lon: 180, key: 'shuubun', name: '秋分', read: 'しゅうぶん' }];
+function koyomiSeasonStops(t0) {
+  var out = [], day = 86400000, Lof = function(t) { return ((_koyomiSunApparentLon(t / day + 2440587.5) % 360) + 360) % 360; };
+  KOYOMI_SEASON_POINTS.forEach(function(p) {
+    var d = function(t) { return ((Lof(t) - p.lon + 540) % 360) - 180; };   // 目標の黄経との差（−180〜180）
+    for (var t = t0 + day; t <= t0 + 367 * day; t += day) {
+      if (d(t - day) < 0 && d(t) >= 0) {
+        var lo = t - day, hi = t; while (hi - lo > 60000) { var m = (lo + hi) / 2; if (d(m) >= 0) hi = m; else lo = m; }
+        out.push({ lon: p.lon, key: p.key, name: p.name, read: p.read, ms: hi }); break;
+      }
+    }
+  });
+  return out.sort(function(a, b) { return a.ms - b.ms; });
+}
+window.koyomiSeasonStops = koyomiSeasonStops;
+// この先、どの季節へ向かっているか
+function koyomiSeasonHeading(L) {
+  return L >= 270 ? '春' : L >= 180 ? '冬' : L >= 90 ? '秋' : '夏';
+}
+window.koyomiSeasonHeading = koyomiSeasonHeading;
+function _koyomiHrs(h) { var m = Math.round(h * 60); return Math.floor(m / 60) + '時間' + (m % 60 ? (m % 60) + '分' : ''); }
+// 場面の言葉
+function koyomiSeasonText(kind, ms, lat, place, extra) {
+  var s = koyomiSeasonState(ms, lat), a = Math.round(s.noonAlt), dh = _koyomiHrs(s.dayH);
+  if (kind === 'start') {
+    var nx = koyomiNextSekki(ms), k = KOYOMI_SEKKI_BY_LON.indexOf(nx.name), cur = KOYOMI_SEKKI_BY_LON[(k + 23) % 24], curR = KOYOMI_SEKKI_READ[(k + 23) % 24];
+    return '今日は「' + cur + '（' + curR + '）」。地球は、いまここです。<br>地球は、りんご飴。棒（地軸）を23.4°傾けたまま、1年かけて太陽をまわります。棒の向きは、1年中かわりません。' +
+      (extra && extra.toTouji != null ? '<br>冬至まで、あと' + extra.toTouji + '日。' : '');
+  }
+  if (kind === 'touji') return '冬至（とうじ）。棒の上側（北半球）が、太陽に背を向けています。<br>' + place + 'の正午の太陽は' + a + '°、昼は' + dh + '。1年でいちばん短い昼です。';
+  if (kind === 'shunbun') return '春分（しゅんぶん）。棒は、太陽に対して横向き。北にも南にも、同じだけ光が当たります。<br>' + place + 'の正午の太陽は' + a + '°、昼と夜がほぼ同じ長さです。';
+  if (kind === 'geshi') return '夏至（げし）。棒の上側が、太陽のほうへ傾いています。<br>' + place + 'の正午の太陽は' + a + '°、昼は' + dh + '。1年でいちばん長い昼です。';
+  if (kind === 'shuubun') return '秋分（しゅうぶん）。また棒が横向きになり、昼と夜がほぼ同じ長さに。<br>' + place + 'の正午の太陽は' + a + '°。ここから、昼が短くなっていきます。';
+  return 'そして、今日にもどってきました。<br>棒の傾きは、ずっとそのまま。だから、いまは' + koyomiSeasonHeading(s.L) + 'に向かっています。';
+}
+window.koyomiSeasonText = koyomiSeasonText;
+
+function koyomiOpenSeasonSpace(opts) {
+  opts = opts || {};
+  if (document.getElementById('koyomiSeasonView')) return;
+  var geo = koyomiSkyGeo(), place = koyomiSkyPlaceWord(geo.here), lat = geo.lat;
+  var ov = document.createElement('div'); ov.id = 'koyomiSeasonView';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:#03050f;overflow:hidden;touch-action:none;opacity:0;transition:opacity .8s ease;';
+  ov.innerHTML = '<' + 'div data-s="stage" style="position:absolute;inset:0;"></' + 'div>' +
+    '<canvas data-s="mini" width="300" height="188" style="position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top,0px));width:150px;height:94px;border-radius:10px;border:1px solid rgba(255,255,255,0.25);background:rgba(8,12,30,0.7);"></canvas>' +
+    '<' + 'div data-s="date" style="position:absolute;left:12px;top:calc(112px + env(safe-area-inset-top,0px));color:#f0ce78;font-size:0.9em;text-shadow:0 1px 3px #000;"></' + 'div>' +
+    '<button type="button" data-s="x" aria-label="閉じる" style="position:absolute;right:14px;top:calc(14px + env(safe-area-inset-top,0px));width:44px;height:44px;border-radius:22px;border:1px solid rgba(255,255,255,0.35);background:rgba(0,0,0,0.35);color:#fff;font-size:1.2em;cursor:pointer;">✕</button>' +
+    '<' + 'div data-s="box" style="position:absolute;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));width:min(92vw,500px);box-sizing:border-box;padding:12px 16px;border-radius:14px;background:rgba(10,14,32,0.9);border:1px solid rgba(240,206,120,0.5);color:#fff;">' +
+    '<' + 'div style="color:#f0ce78;font-size:0.82em;">🍎 季節のしくみ（宇宙から見る）</' + 'div>' +
+    '<' + 'div data-s="tx" style="margin-top:6px;line-height:1.75;font-size:0.95em;min-height:3.4em;transition:opacity .5s ease;"></' + 'div>' +
+    '<' + 'div data-s="bt" style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;"></' + 'div></' + 'div>';
+  document.body.appendChild(ov);
+  requestAnimationFrame(function() { ov.style.opacity = '1'; });
+  var q = function(k) { return ov.querySelector('[data-s=' + k + ']'); };
+  var tx = q('tx'), bt = q('bt'), mini = q('mini'), dateEl = q('date');
+  var raf = 0, dead = false, renderer = null, onResize = null;
+  var close = function() {
+    dead = true; cancelAnimationFrame(raf);
+    if (onResize) window.removeEventListener('resize', onResize);
+    ov.style.opacity = '0';
+    setTimeout(function() { try { if (renderer) { renderer.dispose(); renderer.forceContextLoss(); } } catch (e) {} if (ov.parentNode) ov.parentNode.removeChild(ov); if (opts.onClose) try { opts.onClose(); } catch (e2) {} }, 800);
+  };
+  q('x').onclick = close;
+  var say = function(html) { tx.style.opacity = '0'; setTimeout(function() { if (!dead) { tx.innerHTML = html; tx.style.opacity = '1'; } }, 450); };
+  var btn = function(label, primary, fn) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    b.style.cssText = 'height:40px;padding:0 18px;border-radius:20px;font-size:0.9em;cursor:pointer;font-family:inherit;' +
+      (primary ? 'border:none;background:#f0ce78;color:#1a1a2e;font-weight:700;' : 'border:1px solid rgba(255,255,255,0.4);background:transparent;color:#fff;');
+    b.onclick = fn; bt.appendChild(b); return b;
+  };
+  // 隅の小窓：この場所の、正午の太陽の高さと昼の長さ
+  var drawMini = function(ms) {
+    var c = mini.getContext('2d'), w = mini.width, h = mini.height, s = koyomiSeasonState(ms, lat), r = Math.PI / 180;
+    c.clearRect(0, 0, w, h);
+    var g = c.createLinearGradient(0, 0, 0, h * 0.78); g.addColorStop(0, '#5b8fd6'); g.addColorStop(1, '#bcd6f2'); c.fillStyle = g; c.fillRect(0, 0, w, h * 0.78);
+    c.fillStyle = '#3d4a3a'; c.fillRect(0, h * 0.78, w, h * 0.22);
+    var ox = w * 0.18, oy = h * 0.78, R = h * 0.66;
+    c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 2; c.beginPath(); c.arc(ox, oy, R, -Math.PI / 2, 0); c.stroke();
+    var a = Math.max(0, s.noonAlt) * r, sx = ox + Math.cos(a) * R, sy = oy - Math.sin(a) * R;
+    c.strokeStyle = 'rgba(255,220,120,0.9)'; c.beginPath(); c.moveTo(ox, oy); c.lineTo(sx, sy); c.stroke();
+    var sg = c.createRadialGradient(sx, sy, 0, sx, sy, 16); sg.addColorStop(0, '#fffbe0'); sg.addColorStop(0.45, '#ffd24d'); sg.addColorStop(1, 'rgba(255,200,80,0)');
+    c.fillStyle = sg; c.beginPath(); c.arc(sx, sy, 16, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#1a2340'; c.font = 'bold 34px sans-serif'; c.textAlign = 'right'; c.fillText(Math.round(s.noonAlt) + '°', w - 12, 40);
+    c.font = 'bold 22px sans-serif'; c.fillText('昼 ' + _koyomiHrs(s.dayH), w - 12, 72);
+    c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = 'bold 20px sans-serif'; c.fillText(place + 'の正午', 10, h - 12);
+  };
+  var t0 = Date.now(), year = 365.2422 * 86400000, stops = koyomiSeasonStops(t0), touji = stops.filter(function(x) { return x.key === 'touji'; })[0];
+  drawMini(t0);
+  import('three').then(function(THREE) {
+    if (dead) return;
+    var stage = q('stage');
+    try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (eR) { say('この端末では、宇宙の図を描けませんでした。'); btn('閉じる', true, close); return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(window.innerWidth, window.innerHeight); stage.appendChild(renderer.domElement);
+    var scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.05, 2000);
+    var r = Math.PI / 180, ORB = 10;
+    // 星
+    var sp = [], k; for (k = 0; k < 900; k++) { var u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, rr = 400 + Math.random() * 200, q2 = Math.sqrt(1 - u * u); sp.push(rr * q2 * Math.cos(th), rr * u, rr * q2 * Math.sin(th)); }
+    var sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.75 })));
+    // 文字の札
+    var label = function(text, sub, big) {
+      var cv = document.createElement('canvas'), cx = cv.getContext('2d'); cv.width = 256; cv.height = 128;
+      cx.textAlign = 'center'; cx.shadowColor = 'rgba(0,0,0,0.9)'; cx.shadowBlur = 8;
+      cx.fillStyle = big ? '#ffe7a6' : 'rgba(240,226,190,0.85)'; cx.font = (big ? 'bold 54px' : '40px') + ' sans-serif'; cx.fillText(text, 128, 64);
+      if (sub) { cx.font = (big ? '28px' : '24px') + ' sans-serif'; cx.fillText(sub, 128, 102); }
+      var tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      var s2 = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false })); var sc = big ? 4.2 : 2.4; s2.scale.set(sc, sc / 2, 1); return s2;
+    };
+    // 太陽
+    var sun = new THREE.Mesh(new THREE.SphereGeometry(1.1, 40, 24), new THREE.MeshBasicMaterial({ color: 0xffd860 })); scene.add(sun);
+    var gcv = document.createElement('canvas'); gcv.width = gcv.height = 128; var gx = gcv.getContext('2d'), gg = gx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gg.addColorStop(0, 'rgba(255,240,180,0.9)'); gg.addColorStop(0.3, 'rgba(255,200,90,0.45)'); gg.addColorStop(1, 'rgba(255,170,60,0)'); gx.fillStyle = gg; gx.fillRect(0, 0, 128, 128);
+    var glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gcv), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); glow.scale.set(7, 7, 1); scene.add(glow);
+    var light = new THREE.PointLight(0xffffff, 3.2, 0, 0); scene.add(light); scene.add(new THREE.AmbientLight(0x334466, 0.35));
+    // 地球の通り道と、二十四節気の目盛り
+    var dirOf = function(lon) { return new THREE.Vector3(Math.cos(lon * r), 0, -Math.sin(lon * r)); };   // 地球から見て、その黄経の向き
+    var posOf = function(L) { return dirOf(L + 180).multiplyScalar(ORB); };   // 太陽の黄経 L のときの地球の位置
+    var bigLabels = [];
+    var pts = []; for (k = 0; k <= 180; k++) pts.push(dirOf(k * 2).multiplyScalar(ORB));
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xf0ce78, transparent: true, opacity: 0.35 })));
+    for (k = 0; k < 24; k++) {
+      var Lk = k * 15, big = Lk % 90 === 0, p = posOf(Lk);
+      var dot = new THREE.Mesh(new THREE.SphereGeometry(big ? 0.13 : 0.07, 10, 8), new THREE.MeshBasicMaterial({ color: big ? 0xffe7a6 : 0xb9a77a })); dot.position.copy(p); scene.add(dot);
+      if (big) { var lb = label(KOYOMI_SEKKI_BY_LON[k], KOYOMI_SEKKI_READ[k], true); bigLabels.push(lb); lb.position.copy(p.clone().multiplyScalar(Lk % 180 === 0 ? 0.86 : 1.18)); lb.position.y = 1.6; scene.add(lb); }   // 名前は、冬至・春分・夏至・秋分だけ（小さい字を並べない）
+    }
+    // 地球（りんご飴）：棒＝地軸。夏至のころ、北の端が太陽のほうへ倒れる向きで固定
+    var axis = new THREE.Vector3(0, Math.cos(KOYOMI_OBLIQUITY * r), -Math.sin(KOYOMI_OBLIQUITY * r)).normalize();
+    var tilt = new THREE.Group(); tilt.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis); tilt.scale.setScalar(1.6); scene.add(tilt);   // 地球は大きめに（本当の大きさでは点になる）
+    var spin = new THREE.Group(); tilt.add(spin);
+    var ecv = document.createElement('canvas'); ecv.width = 512; ecv.height = 256; var ex = ecv.getContext('2d');
+    var eg = ex.createLinearGradient(0, 0, 0, 256); eg.addColorStop(0, '#eef6ff'); eg.addColorStop(0.1, '#3f86d8'); eg.addColorStop(0.5, '#2f6fc2'); eg.addColorStop(0.9, '#3f86d8'); eg.addColorStop(1, '#eef6ff');
+    ex.fillStyle = eg; ex.fillRect(0, 0, 512, 256);
+    ex.fillStyle = '#5fae6b'; [[60, 70, 70, 40], [110, 150, 40, 50], [250, 80, 90, 45], [270, 150, 35, 40], [400, 110, 45, 30], [420, 70, 30, 20]].forEach(function(c4) { ex.beginPath(); ex.ellipse(c4[0], c4[1], c4[2], c4[3], 0.3, 0, Math.PI * 2); ex.fill(); });
+    var etex = new THREE.CanvasTexture(ecv); etex.colorSpace = THREE.SRGBColorSpace;
+    var earth = new THREE.Mesh(new THREE.SphereGeometry(0.9, 48, 32), new THREE.MeshPhongMaterial({ map: etex, shininess: 60, specular: 0x666666 }));   // 飴のつや
+    spin.add(earth);
+    var stick = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 12), new THREE.MeshLambertMaterial({ color: 0xd9b38c })); stick.position.y = -1.6; tilt.add(stick);   // 南から出た棒
+    var cap = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 10), new THREE.MeshLambertMaterial({ color: 0xd9b38c })); cap.position.y = 1.1; tilt.add(cap);   // 北の端（北極星の向き）
+    var here = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+    here.position.set(0.92 * Math.cos(lat * r), 0.92 * Math.sin(lat * r), 0); spin.add(here);   // この場所（いつも正午の側に回しておく）
+    var hereLb = label(place, '正午', false); hereLb.scale.set(2.4, 1.2, 1); scene.add(hereLb);
+    // 太陽の光の線（地球のそばに寄ったときだけ。どちらから光が来ているか）
+    var rays = new THREE.Group(), rayMat = new THREE.LineBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0 });
+    [[-0.9, 0.6], [0, 0.9], [0.9, 0.4], [-0.5, -0.7], [0.6, -0.8]].forEach(function(o) {
+      var g2 = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(o[0], o[1], 5.5), new THREE.Vector3(o[0], o[1], 2.0)]); rays.add(new THREE.Line(g2, rayMat));
+      var tip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 8), new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0 })); tip.position.set(o[0], o[1], 1.95); tip.rotation.x = -Math.PI / 2; rays.add(tip);
+    });
+    scene.add(rays);
+    // 月（止まっている場面だけ）
+    var moon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 32, 20), new THREE.MeshLambertMaterial({ color: 0xe9e4d2, transparent: true, opacity: 0 })); scene.add(moon);
+    var moonLb = label('月', '', false); moonLb.material.opacity = 0; scene.add(moonLb);
+    var moonTarget = 0;
+    // 地球を、その時刻の位置へ
+    var cur = t0, epos = new THREE.Vector3();
+    var placeAt = function(ms) {
+      cur = ms; var s = koyomiSeasonState(ms, lat); epos.copy(posOf(s.L)); tilt.position.copy(epos);
+      var toSun = epos.clone().multiplyScalar(-1).normalize(), loc = toSun.clone().applyQuaternion(tilt.quaternion.clone().invert());
+      spin.rotation.y = Math.atan2(-loc.z, loc.x);
+      var hw = new THREE.Vector3(); here.getWorldPosition(hw); hereLb.position.copy(hw).add(new THREE.Vector3(0, 1.1, 0));
+      rays.position.copy(epos); rays.lookAt(epos.clone().add(toSun));   // 光の線は、太陽の側から地球へ
+      var b = koyomiSkyBodies(ms, lat, geo.lng), mp = epos.clone().add(dirOf(s.L + b.moon.elong).multiplyScalar(3.4));
+      moon.position.copy(mp); moonLb.position.copy(mp).add(new THREE.Vector3(0, 0.95, 0));
+      var d = new Date(ms); dateEl.textContent = (d.getFullYear() !== new Date(t0).getFullYear() ? d.getFullYear() + '年' : '') + (d.getMonth() + 1) + '月' + d.getDate() + '日';
+      drawMini(ms);
+    };
+    // カメラ：太陽系を上から斜めに見下ろす（画面の幅に通り道が収まる距離）
+    var camFar = new THREE.Vector3(), fitCam = function() {
+      var asp = window.innerWidth / window.innerHeight, hf = 2 * Math.atan(Math.tan(cam.fov / 2 * r) * asp), need = ORB * 1.32;
+      var D = Math.max(need / Math.tan(hf / 2), need / Math.tan(cam.fov / 2 * r) * 1.25);
+      camFar.set(0, Math.sin(60 * r), Math.cos(60 * r)).multiplyScalar(D);
+      cam.setViewOffset(window.innerWidth, window.innerHeight, 0, Math.round(window.innerHeight * 0.17), window.innerWidth, window.innerHeight);   // 絵を上へ寄せる（下は言葉の枠）
+    };
+    fitCam();
+    onResize = function() { renderer.setSize(window.innerWidth, window.innerHeight); cam.aspect = window.innerWidth / window.innerHeight; cam.updateProjectionMatrix(); fitCam(); };
+    window.addEventListener('resize', onResize);
+    var ease = function(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; };
+    // 止まった場面では、地球のそばへ寄って横から見る（太陽が片側にあり、棒が太陽へ倒れているか・背を向けているかが見える）
+    var near = false, lookCur = new THREE.Vector3(0, 0, 0);
+    var camGoal = function() {
+      if (!near) return { pos: camFar, look: new THREE.Vector3(0, 0, 0) };
+      var toSun = epos.clone().multiplyScalar(-1).normalize(), side = new THREE.Vector3().crossVectors(toSun, new THREE.Vector3(0, 1, 0)).normalize();
+      return { pos: epos.clone().add(side.multiplyScalar(27)).add(new THREE.Vector3(0, 5, 0)), look: epos.clone().add(new THREE.Vector3(0, 1.2, 0)) };   // 地球を真横から（太陽の光は、光の線と昼夜の影で分かる）
+    };
+    // 流れ：はじめ（地球のすぐそばから引いていく）→ 今日 → 冬至・春分・夏至・秋分 → 今日
+    var phase = 'intro', ph0 = performance.now(), segFrom = t0, segTo = t0, segDur = 1, stopIdx = -1, paused = false, waitUntil = 0;
+    var showMoon = function(on) { moonTarget = on ? 1 : 0; };
+    var nextSeg = function() {
+      stopIdx++;
+      showMoon(false); near = false;
+      segFrom = cur; segTo = stopIdx < stops.length ? stops[stopIdx].ms : t0 + year;
+      segDur = Math.max(2500, (segTo - segFrom) / 86400000 / 16 * 1000);   // 1秒で16日ほど
+      phase = 'move'; ph0 = performance.now(); ctrl();
+    };
+    var arrive = function() {
+      phase = 'stop'; ph0 = performance.now();
+      if (stopIdx < stops.length) {
+        var st = stops[stopIdx], mn = koyomiMoonName(st.ms);
+        say(koyomiSeasonText(st.key, st.ms, lat, place) + '<span style="font-size:0.85em;opacity:0.8;"><br>この日の月：' + mn.name + '</span>');
+        showMoon(true); near = true; waitUntil = performance.now() + 8000;
+      } else {
+        placeAt(t0); say(koyomiSeasonText('end', t0, lat, place)); phase = 'done'; ctrl();
+      }
+      ctrl();
+    };
+    var ctrl = function() {
+      bt.innerHTML = '';
+      if (phase === 'done') { btn('もう一度 ▶', false, function() { stopIdx = -1; placeAt(t0); say(koyomiSeasonText('start', t0, lat, place, { toTouji: touji ? Math.round((touji.ms - t0) / 86400000) : null })); phase = 'stop'; waitUntil = performance.now() + 6000; ctrl(); }); btn('空にもどる', true, close); return; }
+      btn('次へ ›', false, function() { if (phase === 'move') { placeAt(segTo); arrive(); } else if (phase === 'intro' || phase === 'stop') { phase = 'stop'; waitUntil = 1; } });
+      btn(paused ? '▶ つづける' : '⏸ とめる', false, function() { paused = !paused; if (!paused && phase === 'move') { ph0 = performance.now() - pausedAt; } if (paused) pausedAt = performance.now() - ph0; ctrl(); });
+    };
+    var pausedAt = 0;
+    placeAt(t0);
+    cam.position.copy(epos.clone().add(new THREE.Vector3(0, 1.4, 3.2))); cam.lookAt(epos);
+    say(koyomiSeasonText('start', t0, lat, place, { toTouji: touji ? Math.round((touji.ms - t0) / 86400000) : null }));
+    ctrl();
+    var lastNow = 0;
+    var loop = function(now) {
+      if (dead) return;
+      raf = requestAnimationFrame(loop);
+      if (phase === 'intro') {   // 地球のそばから、ぐーっと引いて太陽系全体へ
+        var x = Math.min(1, (now - ph0) / 3600), e = ease(x), from = epos.clone().add(new THREE.Vector3(0, 1.4, 3.2));
+        cam.position.lerpVectors(from, camFar, e); var look = epos.clone().lerp(new THREE.Vector3(0, 0, 0), e); cam.lookAt(look);
+        if (x >= 1) { phase = 'stop'; stopIdx = -1; waitUntil = now + 6500; lookCur.copy(look); }
+      } else {
+        var cg = camGoal(), al = 1 - Math.exp(-(now - (lastNow || now)) / 700); cam.position.lerp(cg.pos, al); lookCur.lerp(cg.look, al); cam.lookAt(lookCur);   // 時間で決まる、なめらかな寄り引き
+        if (!paused) {
+          if (phase === 'move') {
+            var y = Math.min(1, (now - ph0) / segDur); placeAt(segFrom + (segTo - segFrom) * ease(y));
+            if (y >= 1) arrive();
+          } else if (phase === 'stop' && waitUntil && now > waitUntil) { waitUntil = 0; nextSeg(); }
+        }
+      }
+      var mo = moon.material.opacity + (moonTarget - moon.material.opacity) * (1 - Math.exp(-(now - (lastNow || now)) / 500)); lastNow = now; moon.material.opacity = mo; moonLb.material.opacity = mo; moon.visible = mo > 0.02;
+      rays.children.forEach(function(c) { c.material.opacity = mo * 0.8; }); bigLabels.forEach(function(l) { l.material.opacity = 1 - mo * 0.85; });
+      renderer.render(scene, cam);
+    };
+    raf = requestAnimationFrame(loop);
+    window._koyomiSeason = { stops: stops, get phase() { return phase; }, get cur() { return cur; }, next: function() { waitUntil = 1; if (phase === 'move') { placeAt(segTo); arrive(); } }, earthPos: function() { return epos.clone(); }, axis: axis, cam: cam };   // 検査用
+  }).catch(function(e) { say('宇宙の図を読み込めませんでした。'); btn('閉じる', true, close); });
+}
+window.koyomiOpenSeasonSpace = koyomiOpenSeasonSpace;
 function koyomiSkyDayBand(nowMs, fromMin, toMin, geo) {
   var stops = [], n = Math.round((toMin - fromMin) / 30);
   for (var i = 0; i <= n; i++) {
@@ -62322,6 +62582,7 @@ function openKoyomiSkyView(opts) {
     var TOURS = [['tonight', '🌙 今夜の空ツアー', '今夜の月・星・季節をめぐります'], ['otsukimi', '🌕 お月見ツアー', '今夜の月の見つけ方・名前・お隣さん・見ごろ'], ['kou', '🌸 七十二候ツアー', '今日の候と、5日ごとに移る季節'],
       ['season', '🌌 季節の星座ツアー', '春・夏・秋・冬の星座と、大三角'], ['birth', '🎂 生まれた日の空ツアー', 'あなたが生まれた日の空へ（どこにも保存しません）'],
       ['eclipse', '🌑 日食と月食ツアー', 'これからこの場所で見られる、日食と月食'], ['sekki', '🌏 二十四節気めぐりツアー', '太陽の通り道を、目盛りごとに一周'],
+      ['shikumi', '🍎 季節のしくみ（宇宙から見る）', '地球はりんご飴。傾いたまま、太陽をまわる'],
       ['year', '☀️ 一年の太陽ツアー', '冬は低く、夏は高い。季節が生まれるわけ'], ['month', '🌗 ひと月の月ツアー', '30日の満ち欠けを、毎晩の空で'],
       ['day', '🕰️ 今日一日の空ツアー', '日の出から星の夜まで、南を向いて'], ['around', '🔭 ぐるり一周ツアー', '東・南・西・北の空を、ゆっくり']];
     var menu = document.createElement('div');
@@ -62443,6 +62704,7 @@ function openKoyomiSkyView(opts) {
     var endTour = function() { playlist = null; if (fxShowBelow && !fx) setBelow(false); if (dayArcOn) setDayArc(false); setTourMode(false); tourPause = function() {}; if (typeof clearAster === 'function') clearAster(); if (typeof moonLook === 'function') moonLook(null); tOff = 0; tRange.value = 0; tShow(); place(); draw(); };
     var startTour = function(id) {
       fxStop();
+      if (id === 'shikumi') { koyomiOpenSeasonSpace(); return; }   // v0.99.190: 宇宙から見る季節のしくみ（別の画面を上に重ねる）
       if (id === 'today') TOUR_TITLE.today = KOYOMI_OPENING_TITLE[koyomiOpeningMode(Date.now(), geo.lat, geo.lng)];
       if (id === 'opening') TOUR_TITLE.opening = '🌏 今日のツアー';   // v0.99.180: 【権威】2026-12-01「今日のお点前は、管理者のきくモンがユーザーをおもてなしする隠語として使えば？ユーザーはツアーでいいよ」→ 画面は「今日のツアー」、中の呼び名（隠語）は「お点前」
       if (['opening', 'today', 'tonight', 'otsukimi', 'kou', 'season', 'eclipse', 'birth'].indexOf(id) === -1 && String(id).indexOf('ev:') !== 0 && String(id).indexOf('my:') !== 0) { FX[id](); return; }
@@ -62600,6 +62862,8 @@ function openKoyomiSkyView(opts) {
         } else {
           // v0.99.186: 【権威】2026-12-01「スライダーバーが右に行くよりも前に、次へ、もいる？先を見たいニーズある」→ 1
           //   待たずに次の場面へ（時間の早回し・向きを変える動きはそのまま）。言葉が消える「間」と、しめくくりには出さない。前へは置かない
+          // v0.99.190: 1年の話の場面では「🍎 宇宙から見る」（ツアーは一時停止して、宇宙の図を上に重ねる）
+          if (steps[i].space && typeof koyomiOpenSeasonSpace === 'function') tBtn('🍎 宇宙から見る', true, function() { tourPause(); koyomiOpenSeasonSpace(); });
           if (!steps[i].hush) tBtn('次へ ›', false, function() { if (!inTour || i >= steps.length - 1) return; clearTimeout(timer); i++; show(); });
           tBtn('■ とめる', false, endTour);
         }
@@ -66221,6 +66485,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.190', date: '2026-12-01',
+    items: [
+      { icon:'🍎', t:'新番組「季節のしくみ（宇宙から見る）」',
+        before:'冬は太陽が低く、夏は高い理由を、空の上からしか見られませんでした',
+        after:'今の空からぐーっと宇宙へ引いて、太陽のまわりをまわる地球を上から見られます。地球はりんご飴。棒（地軸）を傾けたまま1年をめぐり、冬至・春分・夏至・秋分で止まって、あなたの場所の正午の太陽の高さと昼の長さを見せます。番組表と、今日のツアーの「1年の話」から入れます' }
+    ]
+  },
   {
     ver: 'v0.99.189', date: '2026-12-01',
     items: [
@@ -105907,6 +106179,23 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-780: 🍎 季節のしくみ（宇宙から見る）（v0.99.190） =====
+     // 【権威】2026-12-01「俯瞰図で、冬至、夏至とか、春、秋の地球、月、太陽の位置関係」「右手で、りんご飴をもって、その傾き具合で、冬か夏か決まる」→ 1
+     try {
+       var _x780 = [], _t780 = new Date(2026, 11, 1, 12, 0).getTime();
+       var _st780 = koyomiSeasonStops(_t780);
+       if (_st780.map(function(x) { return x.key; }).join(',') !== 'touji,shunbun,geshi,shuubun') _x780.push('冬至から順に4つ');
+       var _tj = new Date(_st780[0].ms); if (!(_tj.getMonth() === 11 && _tj.getDate() === 22)) _x780.push('2026年の冬至は12月22日');
+       var _gs = koyomiSeasonState(_st780[2].ms, 35.6), _tz = koyomiSeasonState(_st780[0].ms, 35.6);
+       if (!(Math.abs(_gs.noonAlt - 77.8) < 0.6 && Math.abs(_tz.noonAlt - 31.0) < 0.6)) _x780.push('正午の太陽の高さ（夏至78°・冬至31°）');
+       if (!(_gs.dayH > 14.3 && _gs.dayH < 14.7 && _tz.dayH > 9.6 && _tz.dayH < 9.9)) _x780.push('昼の長さ');
+       if (koyomiSeasonHeading(249) !== '冬' || koyomiSeasonHeading(300) !== '春' || koyomiSeasonHeading(45) !== '夏' || koyomiSeasonHeading(120) !== '秋') _x780.push('向かう季節');
+       if (!/冬至まで、あと21日/.test(koyomiSeasonText('start', _t780, 35.6, '東京', { toTouji: 21 }))) _x780.push('はじめの言葉');
+       var _sv780 = String(openKoyomiSkyView);
+       if (!/\['shikumi', '🍎 季節のしくみ/.test(_sv780) || !/if \(id === 'shikumi'\) \{ koyomiOpenSeasonSpace\(\); return; \}/.test(_sv780) || !/🍎 宇宙から見る/.test(_sv780)) _x780.push('入口（番組表・1年の話）');
+       _x780.length === 0 ? ok('ST-780: 季節のしくみ：今日から冬至→春分→夏至→秋分→今日。正午の太陽（夏至78°・冬至31°）と昼の長さを、宇宙の地球と連動') : ng('ST-780: 季節のしくみ', _x780.join(','));
+     } catch (e) { ng('ST-780: 例外', e.message); }
 
      // ===== ST-779: ツアーに「次へ ›」（v0.99.186） =====
      // 【権威】2026-12-01「スライダーバーが右に行くよりも前に、次へ、もいる？先を見たいニーズある」→ 1
