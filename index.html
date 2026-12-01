@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.168 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.169 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.168';
+    const APP_VERSION = 'v0.99.169';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -59878,6 +59878,38 @@ function koyomiTourSteps(ms, lat, lng, here) {
 }
 window.koyomiTourSteps = koyomiTourSteps;
 
+// v0.99.169: 【権威】2026-12-01「薄明はじめやおわりや、南中、とかも出す？内容を密に」→ 1
+// 国立天文台と同じ決め方：夜明・日暮＝太陽の中心が地平線の下7°21′40″（寛政暦から）、常用・航海・天文薄明＝6°・12°・18°。南中＝子午線を横切る時刻
+var KOYOMI_YOAKE_DIP = -(7 + 21 / 60 + 40 / 3600);
+function _koyomiSunCrossAlt(t0, t1, target, rising, lat, lng) {
+  var f = function(t) { return _koyomiSunAltFast(t, lat, lng) - target; }, step = 4 * 60000, prev = f(t0);
+  for (var t = t0 + step; t <= t1; t += step) {
+    var c = f(t);
+    if (rising ? (prev < 0 && c >= 0) : (prev >= 0 && c < 0)) {
+      var lo = t - step, hi = t;
+      while (hi - lo > 20000) { var m = (lo + hi) / 2; if ((f(m) >= 0) === rising) hi = m; else lo = m; }
+      return hi;
+    }
+    prev = c;
+  }
+  return null;
+}
+// その日（0時〜24時）の太陽の時刻表
+function koyomiSunDayTimes(ms, lat, lng) {
+  var d0 = new Date(ms); d0.setHours(0, 0, 0, 0); var a = d0.getTime(), z = a + 86400000;
+  var sr = koyomiNextCrossing('sun', a, lat, lng, true), ss = sr ? koyomiNextCrossing('sun', sr.ms, lat, lng, false) : null;
+  var lo = a + 8 * 3600000, hi = a + 16 * 3600000;   // 南中：いちばん高くなる時刻（三分割で絞る）
+  while (hi - lo > 20000) { var m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3; if (_koyomiSunAltFast(m1, lat, lng) < _koyomiSunAltFast(m2, lat, lng)) lo = m1; else hi = m2; }
+  var tr = (lo + hi) / 2, trB = koyomiSkyBodies(tr, lat, lng).sun;
+  return {
+    astroStart: _koyomiSunCrossAlt(a, z, -18, true, lat, lng), yoake: _koyomiSunCrossAlt(a, z, KOYOMI_YOAKE_DIP, true, lat, lng),
+    rise: sr, transit: { ms: tr, alt: trB.alt, az: trB.az }, set: ss,
+    civilEnd: _koyomiSunCrossAlt(a, z, -6, false, lat, lng), higure: _koyomiSunCrossAlt(a, z, KOYOMI_YOAKE_DIP, false, lat, lng),
+    astroEnd: _koyomiSunCrossAlt(a, z, -18, false, lat, lng)
+  };
+}
+window.koyomiSunDayTimes = koyomiSunDayTimes;
+
 // ===== v0.99.168: 開いた時刻に合わせた、最初の番組 =====
 // 【権威】2026-12-01「今朝なんだけど…夜が映ってるんだよね。今夜のとか空とか言ってるから、今は朝だから、それ直さないと」→ 1
 //   夜明け前＝🌅夜明けの空、日の出〜正午すぎ＝☀️今朝の空、それ以降〜日の入り＝☀️今日の空、日の入り後＝🌙今夜の空（0時を過ぎたら「この夜」）
@@ -59915,6 +59947,9 @@ function koyomiDayTourSteps(ms, lat, lng, here) {
       if (x.moonStep && !x.at) steps.push({ moonStep: true, text: String(x.text).replace('今夜の主役は、月。', '夜明けの空に、月。'), aim: x.aim, at: null, fov: x.fov });
       if (/の空には、/.test(x.text) && !x.at) steps.push({ text: '夜明け前の' + x.text, aim: x.aim, at: null, fov: x.fov });
     });
+    var Td = koyomiSunDayTimes(ms, lat, lng);   // v0.99.169: 夜明（明かりなしで外が見える）を挟んで、日の出へ
+    if (Td.yoake && Td.yoake > ms + 5 * 60000) steps.push({ text: '⏩ ' + hm(Td.yoake) + '、夜明。太陽が地平線の下7°21′40″まで昇り、明かりなしで外が見える明るさに。<br>江戸時代の暦では、ここから一日が始まりました（明け六つ）。',
+      aim: { az: Td.rise ? Td.rise.az : 115, alt: 12 }, at: Td.yoake, fov: 80 });
     var nsr = koyomiNextCrossing('sun', ms, lat, lng, true);
     if (nsr) steps.push({ text: '日の出は、' + hm(nsr.ms) + '。<br>' + koyomiDirName(nsr.az) + 'の地平線から、今日の太陽が昇ります。', aim: { az: nsr.az, alt: 4 }, at: nsr.ms + 3 * 60000, fov: 55,
       cal: { ms: nsr.ms, title: '🌅 日の出（' + koyomiDirName(nsr.az) + '）', memo: 'こよみるの「夜明けの空ツアー」から' } });
@@ -59922,26 +59957,51 @@ function koyomiDayTourSteps(ms, lat, lng, here) {
     steps.push({ text: '夜明けの空の案内は、ここまでです。<br>窓の外の空が、少しずつ明るくなっていくのを見てみてください。', aim: lastA.aim, at: lastA.at, fov: 70, last: true, cal: lastA.cal });
     return steps;
   }
-  // 朝・昼：いまの太陽
-  var noon = null;
-  for (var t = d0.getTime() + 9 * 3600000; t < d0.getTime() + 15 * 3600000; t += 5 * 60000) { var sb = koyomiSkyBodies(t, lat, lng).sun; if (!noon || sb.alt > noon.alt) noon = { ms: t, alt: sb.alt }; }
-  var len = sr && ss ? Math.round((ss.ms - sr.ms) / 60000) : null;
-  steps.push({ text: '太陽は、' + koyomiDirName(b.sun.az) + 'の空、高さ' + Math.round(b.sun.alt) + '°。<br>今日の日の出は' + (sr ? hm(sr.ms) : '―') + '、日の入りは' + (ss ? hm(ss.ms) : '―') + '。' +
-      (len ? '昼の長さは' + Math.floor(len / 60) + '時間' + (len % 60) + '分。' : '') + (noon ? 'お昼ごろ、いちばん高くて' + Math.round(noon.alt) + '°まで昇ります。' : ''),
+  // v0.99.169: 朝・昼：今日の太陽の時刻表 → 昼の月 → ⏩南中 → ⏩日の入り → ⏩空が暗くなっていく（日暮・天文薄明のおわり） → 今夜の予告
+  var T = koyomiSunDayTimes(ms, lat, lng), H = function(t) { return t ? hm(t) : '―'; };
+  var row = function(k, v) { return '<' + 'div style="display:flex;justify-content:space-between;gap:10px;font-size:0.9em;line-height:1.55;"><span style="opacity:0.8;">' + k + '</span><span>' + v + '</span></' + 'div>'; };
+  steps.push({ text: 'いま太陽は' + koyomiDirName(b.sun.az) + 'の空、高さ' + Math.round(b.sun.alt) + '°。今日の太陽の時刻表です。' +
+      row('空が白みはじめる（天文薄明のはじめ）', H(T.astroStart)) + row('夜明（明かりなしで外が見える）', H(T.yoake)) +
+      row('日の出', T.rise ? H(T.rise.ms) + '・' + koyomiDirName(T.rise.az) : '―') + row('南中（真南で、いちばん高い）', H(T.transit.ms) + '・' + Math.round(T.transit.alt) + '°') +
+      row('日の入り', T.set ? H(T.set.ms) + '・' + koyomiDirName(T.set.az) : '―') + row('日暮（外が暗くなる）', H(T.higure)) + row('本当の夜（天文薄明のおわり）', H(T.astroEnd)),
     aim: { az: b.sun.az, alt: Math.min(50, Math.max(8, b.sun.alt)) }, at: null, fov: 75 });
-  // 昼の月
+  // 昼の月（月の入りの時刻と方角も）
   if (b.moon.alt > 5) {
-    var g = koyomiMoonGuide(ms, lat, lng);
-    steps.push({ text: '昼の月。' + koyomiDirName(b.moon.az) + 'の空、地平線から' + koyomiFists(b.moon.alt) + 'の高さに、白い月が出ています。<br>' +
-        (g && g.name ? '「' + g.name.name + '（' + g.name.read + '）」。' : '') + '空が澄んでいれば、昼間でも見えます。窓の外で探してみてください。',
+    var g = koyomiMoonGuide(ms, lat, lng), mset = koyomiNextCrossing('moon', ms, lat, lng, false);
+    steps.push({ text: '昼の月。' + koyomiDirName(b.moon.az) + 'の空、地平線から' + koyomiFists(b.moon.alt) + 'の高さに、白い月が出ています。' +
+        (g && g.name ? '「' + g.name.name + '（' + g.name.read + '）」、月齢' + _koyomiAgeAt(ms).toFixed(1) + '。' : '') +
+        (mset ? '<br>' + hm(mset.ms) + 'ごろ、' + koyomiDirName(mset.az) + 'に沈みます。それまでに、窓の外で探してみてください。' : ''),
       aim: { az: b.moon.az, alt: b.moon.alt }, at: null, fov: 40 });
   }
   if (sekkiStep) steps.push({ text: sekkiStep.text, aim: sekkiStep.aim, at: null, fov: sekkiStep.fov });
+  // ⏩ 南中（まだなら）。次の冬至か夏至に、どこまで高さが変わるか
+  if (T.transit.ms > ms + 10 * 60000) {
+    var sol = null, tt = ms;
+    for (var k = 0; k < 24 && !sol; k++) { var nx = koyomiNextSekki(tt); if (nx.name === '冬至' || nx.name === '夏至') sol = nx; tt = nx.ms + 3600000; }
+    var solAlt = sol ? koyomiSunDayTimes(sol.ms, lat, lng).transit.alt : null, sd = sol ? new Date(sol.ms) : null;
+    steps.push({ text: '⏩ ' + hm(T.transit.ms) + '、南中。太陽は真南で、いちばん高く' + Math.round(T.transit.alt) + '°。<br>一日でいちばん影が短くなる時刻です。' +
+        (sol ? sol.name + '（' + (sd.getMonth() + 1) + '月' + sd.getDate() + '日）のお昼には' + Math.round(solAlt) + '°。' + (solAlt < T.transit.alt ? 'まだ低くなっていきます。' : 'これから高くなっていきます。') : ''),
+      aim: { az: T.transit.az, alt: Math.min(55, T.transit.alt) }, at: T.transit.ms, fov: 70 });
+  }
+  // ⏩ 日の入り
+  if (T.set) steps.push({ text: '⏩ ' + hm(T.set.ms) + '、' + koyomiDirName(T.set.az) + 'の地平線に、日の入り。', aim: { az: T.set.az, alt: 4 }, at: T.set.ms + 2 * 60000, fov: 55 });
+  // ⏩ 空が暗くなっていく（常用薄明のおわり＝一番星 → 日暮 → 天文薄明のおわり＝本当の夜）
+  if (T.civilEnd) {
+    var bright = ['venus', 'jupiter', 'mars', 'saturn', 'mercury'], first = koyomiPlanetsHorizon(T.civilEnd, lat, lng).filter(function(p) { return p.alt > 6; })
+      .sort(function(x, y) { return bright.indexOf(x.id) - bright.indexOf(y.id); })[0];
+    steps.push({ text: '⏩ ' + hm(T.civilEnd) + '。太陽が地平線の下6°まで沈むと、明かりがほしくなる暗さ。' +
+        (first ? '<br>一番星は、' + koyomiDirName(first.az) + 'の空の' + first.name + 'です。' : '<br>明るい星から、ひとつずつ見えはじめます。'),
+      aim: first ? { az: first.az, alt: Math.max(10, first.alt) } : { az: T.set ? T.set.az : 240, alt: 20 }, at: T.civilEnd, fov: 70 });
+  }
+  if (T.higure) steps.push({ text: '⏩ ' + hm(T.higure) + '、日暮。太陽が地平線の下7°21′40″まで沈む時刻で、江戸時代の暦から続く、昼と夜の境目です。',
+    aim: { az: T.set ? T.set.az : 240, alt: 18 }, at: T.higure, fov: 85 });
+  if (T.astroEnd) steps.push({ text: '⏩ ' + hm(T.astroEnd) + '、天文薄明のおわり。<br>太陽が地平線の下18°まで沈み、6等星まで見える「本当の夜」になりました。',
+    aim: { az: lat >= 0 ? 180 : 0, alt: 45 }, at: T.astroEnd, fov: 90 });
   // 今夜の予告：時間を進めて、日が沈んだあとの空へ
-  var eve = ss ? ss.ms + 100 * 60000 : d0.getTime() + 20 * 3600000;
+  var eve = Math.max(ss ? ss.ms + 100 * 60000 : d0.getTime() + 20 * 3600000, T.astroEnd || 0);
   var ev = koyomiTourSteps(eve, lat, lng, here), moonS = ev.filter(function(x) { return x.moonStep; })[0], star = ev.filter(function(x) { return /の空には、/.test(x.text); })[0];
   var preview = [];
-  if (star) preview.push({ text: '今夜の予告。<br>日が沈んで暗くなると、' + star.text, aim: star.aim, at: eve, fov: star.fov });
+  if (star) preview.push({ text: '今夜の予告。<br>' + star.text, aim: star.aim, at: eve, fov: star.fov });
   if (moonS) preview.push({ moonStep: true, text: (preview.length ? '' : '今夜の予告。<br>') + moonS.text, aim: moonS.aim, at: moonS.at || eve, fov: moonS.fov, cal: moonS.cal });
   preview.sort(function(p, q) { return p.at - q.at; });
   steps = steps.concat(preview);
@@ -61947,6 +62007,7 @@ function openKoyomiSkyView() {
       tourBtn.style.display = on ? 'none' : ''; toolBtn.style.display = on ? 'none' : '';
       if (on) { showTools(false); menu.style.display = 'none'; hideCard(); }
       tbox.style.display = on ? 'block' : 'none';
+      groundNote.style.visibility = on ? 'hidden' : '';   // v0.99.169: ツアーの案内の上に、月と太陽の出入りの欄が透けて重なっていた（スクショ 2026-12-01）
     };
     // v0.99.166: ギリシャ神話の全巻再生。1話が終わると、次の話の題名を出して自動で続ける。止めたら、全巻もおしまい
     var playlist = null, MYTH_NEXT_KEY = 'koyomiMythNextChapter';
@@ -65586,6 +65647,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.169', date: '2026-12-01',
+    items: [
+      { icon:'☀️', t:'今朝の空ツアーに、今日の太陽の時刻表',
+        before:'太陽は「いまの高さ」と日の出・日の入りだけでした',
+        after:'天文薄明のはじめ・夜明・日の出・南中（高さも）・日の入り・日暮・天文薄明のおわりを、国立天文台と同じ決め方で出します。そのあと時間を進めて、南中（冬至までにあと何°低くなるか）→ 日の入り → 一番星 → 日暮 → 6等星まで見える本当の夜 → 今夜の予告、と一日の空をたどります。昼の月は、沈む時刻と方角も。ツアーの案内の上に、月と太陽の出入りの欄が重なって見えていたのも直しました' }
+    ]
+  },
   {
     ver: 'v0.99.168', date: '2026-12-01',
     items: [
@@ -105099,6 +105168,24 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        ng('ST-697: 例外', e.message);
      }
 
+     // ===== ST-764: 今日の太陽の時刻表（薄明・夜明・南中・日暮）（v0.99.169） =====
+     // 【権威】2026-12-01「薄明はじめやおわりや、南中、とかも出す？内容を密に」→ 国立天文台と同じ決め方
+     try {
+       var _x764 = [], _ms764 = new Date(2026, 11, 1, 9, 0).getTime(), _T = koyomiSunDayTimes(_ms764, 35.6, 140.12);
+       var _hmv = function(t) { var d = new Date(t); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60; };
+       // astropy 8.0 で求めた値（千葉 35.6N 140.12E、2026-12-01、太陽の中心の高さ）と、2分以内で合うこと
+       //   天文薄明のはじめ 5:00:00／夜明 5:55:00／南中 11:28:15・32.62°／常用薄明のおわり 16:54:30／日暮 17:01:45／天文薄明のおわり 17:56:45
+       var _ref = { astroStart: 300, yoake: 355, transit: 688.25, civilEnd: 1014.5, higure: 1021.75, astroEnd: 1076.75 };
+       Object.keys(_ref).forEach(function(k) { var v = k === 'transit' ? _T.transit.ms : _T[k]; if (!v || Math.abs(_hmv(v) - _ref[k]) > 2) _x764.push(k + ':' + (v ? new Date(v).toTimeString().slice(0, 5) : 'なし')); });
+       if (Math.abs(_T.transit.alt - 32.62) > 0.3 || Math.abs(_T.transit.az - 180) > 1) _x764.push('南中の高さ' + _T.transit.alt.toFixed(1));
+       if (!(_T.astroStart < _T.yoake && _T.yoake < _T.rise.ms && _T.rise.ms < _T.transit.ms && _T.transit.ms < _T.set.ms && _T.set.ms < _T.civilEnd && _T.civilEnd < _T.higure && _T.higure < _T.astroEnd)) _x764.push('時刻の順');
+       var _st = koyomiDayTourSteps(_ms764, 35.6, 140.12, true), _tx = _st.map(function(x) { return x.text; }).join('|');
+       ['天文薄明のはじめ', '夜明（', '南中（', '日暮（', '本当の夜', '⏩ 11時', '日の入り。', '一番星', '天文薄明のおわり', '冬至（12月22日）のお昼には'].forEach(function(w) { if (_tx.indexOf(w) === -1) _x764.push('「' + w + '」がない'); });
+       for (var _i = 1; _i < _st.length; _i++) if ((_st[_i].at || _ms764) < (_st[_i - 1].at || _ms764)) _x764.push('時刻が戻る' + (_i + 1));
+       if (!/groundNote\.style\.visibility = on \? 'hidden'/.test(String(openKoyomiSkyView))) _x764.push('ツアー中は出入りの欄を隠す');
+       _x764.length === 0 ? ok('ST-764: 今日の太陽の時刻表（天文薄明・夜明・日の出・南中・日の入り・日暮）が国立天文台と合い、今朝の空は南中→日の入り→本当の夜へ時間を進める') : ng('ST-764: 太陽の時刻表', _x764.join(','));
+     } catch (e) { ng('ST-764: 例外', e.message); }
+
      // ===== ST-763: 開いた時刻に合わせた、最初の番組（v0.99.168） =====
      // 【権威】2026-12-01「今朝なんだけど…夜が映ってるんだよね。今夜のとか空とか言ってるから、今は朝だから、それ直さないと」
      try {
@@ -105107,7 +105194,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        Object.keys(_md).forEach(function(h) { if (koyomiOpeningMode(_at(+h), 35.6, 140.12) !== _md[h]) _x763.push(h + '時は' + _md[h]); });
        var _txt = function(h) { return koyomiDayTourSteps(_at(h), 35.6, 140.12, true).map(function(x) { return x.text; }).join('|'); };
        var _m = _txt(9), _a = _txt(14), _d = _txt(5.5), _n2 = _txt(2);
-       if (!/おはようございます/.test(_m) || !/太陽は、/.test(_m) || !/日の出は6時/.test(_m) || !/今夜の予告/.test(_m) || !/今朝の空の案内は/.test(_m)) _x763.push('今朝の空');
+       if (!/おはようございます/.test(_m) || !/いま太陽は/.test(_m) || !/日の出/.test(_m) || !/今夜の予告/.test(_m) || !/今朝の空の案内は/.test(_m)) _x763.push('今朝の空');
        if (/今夜の主役は、月。[^|]*いまは/.test(_m.split('今夜の予告')[0])) _x763.push('朝に「今夜の主役」');
        if (!/こんにちは/.test(_a) || !/今日の空の案内は/.test(_a)) _x763.push('今日の空');
        if (!/明けの明星、金星|の空の明るい星は/.test(_d) || !/日の出は、6時/.test(_d)) _x763.push('夜明けの空');
