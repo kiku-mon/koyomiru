@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.211 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.212 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.211';
+    const APP_VERSION = 'v0.99.212';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -61551,6 +61551,11 @@ function koyomiShowBar(ov, getProg) {
   requestAnimationFrame(tick);
 }
 window.koyomiShowBar = koyomiShowBar;
+// v0.99.212: 【権威】2026-12-01「ショー見すぎて、自分は酔ってしまった」→「動きをセーブしたら、ちゃちくならない？」→ 方針「天体はよく動く、カメラは落ち着いて」→ 1
+//   カメラは一度に一つの動きだけ・ゆっくり始まってゆっくり止まる・勝手に回り続けない・回転（ロール）しない。場面の大きな切り替えは、暗転でつなぐ。
+//   端末で「視差効果を減らす（動きを減らす）」がオンなら、カメラの寄り引きは切り替え（カット）にする
+function koyomiCalm() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+window.koyomiCalm = koyomiCalm;
 // 「動いて、止まって読む」ページの進み具合。H：止まって読む時間。move：そのページに動きがあるか
 function _koyomiPageFrac(phase, now, ph0, segDur, waitUntil, H, move) {
   if (phase === 'done') return 1;
@@ -61793,7 +61798,7 @@ function koyomiOpenSeasonSpace(opts) {
     cam.position.copy(epos.clone().add(new THREE.Vector3(0, 1.4, 3.2))); cam.lookAt(epos);
     say(koyomiSeasonText('start', t0, lat, place, { toTouji: touji ? Math.round((touji.ms - t0) / 86400000) : null }));
     ctrl();
-    var lastNow = 0;
+    var lastNow = 0, camMode = false, camT = 0, camFromP = null, camFromL = null;
     var loop = function(now) {
       if (dead) return;
       raf = requestAnimationFrame(loop);
@@ -61802,7 +61807,10 @@ function koyomiOpenSeasonSpace(opts) {
         cam.position.lerpVectors(from, camFar, e); var look = epos.clone().lerp(new THREE.Vector3(0, 0, 0), e); cam.lookAt(look);
         if (x >= 1) { phase = 'stop'; stopIdx = -1; waitUntil = now + 6500; lookCur.copy(look); }
       } else {
-        var cg = camGoal(), al = 1 - Math.exp(-(now - (lastNow || now)) / 700); cam.position.lerp(cg.pos, al); lookCur.lerp(cg.look, al); cam.lookAt(lookCur);   // 時間で決まる、なめらかな寄り引き
+        var cg = camGoal();   // v0.99.212: 寄る・引くは、ゆっくり始まってゆっくり止まる（2.4秒）。動きを減らす設定なら切り替え
+        if (!camFromP || near !== camMode) { camMode = near; camT = now; camFromP = cam.position.clone(); camFromL = lookCur.clone(); }
+        var kk = koyomiCalm() ? 1 : Math.min(1, (now - camT) / 2400), ek = kk < 0.5 ? 4 * kk * kk * kk : 1 - Math.pow(-2 * kk + 2, 3) / 2;
+        cam.position.copy(camFromP).lerp(cg.pos, ek); lookCur.copy(camFromL).lerp(cg.look, ek); cam.lookAt(lookCur);   // 時間で決まる、なめらかな寄り引き
         if (!paused) {
           if (phase === 'move') {
             var y = Math.min(1, (now - ph0) / segDur); placeAt(segFrom + (segTo - segFrom) * ease(y));
@@ -62051,8 +62059,10 @@ function koyomiOpenPolaris(opts) {
           var x = Math.min(1, (now - ph0) / 14000); setYear(nowY + x * KOYOMI_PRECESSION_YEARS, true);
           if (x >= 1) { phase = 'dive'; ph0 = now; setYear(nowY); tipTrail = []; say('棒をまっすぐのばした先が、空の回る中心＝北極星のある場所。<br>では、地球の中から、北の空を見上げてみましょう。'); fadeGoal.apple = 0; fadeGoal.con = 1; fadeGoal.circ = 1; fadeGoal.marks = 1; }
         } else if (phase === 'dive') {
-          var y2 = Math.min(1, (now - ph0) / 4200), e2 = ease(y2);
-          cam.position.lerpVectors(outPos, inPos, e2); cam.fov = 50 + (fitFov() - 50) * e2; if (y2 >= 1) { shiftUp(); fitLabels(); } cam.updateProjectionMatrix();
+          // v0.99.212: 外から地球の中へは、回りながら飛びこまず、暗転でつなぐ（カメラが傾く動きは酔いやすい）
+          var y2 = Math.min(1, (now - ph0) / 4200), e2 = y2 < 0.5 ? 0 : 1;
+          renderer.domElement.style.opacity = String(y2 < 0.5 ? Math.max(0, 1 - y2 / 0.4) : Math.min(1, (y2 - 0.55) / 0.4));
+          cam.position.lerpVectors(outPos, inPos, e2); cam.fov = 50 + (fitFov() - 50) * e2; if (y2 >= 0.5) { shiftUp(); fitLabels(); } cam.updateProjectionMatrix();
           cam.up.copy(new THREE.Vector3(0, 1, 0).lerp(inUp, e2).normalize());
           var look = outLook.clone().lerp(E.clone().multiplyScalar(SR), e2); cam.lookAt(look);
           if (y2 >= 1) { phase = 'stop'; si = -1; nextSeg(); setYear(nowY); arrive(); }
@@ -62794,7 +62804,7 @@ function koyomiOpenEclipseShow() {
       if (dead) return; raf = requestAnimationFrame(loop);
       if (!paused) {
         if (!started && now > waitUntil) { started = true; go(); }
-        else if (started && (phase === 'move' || phase === 'slow')) { var y = Math.min(1, (now - ph0) / segDur); setTime(segFrom + (segTo - segFrom) * (phase === 'slow' ? y : ease(y))); fit(); if (y >= 1) go(); }
+        else if (started && (phase === 'move' || phase === 'slow')) { var y = Math.min(1, (now - ph0) / segDur); setTime(segFrom + (segTo - segFrom) * (phase === 'slow' ? y : ease(y))); if (y >= 1) go(); }   // v0.99.212: 早回しのあいだ、カメラは動かさない（月と太陽の向きだけが動く）
         else if (started && phase === 'stop' && waitUntil && now > waitUntil) { waitUntil = 0; go(); }
       }
       renderer.render(scene, cam);
@@ -62904,6 +62914,16 @@ function koyomiOpenGalaxyShow() {
     var g3 = new THREE.BufferGeometry(); g3.setAttribute('position', new THREE.Float32BufferAttribute(sky, 3)); g3.setAttribute('color', new THREE.Float32BufferAttribute(skc, 3));
     var skyMat = new THREE.PointsMaterial({ size: 1.4, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
     var skyPts = new THREE.Points(g3, skyMat); scene.add(skyPts);
+    // またたく星（明るい星を3つの組に分け、組ごとに少しずつ明るさをゆらす）
+    var twMats = [];
+    for (var tg = 0; tg < 3; tg++) {
+      var tp = [];
+      for (i = 0; i < 70; i++) { var gl2 = rnd() * Math.PI * 2, gb2 = gauss() * 14 * r, dr = new THREE.Vector3(-Math.sin(gl2) * Math.cos(gb2), Math.sin(gb2), -Math.cos(gl2) * Math.cos(gb2)); tp.push(SUN.x + dr.x * 7.8, SUN.y + dr.y * 7.8, SUN.z + dr.z * 7.8); }
+      var tgG = new THREE.BufferGeometry(); tgG.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
+      var tm = new THREE.PointsMaterial({ color: tg === 1 ? 0xffe8c8 : 0xe4ecff, size: 2.6, sizeAttenuation: false, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+      scene.add(new THREE.Points(tgG, tm)); twMats.push(tm);
+    }
+    var twinkle = function(now) { var base = skyMat.opacity / 0.55; twMats.forEach(function(m, j) { m.opacity = base * (0.55 + 0.4 * Math.sin(now / 1000 * (0.9 + j * 0.35) + j * 2.1)); }); };
     // 天の川のぼんやりした光（ぐるりと一周の帯の絵。中心の方＝u 0.75 が明るく太い。中心の方には暗い筋）
     var mw = document.createElement('canvas'); mw.width = 2048; mw.height = 1024; var mx = mw.getContext('2d');
     mx.fillStyle = '#000'; mx.fillRect(0, 0, 2048, 1024); mx.globalCompositeOperation = 'lighter';
@@ -62952,19 +62972,22 @@ function koyomiOpenGalaxyShow() {
       var y = Math.min(1, (now - camT0) / camDur), e = y < 0.5 ? 4 * y * y * y : 1 - Math.pow(-2 * y + 2, 3) / 2;
       if (inside) { camA = inPos(yaw); camB = camA; e = 1; }
       var p = camA.p.clone().lerp(camB.p, e), t = camA.t.clone().lerp(camB.t, e);
-      if (!inside && y < 1) p.y += Math.sin(e * Math.PI) * 6;   // 引きながら、少しずつ上へ
       cam.position.copy(p); cam.fov = camA.fov + (camB.fov - camA.fov) * e; cam.lookAt(t);
       cam.setViewOffset(window.innerWidth, window.innerHeight, 0, inside ? 0 : Math.round(window.innerHeight * 0.1), window.innerWidth, window.innerHeight); cam.updateProjectionMatrix();
       starsMat.size = 1.2; starsMat.opacity = inside ? 0.15 : 0.38; hazeMat.opacity = inside ? 0 : 0.025; skyMat.opacity = 0.55 * Math.max(0, Math.min(1, 1 - (cam.position.distanceTo(SUN) - 0.3) / 3)); skyPts.visible = skyMat.opacity > 0.01; skyGlowMat.opacity = skyMat.opacity / 0.55; skyGlow.visible = skyPts.visible;
     };
     onResize = function() { renderer.setSize(window.innerWidth, window.innerHeight); cam.aspect = window.innerWidth / window.innerHeight; if (!inside) camB = outPos(); };
+    var fadeCut = function(mid) {   // 暗転でつなぐ（0.6秒で暗く → 切り替え → 0.8秒で明るく）
+      var el = renderer.domElement; el.style.transition = 'opacity .6s ease'; el.style.opacity = '0';
+      setTimeout(function() { if (dead) return; mid(); el.style.transition = 'opacity .8s ease'; el.style.opacity = '1'; }, 650);
+    };
     window.addEventListener('resize', onResize);
     var faceText = face.kind === 'out' ? '今夜（' + mo + '月）の真夜中、空の高いところは、銀河の外側の方を向きます。だから、いまの季節の天の川は、うすめです。'
       : face.kind === 'center' ? '今夜（' + mo + '月）の真夜中、空の高いところは、銀河の中心の方を向きます。いまの季節は、天の川がいちばん濃く見えます。'
       : '今夜（' + mo + '月）の真夜中は、銀河の中心と外側の、あいだの方を向きます。';
     var S = [
       { t: 'いま、太陽系の場所から、まわりを見ています。<br>星が、ぐるりと帯のように集まって見える。これが、天の川です。', cap: '内側から見た、わたしたちの銀河', hold: 10000, run: function(now) { inside = true; } },
-      { t: '外へ出てみます。<br>わたしたちの銀河は、1000億をこえる星が集まった、うずまきの円盤です。差しわたしは、およそ10万光年。', cap: '外から見た、わたしたちの銀河（想像図）', hold: 11000, run: function(now) { inside = false; camA = { p: cam.position.clone(), t: SUN.clone().add(new THREE.Vector3(-Math.sin(yaw) * 10, 0, -Math.cos(yaw) * 10)), fov: cam.fov }; camB = outPos(); camT0 = now; camDur = 7000; want.sun = 1; } },
+      { t: '外へ出てみます。<br>わたしたちの銀河は、1000億をこえる星が集まった、うずまきの円盤です。差しわたしは、およそ10万光年。', cap: '外から見た、わたしたちの銀河（想像図）', hold: 11000, run: function(now) { fadeCut(function() { inside = false; camB = outPos(); camA = { p: camB.p.clone().multiplyScalar(0.45), t: camB.t.clone(), fov: camB.fov }; camT0 = performance.now(); camDur = koyomiCalm() ? 1 : 8000; }); want.sun = 1; } },   // v0.99.212: 暗転でつないで、まっすぐ後ろへゆっくり引く
       { t: '銀河を外から撮った写真は、まだ1枚もありません。この図は、観測をもとにした想像図です。<br>わたしたちは、中心から約2万6千光年のところにいます。', hold: 10000, run: function() { want.dist = 1; } },
       { t: '夏の真夜中は、銀河の中心の方を向くので、天の川が濃く太く見えます。冬は外側を向くので、うすく見えます。<br>' + faceText, cap: '夏と冬で、天の川の濃さがちがうわけ', hold: 13000, run: function() { want.dist = 0; want.season = 1; } },
       { t: '太陽系は、およそ2億年あまりで、銀河を一周します。<br>前に今の場所にいたころ、地球は恐竜の時代のはじめでした。', cap: '銀河の1年', hold: 13000, orbit: true, run: function(now) { want.season = 0; orbitT0 = now; } }
@@ -62985,17 +63008,17 @@ function koyomiOpenGalaxyShow() {
       say(s.t); s.run(now); if (s.orbit) { orbitOn = true; trailPts = []; }
       waitUntil = now + s.hold; ctrl();
     };
-    var restart = function() { done = false; si = -1; inside = true; yaw = 0.6; want.sun = want.dist = want.season = 0; go(performance.now()); };
+    var restart = function() { done = false; si = -1; inside = true; yaw = 0.6; renderer.domElement.style.opacity = '1'; want.sun = want.dist = want.season = 0; go(performance.now()); };
     var last = performance.now();
     var loop = function(now) {
       if (dead) return; raf = requestAnimationFrame(loop);
       var dt = Math.min(0.05, (now - last) / 1000); last = now;
       if (!paused) {
-        if (inside) yaw += dt * 2 * Math.PI / 45;   // 45秒で、ゆっくり一回り見回す
+        twinkle(now);   // v0.99.212: 見回しはやめ、止めた画面で明るい星がまたたく
         if (orbitOn) {
           var y = Math.min(1, (now - orbitT0) / 11000); sunAng = -y * Math.PI * 2; placeSun();
           trailPts.push(sunPos.clone().add(new THREE.Vector3(0, 0.3, 0))); trail.geometry.setFromPoints(trailPts);
-          galaxy.rotation.y = sunAng;   // 銀河もいっしょに回る（腕の中の位置は、だいたい同じまま）
+          // v0.99.212: 画面いっぱいの銀河は回さない（大きなものが回ると酔う）。動くのは太陽系の印だけ
           cap.textContent = '銀河の1年（' + (y * 2.3).toFixed(1) + '億年）';
         } else galaxy.rotation.y *= 0.95;
         if (!done && waitUntil && now > waitUntil) go(now);
@@ -68074,6 +68097,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.212', date: '2026-12-01',
+    items: [
+      { icon:'🎪', t:'ショーで酔いにくく',
+        before:'カメラが回り続けたり、回りながら引いたりして、見ていると酔うことがありました',
+        after:'「天体はよく動く、カメラは落ち着いて」にしました。天の川は止めた画面で星がまたたき、外へはまっすぐゆっくり引きます。日食と月食はカメラを止め、北極星は暗転で地球の中へ。季節のしくみの寄り引きも、ゆっくり始まってゆっくり止まります。端末で「動きを減らす」がオンなら、寄り引きは切り替えになります' }
+    ]
+  },
   {
     ver: 'v0.99.211', date: '2026-12-01',
     items: [
@@ -107936,6 +107967,17 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-697: 例外', e.message);
      }
+
+     // ===== ST-798: ショーで酔いにくく（v0.99.212） =====
+     try {
+       var _x798 = [], _g798 = String(koyomiOpenGalaxyShow), _e798 = String(koyomiOpenEclipseShow), _p798 = String(koyomiOpenPolaris), _s798 = String(koyomiOpenSeasonSpace);
+       if (/yaw \+= dt/.test(_g798) || /galaxy\.rotation\.y = sunAng/.test(_g798) || !/fadeCut\(/.test(_g798)) _x798.push('天の川：回し続けない・暗転でつなぐ');
+       if (/ease\(y\)\)\); fit\(\);/.test(_e798)) _x798.push('日食と月食：早回し中はカメラを止める');
+       if (!/style\.opacity = String\(y2 < 0\.5/.test(_p798)) _x798.push('北極星：暗転');
+       if (/Math\.exp\(-\(now - \(lastNow \|\| now\)\) \/ 700\); cam\.position\.lerp/.test(_s798)) _x798.push('季節：ゆっくり寄り引き');
+       if (typeof koyomiCalm() !== 'boolean') _x798.push('動きを減らす設定');
+       _x798.length === 0 ? ok('ST-798: 酔いにくいショー：回し続けない・暗転でつなぐ・早回し中はカメラを止める') : ng('ST-798: 酔いにくいショー', _x798.join(','));
+     } catch (e) { ng('ST-798: 例外', e.message); }
 
      // ===== ST-797: 北極星のショーをパソコンでもまるごと（v0.99.210） =====
      try {
