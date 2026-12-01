@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.167 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.168 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -264,7 +264,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.167';
+    const APP_VERSION = 'v0.99.168';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -59878,6 +59878,80 @@ function koyomiTourSteps(ms, lat, lng, here) {
 }
 window.koyomiTourSteps = koyomiTourSteps;
 
+// ===== v0.99.168: 開いた時刻に合わせた、最初の番組 =====
+// 【権威】2026-12-01「今朝なんだけど…夜が映ってるんだよね。今夜のとか空とか言ってるから、今は朝だから、それ直さないと」→ 1
+//   夜明け前＝🌅夜明けの空、日の出〜正午すぎ＝☀️今朝の空、それ以降〜日の入り＝☀️今日の空、日の入り後＝🌙今夜の空（0時を過ぎたら「この夜」）
+//   昼の番組は、いま窓の外にある空から始めて、最後に時間を進めて「今夜の予告」
+function koyomiOpeningMode(ms, lat, lng) {
+  var s = koyomiSkyBodies(ms, lat, lng).sun.alt, h = new Date(ms).getHours();
+  if (s >= -0.83) return h < 13 ? 'morning' : 'afternoon';
+  if (s >= -18 && h < 12) return 'dawn';   // 朝の薄明（空が白みはじめる、日の出の1時間半ほど前から）
+  return 'night';
+}
+window.koyomiOpeningMode = koyomiOpeningMode;
+var KOYOMI_OPENING_TITLE = { dawn: '🌅 夜明けの空ツアー', morning: '☀️ 今朝の空ツアー', afternoon: '☀️ 今日の空ツアー', night: '🌙 今夜の空ツアー' };
+window.KOYOMI_OPENING_TITLE = KOYOMI_OPENING_TITLE;
+function koyomiDayTourSteps(ms, lat, lng, here) {
+  var mode = koyomiOpeningMode(ms, lat, lng);
+  var nightSteps = koyomiTourSteps(ms, lat, lng, here);
+  if (mode === 'night') {   // 夜。0時を過ぎてから開いたら「今夜」ではなく「この夜」
+    if (new Date(ms).getHours() < 12) nightSteps.forEach(function(x) { x.text = String(x.text).replace(/今夜/g, 'この夜'); });
+    return nightSteps;
+  }
+  var steps = [], b = koyomiSkyBodies(ms, lat, lng), hm = function(t) { return _koyomiHM(t, ms); };
+  var d0 = new Date(ms); d0.setHours(0, 0, 0, 0);
+  var sr = koyomiNextCrossing('sun', d0.getTime(), lat, lng, true), ss = sr ? koyomiNextCrossing('sun', sr.ms, lat, lng, false) : null;
+  var head = nightSteps[0], sekkiStep = nightSteps.filter(function(x) { return /太陽の通り道/.test(x.text); })[0];
+  var greet = mode === 'afternoon' ? 'こんにちは。' : 'おはようございます。';
+  steps.push({ text: String(head.text).replace('ようこそ。', greet), aim: head.aim, at: null, fov: 80 });
+  if (mode === 'dawn') {
+    // 明けの明星（金星）か、いちばん高い惑星
+    var pls = koyomiPlanetsHorizon(ms, lat, lng).filter(function(p) { return p.alt > 3; });
+    var ve = pls.filter(function(p) { return p.id === 'venus'; })[0], pl = ve || pls.sort(function(x, y) { return y.alt - x.alt; })[0];
+    if (ve) steps.push({ text: koyomiDirName(ve.az) + 'の空に、ひときわ明るい星。明けの明星、金星です。<br>日の出の前の、ほんのひとときだけ見られます。', aim: { az: ve.az, alt: ve.alt }, at: null, fov: 45 });
+    else if (pl) steps.push({ text: koyomiDirName(pl.az) + 'の空の明るい星は、' + pl.name + '。<br>' + KOYOMI_PLANET_NOTE[pl.id] + '。', aim: { az: pl.az, alt: pl.alt }, at: null, fov: 45 });
+    // 月と星座は、夜の番組の場面を「夜明け」の言葉で
+    nightSteps.forEach(function(x) {
+      if (x.moonStep && !x.at) steps.push({ moonStep: true, text: String(x.text).replace('今夜の主役は、月。', '夜明けの空に、月。'), aim: x.aim, at: null, fov: x.fov });
+      if (/の空には、/.test(x.text) && !x.at) steps.push({ text: '夜明け前の' + x.text, aim: x.aim, at: null, fov: x.fov });
+    });
+    var nsr = koyomiNextCrossing('sun', ms, lat, lng, true);
+    if (nsr) steps.push({ text: '日の出は、' + hm(nsr.ms) + '。<br>' + koyomiDirName(nsr.az) + 'の地平線から、今日の太陽が昇ります。', aim: { az: nsr.az, alt: 4 }, at: nsr.ms + 3 * 60000, fov: 55,
+      cal: { ms: nsr.ms, title: '🌅 日の出（' + koyomiDirName(nsr.az) + '）', memo: 'こよみるの「夜明けの空ツアー」から' } });
+    var lastA = steps[steps.length - 1];
+    steps.push({ text: '夜明けの空の案内は、ここまでです。<br>窓の外の空が、少しずつ明るくなっていくのを見てみてください。', aim: lastA.aim, at: lastA.at, fov: 70, last: true, cal: lastA.cal });
+    return steps;
+  }
+  // 朝・昼：いまの太陽
+  var noon = null;
+  for (var t = d0.getTime() + 9 * 3600000; t < d0.getTime() + 15 * 3600000; t += 5 * 60000) { var sb = koyomiSkyBodies(t, lat, lng).sun; if (!noon || sb.alt > noon.alt) noon = { ms: t, alt: sb.alt }; }
+  var len = sr && ss ? Math.round((ss.ms - sr.ms) / 60000) : null;
+  steps.push({ text: '太陽は、' + koyomiDirName(b.sun.az) + 'の空、高さ' + Math.round(b.sun.alt) + '°。<br>今日の日の出は' + (sr ? hm(sr.ms) : '―') + '、日の入りは' + (ss ? hm(ss.ms) : '―') + '。' +
+      (len ? '昼の長さは' + Math.floor(len / 60) + '時間' + (len % 60) + '分。' : '') + (noon ? 'お昼ごろ、いちばん高くて' + Math.round(noon.alt) + '°まで昇ります。' : ''),
+    aim: { az: b.sun.az, alt: Math.min(50, Math.max(8, b.sun.alt)) }, at: null, fov: 75 });
+  // 昼の月
+  if (b.moon.alt > 5) {
+    var g = koyomiMoonGuide(ms, lat, lng);
+    steps.push({ text: '昼の月。' + koyomiDirName(b.moon.az) + 'の空、地平線から' + koyomiFists(b.moon.alt) + 'の高さに、白い月が出ています。<br>' +
+        (g && g.name ? '「' + g.name.name + '（' + g.name.read + '）」。' : '') + '空が澄んでいれば、昼間でも見えます。窓の外で探してみてください。',
+      aim: { az: b.moon.az, alt: b.moon.alt }, at: null, fov: 40 });
+  }
+  if (sekkiStep) steps.push({ text: sekkiStep.text, aim: sekkiStep.aim, at: null, fov: sekkiStep.fov });
+  // 今夜の予告：時間を進めて、日が沈んだあとの空へ
+  var eve = ss ? ss.ms + 100 * 60000 : d0.getTime() + 20 * 3600000;
+  var ev = koyomiTourSteps(eve, lat, lng, here), moonS = ev.filter(function(x) { return x.moonStep; })[0], star = ev.filter(function(x) { return /の空には、/.test(x.text); })[0];
+  var preview = [];
+  if (star) preview.push({ text: '今夜の予告。<br>日が沈んで暗くなると、' + star.text, aim: star.aim, at: eve, fov: star.fov });
+  if (moonS) preview.push({ moonStep: true, text: (preview.length ? '' : '今夜の予告。<br>') + moonS.text, aim: moonS.aim, at: moonS.at || eve, fov: moonS.fov, cal: moonS.cal });
+  preview.sort(function(p, q) { return p.at - q.at; });
+  steps = steps.concat(preview);
+  var lastS = steps[steps.length - 1];
+  steps.push({ text: (mode === 'afternoon' ? '今日の空' : '今朝の空') + 'の案内は、ここまでです。<br>夜になったら、もう一度開いてみてください。「今夜の空ツアー」が待っています。',
+    aim: lastS.aim, at: lastS.at, fov: 70, last: true, cal: lastS.cal });
+  return steps;
+}
+window.koyomiDayTourSteps = koyomiDayTourSteps;
+
 // ---- 日食・月食（計算で出す。見える場所かどうかも、その場所の空で確かめる） ----
 // 月食：満月のとき、月が地球の影（本影）にどれだけ入るか。影の大きさは、月までの距離から出す（ダンジョンの決め方で1.02倍）
 function koyomiLunarEclipses(ms, days, lat, lng) {
@@ -61901,7 +61975,8 @@ function openKoyomiSkyView() {
     var endTour = function() { playlist = null; if (fxShowBelow && !fx) setBelow(false); setTourMode(false); tourPause = function() {}; if (typeof clearAster === 'function') clearAster(); if (typeof moonLook === 'function') moonLook(null); tOff = 0; tRange.value = 0; tShow(); place(); draw(); };
     var startTour = function(id) {
       fxStop();
-      if (['tonight', 'otsukimi', 'kou', 'season', 'eclipse', 'birth'].indexOf(id) === -1 && String(id).indexOf('ev:') !== 0 && String(id).indexOf('my:') !== 0) { FX[id](); return; }
+      if (id === 'today') TOUR_TITLE.today = KOYOMI_OPENING_TITLE[koyomiOpeningMode(Date.now(), geo.lat, geo.lng)];
+      if (['today', 'tonight', 'otsukimi', 'kou', 'season', 'eclipse', 'birth'].indexOf(id) === -1 && String(id).indexOf('ev:') !== 0 && String(id).indexOf('my:') !== 0) { FX[id](); return; }
       if (id === 'birth') { askBirth(); return; }
       runSteps(id, null);
     };
@@ -61994,7 +62069,10 @@ function openKoyomiSkyView() {
     };
     // 自動で進むツアーの再生（動画のように。空に触れたら一時停止）
     var runSteps = function(id, birthMs, timeUnknown) {
-      var steps = id === 'tonight' ? koyomiTourSteps(Date.now(), geo.lat, geo.lng, geo.here) :
+      // v0.99.168: today＝開いた時刻に合わせた最初の番組。tonight を昼に選んだら、日が沈んだあとの空へ連れていく
+      var _tonightMs = function() { var n = Date.now(); if (koyomiSkyBodies(n, geo.lat, geo.lng).sun.alt < -6) return n; var ss0 = koyomiNextCrossing('sun', n, geo.lat, geo.lng, false); return ss0 ? ss0.ms + 100 * 60000 : n; };
+      var steps = id === 'today' ? koyomiDayTourSteps(Date.now(), geo.lat, geo.lng, geo.here) :
+        id === 'tonight' ? koyomiTourSteps(_tonightMs(), geo.lat, geo.lng, geo.here) :
         id === 'kou' ? koyomiKouTourSteps(Date.now(), geo.lat, geo.lng) :
         id === 'otsukimi' ? koyomiOtsukimiTourSteps(Date.now(), geo.lat, geo.lng) :
         String(id).indexOf('ev:') === 0 ? koyomiEventTourSteps(String(id).slice(3), Date.now(), geo.lat, geo.lng) :
@@ -62045,7 +62123,7 @@ function openKoyomiSkyView() {
     stopBtn.onclick = fxStop;
     // 開いたら、今夜の空ツアーが自動で始まる（B）
     showTools(false);
-    startTour('tonight');
+    startTour('today');   // v0.99.168: 開いた時刻に合わせて（夜明け・朝・昼・夜）
     window._koyomiSkyFx = FX;   // 検査用
     window._koyomiSkyState = { get sun() { return cur.sun; }, get moon() { return cur.moon; }, get yaw() { return yaw; } };
   }).catch(function(e) { console.warn('[今の空] 3Dが読めませんでした:', e && e.message); flat(); });
@@ -65508,6 +65586,14 @@ var _VER_CHECK_MIN_INTERVAL = 5 * 60 * 1000;
 // 新しい順の並び・先頭だけNEW・古いものを畳む、が自動で決まる。
 // items は「使う人にできるようになったこと」だけを書く（第78条④）。
 var _NEWS_DATA = [
+  {
+    ver: 'v0.99.168', date: '2026-12-01',
+    items: [
+      { icon:'🌅', t:'今の空を開いた時刻に合わせて、最初の番組が変わります',
+        before:'朝に開いても、夜の空と「今夜」の話が始まっていました',
+        after:'夜明け前は「🌅夜明けの空」（明けの明星・日の出の時刻）、朝は「☀️今朝の空」、昼すぎは「☀️今日の空」（いまの太陽の高さ・昼の月・節気）で始まり、最後に時間を進めて今夜の予告を見せます。日が沈んだら「🌙今夜の空」。0時を過ぎたら「今夜」ではなく「この夜」と言います。番組表の「今夜の空ツアー」は、昼に選ぶと日が沈んだあとの空へ連れていきます' }
+    ]
+  },
   {
     ver: 'v0.99.167', date: '2026-12-01',
     items: [
@@ -105013,6 +105099,30 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        ng('ST-697: 例外', e.message);
      }
 
+     // ===== ST-763: 開いた時刻に合わせた、最初の番組（v0.99.168） =====
+     // 【権威】2026-12-01「今朝なんだけど…夜が映ってるんだよね。今夜のとか空とか言ってるから、今は朝だから、それ直さないと」
+     try {
+       var _x763 = [], _at = function(h) { return new Date(2026, 11, 1, Math.floor(h), Math.round((h % 1) * 60)).getTime(); };
+       var _md = { 5.5: 'dawn', 9: 'morning', 14: 'afternoon', 21: 'night', 2: 'night' };
+       Object.keys(_md).forEach(function(h) { if (koyomiOpeningMode(_at(+h), 35.6, 140.12) !== _md[h]) _x763.push(h + '時は' + _md[h]); });
+       var _txt = function(h) { return koyomiDayTourSteps(_at(h), 35.6, 140.12, true).map(function(x) { return x.text; }).join('|'); };
+       var _m = _txt(9), _a = _txt(14), _d = _txt(5.5), _n2 = _txt(2);
+       if (!/おはようございます/.test(_m) || !/太陽は、/.test(_m) || !/日の出は6時/.test(_m) || !/今夜の予告/.test(_m) || !/今朝の空の案内は/.test(_m)) _x763.push('今朝の空');
+       if (/今夜の主役は、月。[^|]*いまは/.test(_m.split('今夜の予告')[0])) _x763.push('朝に「今夜の主役」');
+       if (!/こんにちは/.test(_a) || !/今日の空の案内は/.test(_a)) _x763.push('今日の空');
+       if (!/明けの明星、金星|の空の明るい星は/.test(_d) || !/日の出は、6時/.test(_d)) _x763.push('夜明けの空');
+       if (/今夜/.test(_n2)) _x763.push('0時すぎに「今夜」');
+       // 昼の番組：時刻は前にしか進まず、予告の場面は日が沈んだあと
+       [9, 14, 5.5].forEach(function(h) {
+         var st = koyomiDayTourSteps(_at(h), 35.6, 140.12, true), prev = _at(h);
+         st.forEach(function(x, i) { var tt = x.at || _at(h); if (tt < prev) _x763.push(h + '時の番組で時刻が戻る' + (i + 1)); prev = tt; if (!x.aim || !isFinite(x.aim.az) || /NaN|undefined/.test(x.text)) _x763.push(h + '時' + (i + 1)); });
+         if (!st[st.length - 1].last) _x763.push(h + '時のしめくくり');
+       });
+       var _sv763 = String(openKoyomiSkyView);
+       if (!/startTour\('today'\)/.test(_sv763) || !/_tonightMs\(\)/.test(_sv763)) _x763.push('開いたら時刻に合わせた番組・昼の今夜ツアーは夜へ');
+       _x763.length === 0 ? ok('ST-763: 開いた時刻で、夜明け・今朝・今日・今夜の番組に分かれ、朝は朝の空から始めて最後に今夜の予告') : ng('ST-763: 時刻に合わせた番組', _x763.join(','));
+     } catch (e) { ng('ST-763: 例外', e.message); }
+
      // ===== ST-762: 48星座すべての神話と、星につながる神話（v0.99.167） =====
      // 【権威】2026-12-01「全34話で本当に合ってるんですか？足りないとかないんですか？…入れられるものは全部入れちゃっていいよ」
      try {
@@ -105291,7 +105401,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (!/新月のころ/.test(_d750)) _x750.push('新月の夜の案内');
        var _src750 = String(openKoyomiSkyView);
        if (/ひとりで見る/.test(_src750)) _x750.push('「ひとりで見る」が残っている');
-       if (!/startTour\('tonight'\)/.test(_src750) || !/ゆっくり眺める/.test(_src750) || !/🧰 道具/.test(_src750)) _x750.push('自動で始まる・眺める・道具');
+       if (!/startTour\('today'\)/.test(_src750) || !/ゆっくり眺める/.test(_src750) || !/🧰 道具/.test(_src750)) _x750.push('自動で始まる・眺める・道具');
        _x750.length === 0 ? ok('ST-750: 今夜の空ツアーが、夜・昼・新月・満月のどれでも正しく組まれ、自動で始まり、「ゆっくり眺める」で終われる') : ng('ST-750: 今夜の空ツアー', _x750.join(','));
      } catch (e) { ng('ST-750: 例外', e.message); }
 
