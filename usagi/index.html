@@ -19,7 +19,7 @@
 <meta name="twitter:image" content="https://koyomiru.com/usagi/og/hero2.jpg">
 <link rel="canonical" href="https://koyomiru.com/usagi/">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://xycuxzvejevyylwmkwsk.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#fbe9ef;color:#4a2f35;font-family:"Hiragino Maru Gothic ProN","Noto Sans JP",system-ui,sans-serif;overscroll-behavior:none}
@@ -84,6 +84,8 @@ ul.aru{margin:0;padding:0;list-style:none}ul.aru li{position:relative;padding:8p
 .again{display:block;margin:14px auto 0;background:none;border:none;color:#b04a6a;font-family:inherit;font-size:.95em;font-weight:700;padding:8px 14px;cursor:pointer;border-bottom:1.5px dashed #e8a9bd}
 .kyo{display:block;margin:26px 0 6px;padding:16px;border-radius:18px;background:linear-gradient(160deg,#232a55,#3a3f7a);color:#fff;text-decoration:none;text-align:center;line-height:1.6}
 .kyo .k1{display:block;font-size:.78em;opacity:.75}.kyo b{display:block;font-size:1.35em;letter-spacing:.1em;color:#ffe89a;margin:2px 0}.kyo .k2{display:block;font-size:.92em}.kyo .k3{display:inline-block;margin-top:8px;font-size:.85em;color:#ffe89a;border-bottom:1px solid rgba(255,232,154,.5)}
+#toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translate(-50%,-16px);opacity:0;pointer-events:none;z-index:9;background:#fff;color:#b04a6a;font-weight:800;font-size:.95em;padding:9px 18px;border-radius:99px;box-shadow:0 8px 22px rgba(176,74,106,.25);border:2px solid #f2c6d4;white-space:nowrap;transition:opacity .2s,transform .2s}
+#toast.on{opacity:1;transform:translate(-50%,0)}#toast b{color:#e0638a;font-size:1.15em}
 .usa{display:flex;gap:10px;align-items:center;margin:14px 0 4px;text-align:left}.usa .ui{flex:0 0 70px}.usa .ui svg{width:70px;height:auto}.usa .ub{flex:1;background:#fff4f7;border-radius:16px;padding:10px 12px;line-height:1.65;font-size:.93em;position:relative}
 .nick{font-size:1.8em;font-weight:800;color:#b04a6a;margin:2px 0 0}
 .off{font-size:.82em;opacity:.65}
@@ -109,10 +111,11 @@ ul.aru{margin:0;padding:0;list-style:none}ul.aru li{position:relative;padding:8p
     <div class="grid big" id="g0"></div>
     <p class="small" style="margin:4px 0 10px">このほかに、<b>レアな裏うさ</b>が4匹かくれています。</p>
     <button class="btn pri" id="go">診断をはじめる（1分）</button>
-    <p class="small">2つの答えのうち、近いほうへはらうだけ。<br>問題は毎回かわります。<br>答えは、この端末の中だけで使います。</p>
+    <p class="small">2つの答えのうち、近いほうへはらうだけ。<br>問題は毎回かわります。<br>答えは人数として数えるだけで、だれが答えたかは残りません。</p>
   </section>
   <!-- 質問 -->
   <section class="scr" id="s1">
+    <div id="toast" aria-live="polite"></div>
     <div class="top"><span id="cnt"></span><button class="undo" id="undo">↶ 1つもどる</button></div>
     <div class="prog"><i id="bar"></i></div>
     <div id="deck"></div>
@@ -394,6 +397,16 @@ function miniUsa(mood){ // カードのすみのうさっぴー：はい→に�
 function cardHtml(k){ return '<div class="card" data-i="'+ord[k]+'"><div class="tint y"></div><div class="tint n"></div><div class="tint m"></div>'+
   '<div class="badge n">'+Q[ord[k]][3]+'</div><div class="badge y">'+Q[ord[k]][4]+'</div><div class="q">'+Q[ord[k]][2]+'</div><div class="opts"><div class="ol">← '+Q[ord[k]][3]+'</div><div class="vs">どっち？</div><div class="or">'+Q[ord[k]][4]+' →</div></div><div class="mini">'+miniUsa('')+'</div></div>'; }
 function renderCard(){ $('deck').innerHTML=cardHtml(idx);  $('bar').style.width=(idx/NQ*100)+'%'; $('undo').style.visibility=idx>0?'visible':'hidden'; bindCard($('deck').lastChild); }
+// ---------- みんなの回答（人数だけ。だれが答えたかは送らない） ----------
+var SB='https://xycuxzvejevyylwmkwsk.supabase.co', SBK='sb_publishable_dW2N9PS9rcVlMBgsfh20pw_uBEA0QAv', CNT=null, SENT=false, MIN_N=30;
+function rpc(name,body){ return fetch(SB+'/rest/v1/rpc/'+name,{method:'POST',headers:{'apikey':SBK,'Authorization':'Bearer '+SBK,'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); }); }
+function loadCounts(){ CNT=null; rpc('koyomiru_usagi_counts').then(function(j){ if(j&&j.q&&j.q.length===80) CNT=j; }).catch(function(){}); }
+var toastT=0;
+function showPct(qi,a){ var t0=$('toast'); if(!CNT){ t0.classList.remove('on'); return; } var c=CNT.q[qi], n=c[0]+c[1]; if(n<MIN_N){ t0.classList.remove('on'); return; } var pc=Math.round((a===1?c[1]:c[0])/n*100);
+  var t=$('toast'); t.innerHTML=pc<=25?'少数派！ みんなの<b>'+pc+'%</b>だけ':pc>=75?'多数派！ みんなの<b>'+pc+'%</b>がこっち':'みんなの<b>'+pc+'%</b>がこっち';
+  t.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(function(){ t.classList.remove('on'); },900); }
+function sendCounts(t){ if(SENT)return; SENT=true; var a=ord.map(function(i){return ans[i];}); if(a.some(function(x){return x!==0&&x!==1;}))return;
+  rpc('koyomiru_usagi_submit',{p_q:ord,p_a:a,p_t:t}).catch(function(){}); }
 function answer(v,dir){
   if(busy)return; busy=true;
   var c=$('deck').lastChild, dx=dir==='r'?1:dir==='l'?-1:0;
@@ -401,7 +414,7 @@ function answer(v,dir){
   if(c){ var mini=c.querySelector('.mini'); if(mini) mini.innerHTML=miniUsa(dir==='u'?'m':'y');
     var tt=c.querySelector('.tint.'+(dir==='r'?'y':dir==='l'?'n':'m')); if(tt)tt.style.opacity=1; var bb=c.querySelector('.badge.'+(dir==='r'?'y':'n')); if(bb&&dir!=='u')bb.style.opacity=1;
     c.style.transition='transform .34s cubic-bezier(.4,0,1,1), opacity .34s'; c.style.transform=dir==='u'?'translate(0,-460px) rotate(0deg)':'translate('+(dx*560)+'px,60px) rotate('+(dx*28)+'deg)'; c.style.opacity='0'; }
-  ans[ord[idx]]=v;
+  ans[ord[idx]]=v; showPct(ord[idx],v);
   setTimeout(function(){ busy=false; idx++; if(idx>=NQ) finish(); else renderCard(); }, 300);
 }
 function bindCard(c){
@@ -423,8 +436,8 @@ function bindCard(c){
 $('by').onclick=function(){answer(1,'r');}; $('bn').onclick=function(){answer(0,'l');};
 $('undo').onclick=function(){ if(busy||idx===0)return; idx--; delete ans[ord[idx]]; renderCard(); };
 document.addEventListener('keydown',function(e){ if(!$('s1').classList.contains('on'))return; if(e.key==='ArrowRight')answer(1,'r'); else if(e.key==='ArrowLeft')answer(0,'l'); else if(e.key==='Backspace')$('undo').onclick(); });
-$('go').onclick=function(){ ans=[]; idx=0; shuffle(); show(1); renderCard(); };
-$('again').onclick=function(){ history.replaceState(null,'',location.pathname); ans=[]; idx=0; shuffle(); show(1); renderCard(); };
+$('go').onclick=function(){ ans=[]; idx=0; SENT=false; loadCounts(); shuffle(); show(1); renderCard(); };
+$('again').onclick=function(){ history.replaceState(null,'',location.pathname); ans=[]; idx=0; SENT=false; loadCounts(); shuffle(); show(1); renderCard(); };
 var shown=-1;
 function meters(){   // 本人の答えから：4つのものさしの%と、決め手になった答え
   var sc=axisScores(ans,ord), h='<div class="blk"><div class="h">あなたのうさぎ度</div>', ev=[];
@@ -453,7 +466,7 @@ function result(i, mine, base){
   $('again').textContent=mine?'↻ もう一回、診断する':'あなたも診断する →'; $('again').className=mine?'again':'btn pri'; $('share').style.display=mine?'':'none'; $('copy').parentNode.style.display=mine?'':'none';
   show(2);
 }
-function finish(){ $('bar').style.width='100%'; var b=decide(ans,ord), r=rare(ans,ord); result(r>=0?r:b, true, b); }
+function finish(){ $('bar').style.width='100%'; var b=decide(ans,ord), r=rare(ans,ord), t=r>=0?r:b; sendCounts(t); result(t, true, b); }
 // 共有：リンクに入れるのは、うさぎの番号だけ（答え・名前・端末の情報は入れない）。
 // 本番のアドレスに固定するので、どこで開いていても正しい共有ページになる。
 var SITE='https://koyomiru.com';
@@ -465,7 +478,7 @@ $('copy').onclick=function(){ var u=shareUrl(), b=$('copy'); var done=function()
 if(!navigator.share) $('send').style.display='none';
 $('send').onclick=function(){ navigator.share({title:'うさっぴー恋診断',text:shareText(),url:shareUrl()}).catch(function(){}); };
 var m=/^\?t=(1?[0-9])$/.exec(location.search); if(m&&+m[1]<20) result(+m[1], false);   // 番号だけを、きびしく読む
-window._usagi={Q:Q,T:T,C:C,D:D,draw:draw,miniUsa:miniUsa,decide:decide,likely:likely,rare:rare,getOrd:function(){return ord;},tonight:tonight,moonAge:moonAge};   // 検査用
+window._usagi={_setCnt:function(c){CNT=c;},Q:Q,T:T,C:C,D:D,draw:draw,miniUsa:miniUsa,decide:decide,likely:likely,rare:rare,getOrd:function(){return ord;},tonight:tonight,moonAge:moonAge};   // 検査用
 })();
 </script>
 </body>
