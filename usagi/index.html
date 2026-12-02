@@ -77,6 +77,10 @@ h1{font-size:1.5em;text-align:center;margin:14px 0 4px;color:#b04a6a;letter-spac
 .mt{margin:8px 0 10px}.ml{display:flex;justify-content:space-between;font-size:.92em}.ml span{font-weight:800;color:#e0638a}
 .mb{height:9px;border-radius:5px;background:#f6dbe4;overflow:hidden;margin:3px 0}.mb i{display:block;height:100%;background:linear-gradient(90deg,#f5a8c0,#e0638a);border-radius:5px}
 .md{font-size:.82em;opacity:.75}
+.mt2{background:#fff;border:1.5px solid #f2c6d4;border-radius:14px;padding:10px 12px;margin-top:10px;font-size:.9em}.mt2 p{margin:6px 0;line-height:1.6}.mt2 em{font-style:normal;font-weight:800;color:#e0638a}
+.mt2 summary{cursor:pointer;color:#b04a6a;font-weight:700;padding:4px 0;list-style:none}.mt2 summary::-webkit-details-marker{display:none}
+.mr{padding:7px 0;border-top:1px dashed #f2c6d4}.mq{font-size:.86em;opacity:.8}.ma{display:flex;justify-content:space-between;gap:8px;font-weight:700;margin-top:2px}.mp{color:#7c96dc;flex:0 0 auto}.mp.few{color:#e0638a}
+.mb2{height:6px;background:#f6dbe4;border-radius:3px;overflow:hidden;margin-top:3px}.mb2 i{display:block;height:100%;background:#e0638a}
 .why{background:#fff7e8;border-radius:14px;padding:10px 12px;margin-top:10px;font-size:.9em}.why p{margin:8px 0 2px;line-height:1.6}.why em{font-style:normal;font-weight:800;color:#c0703a}
 ul.aru{margin:0;padding:0;list-style:none}ul.aru li{position:relative;padding:8px 10px 8px 30px;margin:6px 0;background:#fff4f7;border-radius:12px;line-height:1.55;font-size:.93em}ul.aru li:before{content:'✓';position:absolute;left:11px;color:#e0638a;font-weight:800}
 .scn{margin:8px 0;padding:8px 12px;border-left:4px solid #f2c6d4;background:#fffafc;border-radius:0 12px 12px 0}.scn p{margin:4px 0 0;line-height:1.65;font-size:.93em}
@@ -423,8 +427,10 @@ var toastT=0;
 // 2026-12-02「みんなの意見、変？誘導になっちゃう？」→「はい」：答える前は伏せる。はらった瞬間に開く「答え合わせ」
 function paintMinna(){ var box=$('minna'); if(!box)return; if(!CNT||idx>=NQ){ box.innerHTML=''; return; }
   box.innerHTML='<div class="mn"><div class="t">みんなはどうしてる？</div><div class="bar zero"><div class="l" style="width:50%">？</div><div class="r" style="width:50%">？</div></div><div class="ft"><span></span><span>答えると、みんなの答えが見られるよ</span><span></span></div></div>'; }
+var REV={};   // 質問番号 → {pc:自分の側の%, n:人数}（結果画面のまとめ用）
 function revealMinna(qi,a){ var box=$('minna'); if(!box||!CNT)return false;
   var c=CNT.q[qi], L=c[0]+(a===0?1:0), R=c[1]+(a===1?1:0), n=L+R, l=Math.round(L/n*100), r=100-l, mine=a===1?r:l;
+  REV[qi]={pc:mine,n:n};
   var tag=n===1?'あなたが1人目！':mine<=30?'少数派！':mine>=70?'多数派！':'';
   box.innerHTML='<div class="mn open"><div class="t">'+(tag?'<b>'+tag+'</b> ':'')+'みんなの答え</div><div class="bar"><div class="l'+(a===0?' me':'')+'" style="width:'+Math.max(l,16)+'%">'+l+'%</div><div class="r'+(a===1?' me':'')+'" style="width:'+Math.max(r,16)+'%">'+r+'%</div></div><div class="ft"><span>'+(a===0?'<b class="you">← あなた</b>':'← ひだり')+'</span><span>あなたを入れて'+n+'人</span><span>'+(a===1?'<b class="you">あなた →</b>':'みぎ →')+'</span></div></div>';
   return true; }
@@ -433,8 +439,11 @@ function showPct(qi,a){ var t0=$('toast'); if(!CNT){ t0.classList.remove('on'); 
   t.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(function(){ t.classList.remove('on'); },900); }
 function sendCounts(t){ if(SENT)return; SENT=true; var a=ord.map(function(i){return ans[i];}); if(a.some(function(x){return x!==0&&x!==1;}))return;
   rpc('koyomiru_usagi_submit',{p_q:ord,p_a:a,p_t:t}).catch(function(){}); }
+var pendT=0, ansAt=0;
+function advance(){ if(!pendT)return; clearTimeout(pendT); pendT=0; busy=false; idx++; if(idx>=NQ) finish(); else renderCard(); }
 function answer(v,dir){
-  if(busy)return; busy=true;
+  if(pendT){ advance(); return; }   // 答え合わせを見ている途中に、もう一度はらう／キーを押したら先へ
+  if(busy)return; busy=true; ansAt=Date.now();
   var c=$('deck').lastChild, dx=dir==='r'?1:dir==='l'?-1:0;
   try{ if(navigator.vibrate) navigator.vibrate(12); }catch(e){}   // 決まった瞬間に1回だけ、ぶるっ
   if(c){ var mini=c.querySelector('.mini'); if(mini) mini.innerHTML=miniUsa(dir==='u'?'m':'y');
@@ -442,7 +451,8 @@ function answer(v,dir){
     c.style.transition='transform .34s cubic-bezier(.4,0,1,1), opacity .34s'; c.style.transform=dir==='u'?'translate(0,-460px) rotate(0deg)':'translate('+(dx*560)+'px,60px) rotate('+(dx*28)+'deg)'; c.style.opacity='0'; }
   ans[ord[idx]]=v;
   var shown=revealMinna(ord[idx],v);
-  setTimeout(function(){ busy=false; idx++; if(idx>=NQ) finish(); else renderCard(); }, shown?1100:300);
+  if(shown){ pendT=setTimeout(advance,1800); }   // 2026-12-02「少し消えるのが早い」→ 1.8秒。タップで先へ
+  else setTimeout(function(){ busy=false; idx++; if(idx>=NQ) finish(); else renderCard(); }, 300);
 }
 function bindCard(c){
   var sx=0,sy=0,dx=0,dy=0,drag=false,lastX=0,lastT=0,vx=0,W=c.offsetWidth||320, mood='';
@@ -461,10 +471,11 @@ function bindCard(c){
   c.addEventListener('pointerup',end); c.addEventListener('pointercancel',end);
 }
 $('by').onclick=function(){answer(1,'r');}; $('bn').onclick=function(){answer(0,'l');};
-$('undo').onclick=function(){ if(busy||idx===0)return; idx--; delete ans[ord[idx]]; renderCard(); };
+$('undo').onclick=function(){ if(pendT){ clearTimeout(pendT); pendT=0; busy=false; delete ans[ord[idx]]; delete REV[ord[idx]]; renderCard(); return; } if(busy||idx===0)return; idx--; delete ans[ord[idx]]; delete REV[ord[idx]]; renderCard(); };
+document.addEventListener('click',function(e){ if(!pendT||!$('s1').classList.contains('on')||Date.now()-ansAt<250)return; if(e.target.closest&&e.target.closest('#undo'))return; advance(); });
 document.addEventListener('keydown',function(e){ if(!$('s1').classList.contains('on'))return; if(e.key==='ArrowRight')answer(1,'r'); else if(e.key==='ArrowLeft')answer(0,'l'); else if(e.key==='Backspace')$('undo').onclick(); });
-$('go').onclick=function(){ ans=[]; idx=0; SENT=false; loadCounts(); shuffle(); show(1); renderCard(); };
-$('again').onclick=function(){ history.replaceState(null,'',location.pathname); ans=[]; idx=0; SENT=false; loadCounts(); shuffle(); show(1); renderCard(); };
+$('go').onclick=function(){ ans=[]; idx=0; SENT=false; REV={}; pendT=0; loadCounts(); shuffle(); show(1); renderCard(); };
+$('again').onclick=function(){ history.replaceState(null,'',location.pathname); ans=[]; idx=0; SENT=false; REV={}; pendT=0; loadCounts(); shuffle(); show(1); renderCard(); };
 var shown=-1;
 function meters(){   // 本人の答えから：4つのものさしの%と、決め手になった答え
   var sc=axisScores(ans,ord), h='<div class="blk"><div class="h">あなたのうさぎ度</div>', ev=[];
@@ -473,8 +484,17 @@ function meters(){   // 本人の答えから：4つのものさしの%と、決
     for(var j=0;j<ord.length;j++){ var qi=ord[j], q=Q[qi], a=ans[qi]; if(q[0]!==k||a==null||a===0.5)continue; var v=q[1]?1-a:a; if((v===1)===hi){ ev.push({d:Math.abs(r-0.5),k:k,q:q[2],c:a===1?q[4]:q[3]}); break; } } }
   ev.sort(function(x,y){return y.d-x.d;});
   if(ev.length){ h+='<div class="why"><b>決め手になった、あなたの答え</b>'; ev.slice(0,2).forEach(function(e){ h+='<p>「'+e.q+'」で<br><em>「'+e.c+'」</em>を選んだあなたは、'+AX[e.k][0]+'が'+(sc.s[e.k]/sc.n[e.k]>=0.5?'高め':'ひかえめ')+'。</p>'; }); h+='</div>'; }
+  h+=matomeHtml();
   return h+'</div>';
 }
+// 2026-12-02「全部やった後、みんなはどうしてるをまとめて見てみたい」→ 短いまとめ＋開くと20問の一覧（最初は閉じる）
+function matomeHtml(){ var rows=ord.filter(function(qi){ return REV[qi]&&ans[qi]!=null; }); if(!rows.length)return '';
+  var few=rows.filter(function(qi){ return REV[qi].pc<=30; }).length, rare=rows.slice().sort(function(x,y){ return REV[x].pc-REV[y].pc; })[0];
+  var ch=function(qi){ return ans[qi]===1?Q[qi][4]:Q[qi][3]; };
+  var h='<div class="mt2"><b>みんなとの答え合わせ</b><p>あなたは'+rows.length+'問中 <em>'+few+'問</em>で少数派。<br>いちばんレアだった答えは「'+ch(rare)+'」（'+REV[rare].pc+'%）</p>'+
+    '<details><summary>▼ 20問ぜんぶ見る</summary>';
+  rows.forEach(function(qi){ var r=REV[qi]; h+='<div class="mr"><div class="mq">'+Q[qi][2]+'</div><div class="ma"><span>'+ch(qi)+'</span><span class="mp'+(r.pc<=30?' few':'')+'">'+r.pc+'%</span></div><div class="mb2"><i style="width:'+r.pc+'%"></i></div></div>'; });
+  return h+'</details></div>'; }
 function result(i, mine, base){
   shown=i; var t=T[i], d=D[i], isR=i>=16; if(base==null||base<0) base=isR?[0,15,10,3][i-16]:i; var c=C[base], bd=D[base];
   var SC=['💘 好きになると','🌱 片想い中は','🏠 付き合うと','🍵 付き合いが長くなると','⚡ ケンカすると','🌙 さみしい夜は'], TR=['💬 うれしい言葉','🤝 してほしいこと','🙅 やっちゃだめ','✨ 魔法のひとこと'];
