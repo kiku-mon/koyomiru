@@ -166,6 +166,7 @@ const STAR_LY = { 'シリウス': 8.6, 'カノープス': 310, 'アルクトゥ�
 const STAR_LYTXT = { 'デネブ': '地球から約1,400〜2,600光年。遠すぎて、まだはっきり測れていない星です。<br>どちらにしても、いま見えている光は千年以上前に出た光。' };
 const STAR_NOTE = { 'デネブ': '地球のこまのような首ふりで、西暦9800年ごろ、北の空の中心に近づいて「北極星」役になります', 'ベガ': '地球のこまのような首ふりで、1万年あまり先には北の空の中心に近づいて「北極星」役になります', '北極星': 'いまの北極星。地球のこまのような首ふりで、何千年もかけて別の星に役を渡していきます' };
 const SEKKI = ['春分','清明','穀雨','立夏','小満','芒種','夏至','小暑','大暑','立秋','処暑','白露','秋分','寒露','霜降','立冬','小雪','大雪','冬至','小寒','大寒','立春','雨水','啓蟄'];
+const SEKKI_R = ['しゅんぶん','せいめい','こくう','りっか','しょうまん','ぼうしゅ','げし','しょうしょ','たいしょ','りっしゅう','しょしょ','はくろ','しゅうぶん','かんろ','そうこう','りっとう','しょうせつ','たいせつ','とうじ','しょうかん','だいかん','りっしゅん','うすい','けいちつ'];
 const DIR16 = ['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
 const dirName = az => DIR16[Math.round((((az % 360) + 360) % 360) / 22.5) % 16];
 function moonName(age) {
@@ -241,6 +242,22 @@ const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.06, 64, 48), new THREE.Sh
   vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
   fragmentShader: 'uniform vec3 uSun; varying vec3 vN; varying vec3 vW; void main(){ vec3 V=normalize(cameraPosition-vW); float r=pow(1.0-abs(dot(normalize(vN),V)),2.2); float d=smoothstep(-0.3,0.4,dot(normalize(vN),uSun)); gl_FragColor=vec4(vec3(0.3,0.6,1.0)*r*(0.15+d),r*(0.2+d*0.8)); }' }));
 scene.add(atmo);
+// 黄道の輪と二十四節気（地球から見た太陽の通り道。15°ごと。いまの節気が灯る）
+const eclG = new THREE.Group(); scene.add(eclG); eclG.visible = false;
+const EPS = 23.4393 * Math.PI / 180, eclV = (lonDeg, r) => { const l = lonDeg * Math.PI / 180; return eq(Math.cos(l), Math.sin(l) * Math.cos(EPS), Math.sin(l) * Math.sin(EPS)).multiplyScalar(r); };
+function sekkiLabel(name, read, on) { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); x.textAlign = 'center'; x.shadowColor = 'rgba(0,0,0,.9)'; x.shadowBlur = 8;
+  x.fillStyle = on ? '#ffe7a6' : 'rgba(235,225,200,.9)'; x.font = '24px sans-serif'; x.fillText(read, 128, 40); x.font = 'bold 52px sans-serif'; x.fillText(name, 128, 100);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, opacity: 0 })); const k = on ? 1.5 : 1.0; sp.scale.set(k, k / 2, 1); return sp; }
+let eclBuilt = -1;
+function buildEcl(curIdx, sunL) {
+  while (eclG.children.length) eclG.remove(eclG.children[0]);
+  const pts = []; for (let d = 0; d <= 360; d += 3) pts.push(eclV(d, 3.4));
+  eclG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xf0ce78, transparent: true, opacity: 0 })));
+  for (let k = 0; k < 24; k++) { const on = k === curIdx, dot = new THREE.Mesh(new THREE.SphereGeometry(on ? 0.07 : 0.04, 10, 8), new THREE.MeshBasicMaterial({ color: on ? 0xffe7a6 : 0xb9a77a, transparent: true, opacity: 0 }));
+    dot.position.copy(eclV(k * 15, 3.4)); eclG.add(dot); const lb = sekkiLabel(SEKKI[k], SEKKI_R[k], on); lb.position.copy(eclV(k * 15, 4.05)); eclG.add(lb); }
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([255, 220, 120]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 })); sun.position.copy(eclV(sunL, 3.4)); sun.scale.set(1.6, 1.6, 1); eclG.add(sun);
+  eclBuilt = curIdx;
+}
 // りんご飴の棒（地軸）。北極は天の北極（この絵の +Y）。南から長い持ち手、北に短い頭。季節のしくみショーと同じ形・色
 const stick = new THREE.Group(); scene.add(stick);
 { const m = new THREE.MeshBasicMaterial({ color: 0xc9a27a }); const h = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 12), m); h.position.y = -1.65; stick.add(h);
@@ -367,8 +384,12 @@ function buildScript() {
   const apple = aSide.clone().multiplyScalar(8.5).add(eclN.clone().multiplyScalar(0.6));
   const L = S.sunL, tiltTx = L < 90 ? '棒の上側（北半球）が、少しずつ太陽のほうへ傾いていくところ' : L < 180 ? '夏至をすぎて、北半球が少しずつ太陽から離れていくところ' : L < 270 ? '北半球が、太陽に背を向けていくところ。冬至でいちばん背を向けます' : '冬至をすぎて、北半球が少しずつ太陽のほうへ戻っていくところ';
   const hrs = h => Math.floor(h) + '時間' + (Math.round((h % 1) * 60) ? Math.round((h % 1) * 60) + '分' : '');
+  const curSek = SEKKI.indexOf(S.sek); buildEcl(curSek, S.sunL);
+  const above = aSide.clone().multiplyScalar(Math.cos(0.95)).add(eclN.clone().multiplyScalar(Math.sin(0.95))).normalize().multiplyScalar(23);
   seg.push({ d: 11, dest: 'りんご飴', cap: '横から見ると、地球は<b>りんご飴</b>。<br>棒（地軸）を23.4°傾けたまま、1年かけて太陽をまわります。いまは、' + tiltTx + '。<small>光が当たっている側が昼。だから' + GEO.here + 'の正午の太陽は' + Math.round(S.noonAlt) + '°、昼は' + hrs(S.dayH) + '</small>', from: orbit, to: apple, look0: new THREE.Vector3(), look1: eclN.clone().multiplyScalar(-1.3), up1: eclN, spd: [7.9, 3] });   // 画面の上＝黄道の北（だから棒が傾いて見える）
-  let cur = apple;
+  // 【権威】2026-12-07 きくモンさん「黄道に二十四節気をフリガナ付きで、りんご飴のアニメのところに入れとけ。季節を見せたい」
+  seg.push({ d: 12, dest: '黄道', ecl: true, cap: '少し上から見ると、金色の輪が<b>黄道</b>。地球から見た太陽の通り道です。<br>15°ごとの24の目盛りが二十四節気。いま太陽は「<b>' + S.sek + '（' + SEKKI_R[curSek] + '）</b>」のところ。<small>太陽は1年でこの輪を1周。目盛りを1つ進むのに、約15日</small>', from: apple, to: above, look0: eclN.clone().multiplyScalar(-1.3), look1: aSide.clone().multiplyScalar(4.2), up0: eclN, up1: eclN, spd: [3, 3] });
+  let cur = above;
   // 3 月
   const thin = S.age < 4 || S.age > 25.5;
   const mV = thin ? S.moonDir.clone().negate().add(S.sunDir.clone().multiplyScalar(0.9)).normalize() : S.moonDir.clone().negate();
@@ -461,6 +482,7 @@ function frame(now) {
   const sp = s.spd[0] + (s.spd[1] - s.spd[0]) * (s.warp ? Math.min(1, w * 1.2) : e);
   $('spv').textContent = sp >= 299000 ? '光速' + (s.lightx ? '×' + Math.round(1 + w * 9999) : '') : sp >= 100 ? Math.round(sp).toLocaleString() : sp.toFixed(1);
   $('spu').textContent = sp >= 299000 ? '（演出です）' : 'km/s';
+  { const on = !!s.ecl, a = on ? Math.min(1, u * 2.5) : 0; eclG.visible = on; eclG.children.forEach(c => { c.material.opacity = c.isLine ? a * 0.6 : a; }); }
   lyra.children.forEach(l => { l.material.opacity = s.lyra ? Math.min(0.7, u * 2) : 0; });
   if (hum && !muted) hum.gain.value = 0.45 + w * 0.5;
   composer.render();
