@@ -27,6 +27,8 @@ canvas{display:block}
 #cap{bottom:calc(104px + env(safe-area-inset-bottom));padding:0 26px;text-align:center}
 #cap .in{display:inline-block;max-width:560px;background:rgba(4,10,26,.55);border:1px solid rgba(120,200,255,.25);border-radius:14px;padding:12px 16px;font-size:15.5px;line-height:1.75;opacity:0;transition:opacity .5s;backdrop-filter:blur(3px)}
 #cap .in.on{opacity:1}
+#age{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:0;transition:opacity .6s}
+#age text{font-family:inherit}
 #cap small{display:block;font-size:11px;color:rgba(170,200,240,.7);margin-top:4px}
 #speed{position:fixed;right:26px;top:calc(44px + env(safe-area-inset-top));font-size:11px;color:rgba(150,210,255,.8);letter-spacing:.12em;text-align:right;pointer-events:none}
 #speed .v{font-size:20px;color:#bfe9ff;font-weight:800;letter-spacing:.02em}
@@ -59,6 +61,7 @@ canvas{display:block}
 <div class="hud" id="cap"><div class="in" id="capIn"></div></div>
 <div id="atm" style="position:fixed;inset:0;pointer-events:none;opacity:0;z-index:1"></div>
 <canvas id="spd" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas>
+<svg id="age" xmlns="http://www.w3.org/2000/svg"></svg>
 <div id="flash"></div>
 <div id="ctl" style="display:none"></div>
 <!-- 【権威】2026-12-07 きくモンさん「スライダーつけた？次へとかはいるよ。すぐカレンダー見たい時あるし」「参加するか聞かなくていい」 -->
@@ -405,8 +408,13 @@ function buildScript() {
   seg.push({ d: 4.2, warp: true, up0: eclN, dest: '→ 月', cap: '月へ、<b>ライトスピード！</b>', from: cur, to: mA, look0: P.moon, look1: P.moon, spd: [7.9, 299792] });
   seg.push({ d: 8, dest: '月（宇宙船から）', cap: '宇宙船から見た月。<br>太陽に照らされた半分が、いつも光っています。<small>宇宙からは、月はいつでも「半月」。ここから、地球の側へ回りこみます</small>', from: mA, to: mS, look0: P.moon, look1: P.moon, spd: [1, 0.5], arrive: true });
   const rise = S.moonRise ? '。次の月の出は' + (S.moonRise.getDate() === new Date().getDate() ? '今日' : 'あした') + S.moonRise.getHours() + ':' + pad(S.moonRise.getMinutes()) : '';
-  seg.push({ d: 11, dest: '月（地球から）', arc: { c: P.moon, r: MR }, cap: '地球から見ると、こう。<br>今夜の月は月齢' + S.age.toFixed(1) + '、<b>' + moonName(S.age) + '</b>。地球から' + fmtKm(S.moonKm) + '、光なら1.3秒。<small>見る場所で、光って見える部分が変わる。これが満ち欠け' + (S.age < 3.5 || S.age > 26 ? '。暗いところがうっすら見えるのは、地球の照り返し（地球照）' : '') + rise + '</small>', from: mS, to: mE, look0: P.moon, look1: P.moon, spd: [0.5, 0], arrive: true });
-  cur = mE;
+  // 2026-12-07「地球から見るとこう、が一度止まらないし、月齢の字が読めなかった。月齢はアニメをリッチに」
+  //   → ①ふわっと地球の側へ回りこむ ②止まって、月のまわりに「ひと月の輪（29.5日）」を描き、新月から今夜まで光の点が進む（数字も0から数える） ③止まったまま、距離と月の出
+  seg.push({ d: 5.5, dest: '月（地球から）', arc: { c: P.moon, r: MR }, cap: 'ふわっと、<b>地球の側</b>へ回りこみます。', from: mS, to: mE, look0: P.moon, look1: P.moon, spd: [0.5, 0.2], arrive: true });
+  const mE2 = P.moon.clone().add(toE.clone().multiplyScalar(2.3));
+  seg.push({ d: 11, cont: true, pull: true, ageRing: true, dest: '月（地球から）', cap: '地球から見ると、こう。<br>今夜は月齢<b>' + S.age.toFixed(1) + '</b>、<b>' + moonName(S.age) + '</b>。<small>新月から数えて、' + (Math.floor(S.age) + 1) + '日目の月。ひと月（約29.5日）で、輪を1周します</small>', from: mE, to: mE2, look0: P.moon, look1: P.moon, spd: [0.2, 0] });
+  seg.push({ d: 6.5, cont: true, ageRing: true, ageDone: true, dest: '月（地球から）', cap: '地球から<b>' + fmtKm(S.moonKm) + '</b>。光なら1.3秒。<small>見る場所で、光って見える部分が変わる。これが満ち欠け' + (S.age < 3.5 || S.age > 26 ? '。暗いところがうっすら見えるのは、地球の照り返し（地球照）' : '') + rise + '</small>', from: mE2, to: mE2, look0: P.moon, look1: P.moon, spd: [0, 0] });
+  cur = mE2;
   // 4 今夜見ごろの惑星
   const NOTE = { mercury: '太陽にいちばん近い惑星。見られる日が少ない、ちょっとレアな星', venus: '明けの明星・宵の明星。いちばん明るい惑星', mars: '赤い惑星', jupiter: '太陽系でいちばん大きな惑星。赤い大きな渦（大赤斑）', saturn: '輪のある惑星' };
   P.planets.forEach((pl, k) => {
@@ -434,6 +442,7 @@ function buildScript() {
   seg.push({ d: 8, dest: GEO.here, cap: 'おかえりなさい。<br><b>' + GEO.here + '</b>、いま' + hm + '。' + (S.sunInfo ? '<small>' + S.sunInfo + '。</small>' : ''), from: back, to: arrive, look0: new THREE.Vector3(), look1: town.clone(), spd: [7.9, 0], arrive: true });
   SCRIPT = seg;
   let t = 0; SCRIPT.forEach(x => { x.t0 = t; t += x.d; }); SCRIPT.total = t;
+  buildAge(S.age);
   $('endTxt').innerHTML = '月、' + P.planets.map(p => p.name).join('、') + '、' + st.name + 'をめぐって、' + GEO.here + 'に戻りました。<br>' + (S.day ? '今日も、いい一日を。' : '今夜も、いい夜を。');
   // 搭乗口の行き先
   document.querySelector('.dest').innerHTML = ['🌍 地球', '🌙 月'].concat(P.planets.map(p => ({ mercury: '☿ ', venus: '✨ ', mars: '🔴 ', jupiter: '🟠 ', saturn: '🪐 ' }[p.key] + p.name)), ['⭐ ' + st.name]).map(x => '<span>' + x + '</span>').join('');
@@ -459,6 +468,54 @@ function speedLines(k) {
     c.strokeStyle = 'rgba(215,235,255,' + Math.min(0.9, (0.35 + p.r) * kk * 1.4) + ')'; c.lineWidth = 0.8 + p.r * 2.4;
     c.beginPath(); c.moveTo(cx + x * r0, cy + y * r0); c.lineTo(cx + x * (r0 + len), cy + y * (r0 + len)); c.stroke(); });
 }
+// 月の形（光っている部分）を、半径rの円で描く。満ちていく月は右が光る（日本で見る向き）
+function phasePath(age, r) {
+  const c = Math.cos(2 * Math.PI * age / 29.53), rx = (Math.abs(c) * r).toFixed(2);
+  return { d: 'M0,' + (-r) + ' A' + r + ',' + r + ' 0 0 1 0,' + r + ' A' + rx + ',' + r + ' 0 0 ' + (c > 0 ? 0 : 1) + ' 0,' + (-r) + 'Z', flip: age > 14.765 };
+}
+const AGE_FULL = 29.53;
+function moonIcon(age, r, x, y, op) {
+  const p = phasePath(age, r);
+  return '<g transform="translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ')" opacity="' + op + '"><circle r="' + r + '" fill="#2a3550" stroke="rgba(160,200,255,.35)" stroke-width=".6"/><path d="' + p.d + '" fill="#f4ecd2"' + (p.flip ? ' transform="scale(-1,1)"' : '') + '/></g>';
+}
+function buildAge(age) {
+  // ひと月の輪：上が新月、時計まわりに 上弦（右）→ 満月（下）→ 下弦（左）
+  const pt = (a, r) => { const th = a / AGE_FULL * 2 * Math.PI; return [Math.sin(th) * r, -Math.cos(th) * r]; };
+  let h = '<g id="ageG">';
+  h += '<circle r="100" fill="none" stroke="rgba(150,200,255,.18)" stroke-width="1.2"/>';
+  for (let k = 0; k < 30; k++) { const [x0, y0] = pt(k, 95), [x1, y1] = pt(k, k % 7 === 0 ? 89 : 92); h += '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x1 + '" y2="' + y1 + '" stroke="rgba(170,210,255,.35)" stroke-width=".8"/>'; }
+  h += '<circle id="ageArc" r="100" fill="none" stroke="url(#ageGrad)" stroke-width="3" stroke-linecap="round" transform="rotate(-90)" stroke-dasharray="0 999"/>';
+  h += '<defs><linearGradient id="ageGrad" x1="0" y1="-1" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#7fd4ff"/><stop offset="1" stop-color="#ffe7a6"/></linearGradient></defs>';
+  const MARK = [[0, '新月'], [AGE_FULL / 8, ''], [AGE_FULL / 4, '上弦'], [AGE_FULL * 3 / 8, ''], [AGE_FULL / 2, '満月'], [AGE_FULL * 5 / 8, ''], [AGE_FULL * 3 / 4, '下弦'], [AGE_FULL * 7 / 8, '']];
+  MARK.forEach(([a, n], k) => { const [x, y] = pt(a, 124); h += '<g class="am" data-a="' + a + '" opacity="0">' + moonIcon(a, n ? 9 : 6.5, x, y, 1);
+    if (n) { const [tx, ty] = pt(a, 147); h += '<text x="' + tx + '" y="' + (ty + 4) + '" text-anchor="middle" font-size="10.5" fill="rgba(190,220,255,.85)" letter-spacing=".1em">' + n + '</text>'; }
+    h += '</g>'; });
+  h += '<g id="ageDot"><circle r="9" fill="rgba(255,231,166,.25)"/><circle r="4.2" fill="#fff6d8"/></g>';
+  h += '<g id="ageNum" transform="translate(0,206)" opacity="0"><text text-anchor="middle" font-size="11" y="-22" fill="rgba(170,210,255,.85)" letter-spacing=".3em">月齢</text><text id="ageV" text-anchor="middle" font-size="34" font-weight="800" fill="#fff4d6" y="10">0.0</text><text id="ageN" text-anchor="middle" font-size="12.5" y="30" fill="#ffe7a6" letter-spacing=".12em" opacity="0">' + moonName(age) + '</text></g>';
+  h += '</g>';
+  $('age').innerHTML = h; $('age').dataset.age = age;
+}
+function drawAge(s, u) {
+  const sv = $('age');
+  if (!s || !s.ageRing) { sv.style.opacity = '0'; return; }
+  const age = +sv.dataset.age, H = innerHeight, W = innerWidth;
+  // 月の画面上の位置と大きさに合わせて、輪を月のまわりに置く
+  const c = P.moon.clone().project(camera), cx = (c.x + 1) / 2 * W, cy = (1 - c.y) / 2 * H;
+  const dist = camera.position.distanceTo(P.moon), rPx = Math.tan(Math.asin(Math.min(0.99, 0.27 / dist))) / Math.tan(camera.fov * D2R / 2) * (H / 2);
+  const sc = Math.max(0.55, Math.min(rPx * 1.32 / 100, (Math.min(W, H) / 2 - 12) / 160, (H * 0.36) / 240));
+  $('ageG').setAttribute('transform', 'translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ') scale(' + sc.toFixed(3) + ')');
+  // 0〜0.12：輪が出る　0.12〜0.62：新月から今夜まで、光の点が進む（数字も数える）　そのあと：名前がふわっと
+  const p = s.ageDone ? 1 : ease(Math.max(0, Math.min(1, (u - 0.12) / 0.5)));
+  sv.style.opacity = s.ageDone ? String(u < 0.75 ? 1 : 1 - (u - 0.75) / 0.25) : String(Math.min(1, u / 0.12));
+  const a = age * p, th = a / AGE_FULL * 2 * Math.PI, L = 2 * Math.PI * 100 * a / AGE_FULL;
+  $('ageArc').setAttribute('stroke-dasharray', L.toFixed(1) + ' 999');
+  $('ageDot').setAttribute('transform', 'translate(' + (Math.sin(th) * 100).toFixed(1) + ',' + (-Math.cos(th) * 100).toFixed(1) + ') scale(' + (1 + (p >= 1 ? 0.35 * Math.sin(Math.min(1, (u - 0.62) / 0.2) * Math.PI) : 0)).toFixed(2) + ')');
+  sv.querySelectorAll('.am').forEach(g => { const ma = +g.dataset.a; g.setAttribute('opacity', (ma <= a + 0.01 ? 1 : 0.35) * Math.min(1, u / 0.12 + (s.ageDone ? 1 : 0))); });
+  $('ageNum').setAttribute('opacity', String(Math.min(1, (s.ageDone ? 1 : u / 0.12))));
+  $('ageV').textContent = a.toFixed(1);
+  $('ageN').setAttribute('opacity', String(s.ageDone ? 1 : Math.max(0, Math.min(1, (u - 0.62) / 0.12))));
+}
+const isStart = k => !SCRIPT[k].cont && (SCRIPT[k].warp || k === 0 || !SCRIPT[k - 1].warp);   // cont：前の場面の続き（同じ1枚と数える）
 function camLook(pos, target, up) { tmpCam.position.copy(pos); if (up) tmpCam.up.copy(up); else tmpCam.up.set(0, 1, 0); tmpCam.lookAt(target); return tmpCam.quaternion.clone(); }
 function setCap(h) { const el = $('capIn'); el.classList.remove('on'); setTimeout(() => { el.innerHTML = h; el.classList.add('on'); }, 220); }
 function frame(now) {
@@ -466,21 +523,21 @@ function frame(now) {
   const streak = sky0.userData.streak;
   if (!playing) { composer.render(); return; }
   const el = (now - T0) / 1000;
-  if (el >= SCRIPT.total) speedLines(0);
+  if (el >= SCRIPT.total) { speedLines(0); drawAge(null); }
   if (el >= SCRIPT.total && GO) { playing = false; $('bar').style.display = 'none'; goHome(); composer.render(); return; }
   if (el >= SCRIPT.total) { playing = false; $('end').style.display = 'flex'; autoBack(); $('ctl').style.display = 'none'; $('bar').style.display = 'none'; streak.uniforms.uWarp.value = 0; if (hum) hum.gain.linearRampToValueAtTime(0, AC.currentTime + 1.5); composer.render(); return; }
   let i = SCRIPT.findIndex(s => el >= s.t0 && el < s.t0 + s.d); if (i < 0) i = SCRIPT.length - 1;
   // 2026-12-07「なぜスライダーを全体にしたの？戻せ」→ こよみるのほかのツアーと同じく、場面ごとに左から右へ（ワープ＋着いた場面を1枚と数える）
-  { let g0 = i; while (g0 > 0 && !SCRIPT[g0].warp && SCRIPT[g0 - 1].warp) g0--; let g1 = g0; if (SCRIPT[g0].warp && SCRIPT[g0 + 1] && !SCRIPT[g0 + 1].warp) g1 = g0 + 1;
+  { let g0 = i; while (g0 > 0 && SCRIPT[g0].cont) g0--; if (g0 > 0 && !SCRIPT[g0].warp && SCRIPT[g0 - 1].warp) g0--; let g1 = g0; if (SCRIPT[g0].warp && SCRIPT[g0 + 1] && !SCRIPT[g0 + 1].warp) g1 = g0 + 1; while (SCRIPT[g1 + 1] && SCRIPT[g1 + 1].cont) g1++;
     const gs = SCRIPT[g0].t0, ge = SCRIPT[g1].t0 + SCRIPT[g1].d, f = Math.max(0, Math.min(1, (el - gs) / (ge - gs))); $('fill').style.width = (f * 100).toFixed(2) + '%'; $('dot').style.left = (f * 100).toFixed(2) + '%';
-    const isStart = k => SCRIPT[k].warp || k === 0 || !SCRIPT[k - 1].warp; let all = 0, no = 0; for (let k = 0; k < SCRIPT.length; k++) if (isStart(k)) { all++; if (k <= g0) no = all; } $('pno').textContent = no + ' / ' + all; }
+    let all = 0, no = 0; for (let k = 0; k < SCRIPT.length; k++) if (isStart(k)) { all++; if (k <= g0) no = all; } $('pno').textContent = no + ' / ' + all; }
   const s = SCRIPT[i], u = Math.min(1, (el - s.t0) / s.d);
   if (i !== lastSeg) {
     lastSeg = i; $('hudDest').textContent = s.dest; setCap(typeof s.cap === 'function' ? s.cap() : s.cap);
     if (s.warp && !NO_SOUND) whoosh(s.d);
     if (!NO_SOUND && s.arrive && i > 0 && SCRIPT[i - 1].warp) chime();
   }
-  let e = s.warp ? ease(u) : u * u * (3 - 2 * u) * 0.5 + u * 0.5;
+  let e = s.warp ? ease(u) : s.pull ? ease(Math.min(1, u / 0.45)) : u * u * (3 - 2 * u) * 0.5 + u * 0.5;   // pull：はじめに少し引いて、あとは止まる
   let pos = lerpV(s.from, s.to, e);
   if (s.arc) { const d0 = s.from.clone().sub(s.arc.c).normalize(), d1 = s.to.clone().sub(s.arc.c).normalize(), ang = Math.acos(Math.max(-1, Math.min(1, d0.dot(d1)))); let ax = new THREE.Vector3().crossVectors(d0, d1); if (ax.lengthSq() < 1e-8) ax.set(0, 1, 0); ax.normalize();
     const ee = u * u * (3 - 2 * u); pos = s.arc.c.clone().add(d0.applyAxisAngle(ax, ang * ee).multiplyScalar(s.arc.r)); }   // 月のまわりを、同じ距離のまま回りこむ
@@ -511,6 +568,7 @@ function frame(now) {
   $('spv').textContent = sp >= 299000 ? '光速' + (s.lightx ? '×' + Math.round(1 + w * 9999) : '') : sp >= 100 ? Math.round(sp).toLocaleString() : sp.toFixed(1);
   $('spu').textContent = sp >= 299000 ? '（演出です）' : 'km/s';
   { const on = !!s.ecl, a = on ? Math.max(0, Math.min(1, (pos.length() - 6.5) / 3)) : 0; /* 輪の外へ出てから見せる（輪の中を通るとき、字が大きく横切らないように） */ eclG.visible = on; eclG.children.forEach(c => { c.material.opacity = c.isLine ? a * 0.6 : a; }); }
+  drawAge(s, u);
   lyra.children.forEach(l => { l.material.opacity = s.lyra ? Math.min(0.7, u * 2) : 0; });
   if (hum && !muted) hum.gain.value = 0.45 + w * 0.5;
   composer.render();
@@ -534,11 +592,11 @@ $('next').onclick = () => {   // 2026-12-07「次へを押したら、いきな�
   let i = SCRIPT.findIndex(x => el >= x.t0 && el < x.t0 + x.d); if (i < 0) i = SCRIPT.length - 1;
   let n = -1;
   if (SCRIPT[i].warp) n = i + 1;
-  else for (let k = i + 1; k < SCRIPT.length; k++) { if (SCRIPT[k].warp || !SCRIPT[k - 1].warp) { n = k; break; } }
+  else for (let k = i + 1; k < SCRIPT.length; k++) { if (isStart(k)) { n = k; break; } }
   if (n < 0 || n >= SCRIPT.length) { T0 = performance.now() - (SCRIPT.total - 0.01) * 1000; return; }
   T0 = performance.now() - (SCRIPT[n].t0 + 0.02) * 1000; };
 if ($('mute')) $('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇' : '🔊'; if (master) master.gain.value = muted ? 0 : 0.9; };
-if ($('quit')) $('quit').onclick = () => { playing = false; SCRIPT.total = 0; $('end').style.display = 'flex'; $('ctl').style.display = 'none'; $('bar').style.display = 'none'; sky0.userData.streak.uniforms.uWarp.value = 0; $('flash').style.opacity = '0'; if (hum) hum.gain.value = 0; };
+if ($('quit')) $('quit').onclick = () => { playing = false; drawAge(null); SCRIPT.total = 0; $('end').style.display = 'flex'; $('ctl').style.display = 'none'; $('bar').style.display = 'none'; sky0.userData.streak.uniforms.uWarp.value = 0; $('flash').style.opacity = '0'; if (hum) hum.gain.value = 0; };
 // 待合室：ゆっくり回る本物の星
 try { layout(); buildScript(); camera.position.set(0, 0, 0.0001).add(S.town.clone().multiplyScalar(4)); camera.lookAt(0, 0, 0); } catch (e) { $('gateErr').textContent = '天体の計算の部品が読み込めませんでした。通信を確かめてください。'; }
 requestAnimationFrame(frame);
