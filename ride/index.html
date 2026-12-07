@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net; base-uri 'self'; form-action 'none'">
 <!-- 【権威】2026-12-07 きくモンさん「季節の風だより→今の3Dの今日のツアー→さらにすごい版が、宇宙船に乗っての冒険。1日を冒険感で」
-     「スターツアーズ風。ライトスピードとか、ヒューってワープ。こと座のベガへ、土星へ（輪が見える）」「やってみて、ダメだったら戻そう。任せる」
+     「テーマパークの宇宙ライドのように。ライトスピードとか、ヒューってワープ。こと座のベガへ、土星へ（輪が見える）」「やってみて、ダメだったら戻そう。任せる」
      嘘は入れない（2026-11-30）：星は本物（XHIP 5等まで）。月・土星・太陽・ベガの方角、月の満ち欠け、土星の輪の傾き、あなたの町の昼夜は、いまの本物（Astronomy Engine）。
      距離だけは、旅が成り立つように縮めている（画面にそう書く）。小刻みな揺れは入れない（2026-12-01）。揺らすのはワープに入る瞬間の1点だけ -->
 <script type="importmap">
@@ -130,7 +130,16 @@ function sky(now) {
   const sc = SD.s.reduce((b, x) => { const d = Math.abs(x[0] / 100 - star.ra) + Math.abs(x[1] / 100 - star.dec); return !b || d < b.d ? { d, bv: x[3] / 10 } : b; }, null);
   star.bv = sc ? sc.bv : 0;
   star.ly = STAR_LY[star.name] || null;
-  return { t, sunDir, moonDir, satDir, town, phase, age, moonKm, satAU, day, sunAlt: sunH.altitude, planets, star, tonight: nd };
+  // 毎日の暦：二十四節気（その日で数える）・日の出／日の入り・月の出
+  const eod = new Date(now); eod.setHours(23, 59, 59, 0);
+  const sek = SEKKI[Math.floor((((A.SunPosition(A.MakeTime(eod)).elon) % 360) + 360) % 360 / 15)];
+  const hhmm = d => d.getHours() + ':' + pad(d.getMinutes());
+  let sunInfo = '';
+  try { const set = A.SearchRiseSet(A.Body.Sun, obs, -1, t, 1), rise = A.SearchRiseSet(A.Body.Sun, obs, +1, t, 1);
+    if (set && set.date.getDate() === now.getDate() && set.date > now) sunInfo = '今日の日の入りは' + hhmm(set.date);
+    else if (rise) sunInfo = (rise.date.getDate() === now.getDate() ? '日の出は' : 'あしたの日の出は') + hhmm(rise.date); } catch (e) {}
+  let moonRise = null; try { const mr = A.SearchRiseSet(A.Body.Moon, obs, +1, t, 1); if (mr) moonRise = mr.date; } catch (e) {}
+  return { t, sunDir, moonDir, satDir, town, phase, age, moonKm, satAU, day, sunAlt: sunH.altitude, planets, star, tonight: nd, sek, sunInfo, moonRise };
 }
 // 地球からの距離（光年）。よく知られた値だけ。わからない星は言わない（嘘は入れない）
 const STAR_LY = { 'シリウス': 8.6, 'カノープス': 310, 'アルクトゥルス': 37, 'ベガ': 25, 'カペラ': 43, 'リゲル': 860, 'ベテルギウス': 550, 'プロキオン': 11, 'アルタイル': 17, 'アルデバラン': 65, 'スピカ': 250, 'アンタレス': 550, 'ポルックス': 34,
@@ -140,6 +149,7 @@ const STAR_LY = { 'シリウス': 8.6, 'カノープス': 310, 'アルクトゥ�
 // 出典：デネブ＝距離は約1,400〜2,600光年で定まっていない／西暦9800年ごろ天の北極から7°の「北極星」（Wikipedia: Deneb, Pole star; EarthSky）
 const STAR_LYTXT = { 'デネブ': '地球から約1,400〜2,600光年。遠すぎて、まだはっきり測れていない星です。<br>どちらにしても、いま見えている光は千年以上前に出た光。' };
 const STAR_NOTE = { 'デネブ': '地球のこまのような首ふりで、西暦9800年ごろ、北の空の中心に近づいて「北極星」役になります', 'ベガ': '地球のこまのような首ふりで、1万年あまり先には北の空の中心に近づいて「北極星」役になります', '北極星': 'いまの北極星。地球のこまのような首ふりで、何千年もかけて別の星に役を渡していきます' };
+const SEKKI = ['春分','清明','穀雨','立夏','小満','芒種','夏至','小暑','大暑','立秋','処暑','白露','秋分','寒露','霜降','立冬','小雪','大雪','冬至','小寒','大寒','立春','雨水','啓蟄'];
 const DIR16 = ['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
 const dirName = az => DIR16[Math.round((((az % 360) + 360) % 360) / 22.5) % 16];
 function moonName(age) {
@@ -329,14 +339,14 @@ function buildScript() {
   // 1 発進：町の空を突き抜けて、頭の上の星の方へ
   seg.push({ d: 6.5, dest: '— 発進 —', cap: '発進！<br>' + GEO.here + 'の' + skyWord + 'を突き抜けて、' + high + 'の空へ。', from: ground, to: top, lookDir0: st.dir, lookDir1: st.dir, spd: [0, 11.2], atm: true });
   // 2 大気圏の外
-  seg.push({ d: 7, dest: '大気圏の外', cap: '大気圏の外へ。いま' + GEO.here + 'は<b>' + (S.day ? '昼' : '夜') + '</b>。<br>' + high + 'にあったのは、' + who + '。最後に、あそこまで行きます。<small>黄色い光が、あなたの町</small>', from: top, to: orbit, lookDir0: st.dir, look1: new THREE.Vector3(), spd: [11.2, 7.9] });
+  seg.push({ d: 7, dest: '大気圏の外', cap: '大気圏の外へ。いま' + GEO.here + 'は<b>' + (S.day ? '昼' : '夜') + '</b>、暦の上では「<b>' + S.sek + '</b>」。<br>' + high + 'にあったのは、' + who + '。最後に、あそこまで行きます。<small>黄色い光が、あなたの町</small>', from: top, to: orbit, lookDir0: st.dir, look1: new THREE.Vector3(), spd: [11.2, 7.9] });
   let cur = orbit;
   // 3 月
   const thin = S.age < 4 || S.age > 25.5;
   const mV = thin ? S.moonDir.clone().negate().add(S.sunDir.clone().multiplyScalar(0.9)).normalize() : S.moonDir.clone().negate();
   const mA = P.moon.clone().add(mV.clone().multiplyScalar(2.4)).add(side.clone().multiplyScalar(0.25)), mB = P.moon.clone().add(mV.clone().multiplyScalar(0.95)).add(side.clone().multiplyScalar(-0.05));
   seg.push({ d: 4.2, warp: true, dest: '→ 月', cap: '月へ、<b>ライトスピード！</b>', from: cur, to: mA, look0: P.moon, look1: P.moon, spd: [7.9, 299792] });
-  seg.push({ d: 10, dest: '月', cap: '今夜の月。月齢' + S.age.toFixed(1) + '、<b>' + moonName(S.age) + '</b>。<br>地球から' + fmtKm(S.moonKm) + '。光なら1.3秒。<small>' + (S.age < 3.5 || S.age > 26 ? '地球からはほとんど見えない細い月。光る縁が見えるよう、少し横へ回りこんでいます。暗いところがうっすら見えるのは地球の照り返し（地球照）' : '欠け方は、いまの本物') + '</small>', from: mA, to: mB, look0: P.moon, look1: P.moon, spd: [1, 1], arrive: true });
+  seg.push({ d: 10, dest: '月', cap: '今夜の月。月齢' + S.age.toFixed(1) + '、<b>' + moonName(S.age) + '</b>。<br>地球から' + fmtKm(S.moonKm) + '。光なら1.3秒。<small>' + (S.age < 3.5 || S.age > 26 ? '地球からはほとんど見えない細い月。光る縁が見えるよう、少し横へ回りこんでいます。暗いところがうっすら見えるのは地球の照り返し（地球照）' : '欠け方は、いまの本物') + (S.moonRise ? '。次の月の出は' + (S.moonRise.getDate() === new Date().getDate() ? '今日' : 'あした') + S.moonRise.getHours() + ':' + pad(S.moonRise.getMinutes()) : '') + '</small>', from: mA, to: mB, look0: P.moon, look1: P.moon, spd: [1, 1], arrive: true });
   cur = mB;
   // 4 今夜見ごろの惑星
   const NOTE = { mercury: '太陽にいちばん近い惑星。見られる日が少ない、ちょっとレアな星', venus: '明けの明星・宵の明星。いちばん明るい惑星', mars: '赤い惑星', jupiter: '太陽系でいちばん大きな惑星。赤い大きな渦（大赤斑）', saturn: '輪のある惑星' };
@@ -362,7 +372,7 @@ function buildScript() {
   // 6 帰還
   const back = town.clone().multiplyScalar(9), arrive = town.clone().multiplyScalar(1.6);
   seg.push({ d: 5, warp: true, big: true, dest: '→ 地球', cap: 'ふるさとの地球へ。<b>帰還ワープ！</b>', from: vB, to: back, look0: new THREE.Vector3(), look1: new THREE.Vector3(), spd: [0, 299792], lightx: true });
-  seg.push({ d: 8, dest: GEO.here, cap: 'おかえりなさい。<br><b>' + GEO.here + '</b>、いま' + hm + '。', from: back, to: arrive, look0: new THREE.Vector3(), look1: town.clone(), spd: [7.9, 0], arrive: true });
+  seg.push({ d: 8, dest: GEO.here, cap: 'おかえりなさい。<br><b>' + GEO.here + '</b>、いま' + hm + '。' + (S.sunInfo ? '<small>' + S.sunInfo + '。</small>' : ''), from: back, to: arrive, look0: new THREE.Vector3(), look1: town.clone(), spd: [7.9, 0], arrive: true });
   SCRIPT = seg;
   let t = 0; SCRIPT.forEach(x => { x.t0 = t; t += x.d; }); SCRIPT.total = t;
   $('endTxt').innerHTML = '月、' + P.planets.map(p => p.name).join('、') + '、' + st.name + 'をめぐって、' + GEO.here + 'に戻りました。<br>' + (S.day ? '今日も、いい一日を。' : '今夜も、いい夜を。');
