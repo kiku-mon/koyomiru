@@ -323,6 +323,17 @@ const KID = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depth
   x.fillStyle = '#3a2a2a'; x.beginPath(); x.arc(-20, 4, 11, 0, 7); x.arc(20, 4, 11, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(-16, 0, 4, 0, 7); x.arc(24, 0, 4, 0, 7); x.fill();
   x.fillStyle = '#ff9fb0'; x.beginPath(); x.arc(-38, 22, 9, 0, 7); x.arc(38, 22, 9, 0, 7); x.fill(); x.strokeStyle = '#3a2a2a'; x.lineWidth = 5; x.beginPath(); x.arc(0, 18, 10, 0.2, Math.PI - 0.2); x.stroke();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; KID.material.map = t; }
+// 第3弾の小道具：こめたん（ほうき星）／影の円すい（日食・月食）／目じるし（いくつでも）
+const COMET = new THREE.Group(); scene.add(COMET); COMET.visible = false;
+{ const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); const g = x.createRadialGradient(128, 128, 10, 128, 128, 120); g.addColorStop(0, 'rgba(230,250,255,1)'); g.addColorStop(0.45, 'rgba(150,220,255,.85)'); g.addColorStop(1, 'rgba(120,200,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+  x.fillStyle = '#2a3a5a'; x.beginPath(); x.arc(108, 124, 10, 0, 7); x.arc(148, 124, 10, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(112, 120, 3.5, 0, 7); x.arc(152, 120, 3.5, 0, 7); x.fill();
+  x.strokeStyle = '#2a3a5a'; x.lineWidth = 5; x.beginPath(); x.arc(128, 140, 12, 0.2, Math.PI - 0.2); x.stroke(); x.fillStyle = '#ff9fb0'; x.beginPath(); x.arc(88, 142, 8, 0, 7); x.arc(168, 142, 8, 0, 7); x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const head = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, color: 0xcfcfcf })); head.scale.setScalar(2.2); COMET.add(head);
+  for (let k = 1; k <= 14; k++) { const tl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([140, 210, 255]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 * (1 - k / 15) })); tl.scale.setScalar(2.6 * (1 - k / 18)); tl.userData.k = k; COMET.add(tl); } }
+const SHADOW = new THREE.Mesh(new THREE.CylinderGeometry(1, 0.55, 1, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0x220000, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })); scene.add(SHADOW); SHADOW.visible = false;
+const MARKS = {};
+function markOf(name, col) { if (MARKS[name]) return MARKS[name]; const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d'); x.strokeStyle = col; x.lineWidth = 6; x.beginPath(); x.arc(128, 128, 60, 0, Math.PI * 2); x.stroke(); x.fillStyle = col; x.font = 'bold 34px sans-serif'; x.textAlign = 'center'; x.fillText(name, 128, 232);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); m.visible = false; scene.add(m); return (MARKS[name] = m); }
 const SOSL = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([255, 80, 80]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(SOSL); SOSL.visible = false;   // 月に近づいて見える星の目じるし
 { scene.add(new THREE.AmbientLight(0xffffff, 0.45)); const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1, 1, 0.5); scene.add(dl); FORT.userData.dl = dl;   // 要塞だけ陰影をつける（ほかの絵は自前の光）
   const b = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.MeshLambertMaterial({ color: 0x8a90a6 })); FORT.add(b);
@@ -578,7 +589,12 @@ function buildScript() {
     SD.n.forEach(n => { if (n[3] > 15) return; const a = angOf(raDec(n[0] / 100, n[1] / 100), S.moonDir); if (a < 6 && (!near || a < near.sep)) near = { name: n[2], sep: a, dir: raDec(n[0] / 100, n[1] / 100), ly: STAR_LY[n[2]] }; });
     P.planets.forEach(pl => { const a = angOf(pl.dir, S.moonDir); if (a < 6 && (!near || a < near.sep)) near = { name: pl.name, sep: a, dir: pl.dir.clone(), planet: true, au: pl.au }; });
     const POOL = ['pirate', 'fort', 'zigzag', 'flare', 'whale', 'blackhole', 'sos', 'mirror'].concat(sawPirate ? ['revenge'] : []);
-    const EP = qe || (near && Math.random() < 0.7 ? 'moonstar' : pick(POOL));
+    // 第3弾：本物のできごと（日食・月食は前後1.5日、惑星どうしが10°以内）を優先
+    let ecl = null; try { const t0 = A.MakeTime(new Date(S.t.date.getTime() - 2 * 86400000)); const le = A.SearchLunarEclipse(t0), se = A.SearchGlobalSolarEclipse(t0);
+      [[le, 'moon'], [se, 'sun']].forEach(([e, k]) => { const dt = (e.peak.date - S.t.date) / 86400000; if (Math.abs(dt) < 1.5 && (!ecl || Math.abs(dt) < Math.abs(ecl.dt))) ecl = { kind: k, type: e.kind, peak: e.peak.date, dt }; }); } catch (e) {}
+    let conj = null; if (P.planets.length >= 2) { const a = angOf(P.planets[0].dir, P.planets[1].dir); if (a < 10) conj = { a, p: P.planets }; }
+    const POOL3 = POOL.concat(['polaris', 'comet']);
+    const EP = qe || (ecl ? 'eclipse' : conj && Math.random() < 0.6 ? 'conj' : near && Math.random() < 0.7 ? 'moonstar' : pick(POOL3));
     if (EP === 'pirate') { try { localStorage.setItem('koyomiSawPirate', '1'); } catch (e) {} }
     const nextPos = P.planets.length ? P.planets[0].pos : P.star, f = nextPos.clone().sub(cur).normalize(), sd = new THREE.Vector3().crossVectors(f, Y).normalize(), up = new THREE.Vector3().crossVectors(sd, f).normalize();
     const STORY = '<small>※ ここは、つきうさボンバーズの おはなしです</small>';
@@ -614,6 +630,33 @@ function buildScript() {
       seg.push({ d: 7, cont: true, wingShow: true, pirate: [pA, pB], dest: 'ドクロだんご号', cap: 'あの かいぞくが、また きた！' + STORY, from: c1, to: c2, look0: pB, look1: pB, spd: [60, 5], talk: [[0.15, 'U', 'あっ、ドクロだんご号！'], [0.45, 'T', 'こんどは まえから……！', 'w']], wing: [[0.3, 'P', 'このまえの おかえしだ〜！ おやつを よこせ〜！'], [0.75, 'P', '……ぐぅ〜（おなかの おと）']] });
       seg.push({ d: 8, cont: true, wingShow: true, pirate: [pB, pB.clone().add(f.clone().multiplyScalar(0.5))], dest: 'ドクロだんご号', cap: 'おやつを、はんぶんこ。' + STORY, from: c2, to: c2.clone().add(f.clone().multiplyScalar(1)), look0: pB, look1: pB, spd: [5, 0], talk: [[0.05, 'T', '……おなか、すいてるの？'], [0.32, 'U', 'じゃあ、はんぶんこ しよ'], [0.75, 'U', 'こんど、いっしょに とぼうね']], wing: [[0.2, 'P', '……うん'], [0.5, 'P', '……ありがと。おいしい'], [0.85, 'O', 'なかなおり、できたね']] });
       cur = c2.clone().add(f.clone().multiplyScalar(1));
+    } else if (EP === 'eclipse' && ecl) {
+      // 第3弾（本物）：日食・月食の日。太陽・地球・月が一直線にならぶのを、横から見る
+      const KIND = ecl.kind === 'moon' ? { total: '皆既月食', partial: '部分月食', penumbral: '半影月食' }[ecl.type] || '月食' : { total: '皆既日食', annular: '金環日食', partial: '部分日食', hybrid: '金環皆既日食' }[ecl.type] || '日食';
+      const pk = ecl.peak, when = (pk.getMonth() + 1) + '月' + pk.getDate() + '日 ' + pk.getHours() + ':' + pad(pk.getMinutes());
+      let vis = ''; if (ecl.kind === 'moon') { try { const ob = new A.Observer(GEO.lat, GEO.lng, 0), eq = A.Equator(A.Body.Moon, A.MakeTime(pk), ob, true, true), hz = A.Horizon(A.MakeTime(pk), ob, eq.ra, eq.dec, 'normal'); vis = hz.altitude > 0 ? GEO.here + 'からも、月が出ていて見られる時刻です。' : GEO.here + 'では、その時刻は月が しずんでいます。'; } catch (e) {} } else vis = '見られる場所は、ニュースなどで確かめてね。';
+      const side3 = new THREE.Vector3().crossVectors(S.sunDir, eclN).normalize(), mid3 = P.moon.clone().multiplyScalar(0.4), vp = side3.clone().multiplyScalar(165).add(mid3);
+      seg.push({ d: 10, shadow: ecl.kind, wingShow: true, marks: [{ name: '地球', at: new THREE.Vector3() }, { name: '月', at: P.moon.clone() }, { name: '太陽のほう', dir: S.sunDir.clone() }], dest: KIND, cap: (ecl.dt < -0.2 ? '' : ecl.dt > 0.5 ? 'もうすぐ ' : 'いま ') + '<b>' + KIND + '</b>（いちばん かけるのは ' + when + 'ごろ）。太陽・地球・月が、一直線に ならびます。<small>' + vis + '見やすいように、地球と月は 大きく、きょりは ちぢめて かいています</small>', from: cur, to: vp, look0: P.moon, look1: mid3, up0: eclN, up1: eclN, fov0: null, fov1: 58, spd: [10, 3],
+        talk: [[0.1, 'T', 'きょうは とくべつな ひ。' + KIND + '！'], [0.4, 'U', 'いっちょくせん だ〜！']], wing: ecl.kind === 'moon' ? [[0.65, 'T', 'ぼく、ちきゅうの かげに はいって ……あかく なっちゃう'], [0.85, 'O', 'あかい つきっぴーも かわいいよ']] : [[0.65, 'O', 'おひたん、つきっぴーに かくされちゃう〜'], [0.85, 'H', 'すこしの あいだ だけ だよ']] });
+      cur = vp;
+    } else if (EP === 'conj' && conj) {
+      // 第3弾（本物）：惑星どうしが ならんで見える日 → ふたつの あいだを すりぬけ
+      const [pa, pb] = conj.p, mid = pa.dir.clone().add(pb.dir).normalize(), vp = mid.clone().multiplyScalar(-3), FV = Math.max(12, Math.min(40, conj.a * 2.6 + 6));
+      seg.push({ d: 8, marks: [pa, pb], dest: pa.name + 'と' + pb.name, cap: '地球から見ると、いま<b>' + pa.name + '</b>と<b>' + pb.name + '</b>が' + conj.a.toFixed(1) + '°まで近づいて見えます。<small>ならんで見えても、きょりは ' + fmtKm(pa.au * AU) + 'と' + fmtKm(pb.au * AU) + '</small>', from: cur, to: vp, look0: mid.clone().multiplyScalar(300), look1: mid.clone().multiplyScalar(300), fov0: null, fov1: FV, spd: [20, 5], talk: [[0.15, 'T', '' + pa.name + 'と ' + pb.name + 'が、ならんでる'], [0.5, 'U', 'あいだを すりぬけ ちゃお〜！']] });
+      seg.push({ d: 5, cont: true, wingShow: true, warpFx: true, dest: 'すりぬけ', cap: 'ふたつの あいだを、すりぬけ！' + STORY, from: vp, to: mid.clone().multiplyScalar(220), lookDir0: mid, lookDir1: mid, fov0: FV, fov1: 62, spd: [20, 299792], talk: [[0.3, 'T', 'みぎ よし、ひだり よし！']], wing: [[0.6, 'O', 'かっこいい〜！']] });
+      cur = mid.clone().multiplyScalar(220);
+    } else if (EP === 'polaris') {
+      // 第3弾：ほっきょくたんの さとがえり（北極星へ あいさつ。きょりは本物）
+      const NP = raDec(37.95, 89.26), far = cur.clone().add(NP.clone().multiplyScalar(40));
+      seg.push({ d: 4, wingShow: true, dest: 'つぎの ほしへ', cap: 'つぎの ほしへ、しゅっぱつ。' + STORY, from: cur, to: c1, lookDir0: f, lookDir1: f, spd: [10, 60], talk: [[0.1, 'U', 'つぎの ほしへ しゅっぱ〜つ！']], wing: [[0.55, 'H', 'ねえ、ちょっとだけ よりみち して いい？']] });
+      seg.push({ d: 9, cont: true, wingShow: true, marks: [{ name: '北極星', dir: NP }], dest: '北極星', cap: '<b>北極星</b>は約430光年先。地球の北極の真上にあるので、夜空でほとんど動きません（本当）。' + STORY, from: c1, to: c1.clone().add(NP.clone().multiplyScalar(30)), lookDir0: f, look1: c1.clone().add(NP.clone().multiplyScalar(2000)), spd: [60, 60], talk: [[0.3, 'U', 'ほっきょくたんの おうち？'], [0.7, 'T', '……とおすぎて、ここからじゃ つかないよ']], wing: [[0.2, 'H', 'あれが わたしの おうち。ただいま〜！'], [0.85, 'H', 'てを ふれたから、それで いいの']] });
+      cur = c1.clone().add(NP.clone().multiplyScalar(30));
+    } else if (EP === 'comet') {
+      // 第3弾：こめたん（いたずら好きの ほうき星）と おにごっこ
+            seg.push({ d: 4, wingShow: true, dest: 'つぎの ほしへ', cap: 'つぎの ほしへ、しゅっぱつ。' + STORY, from: cur, to: c1, lookDir0: f, lookDir1: f, spd: [10, 60], talk: [[0.1, 'U', 'つぎの ほしへ しゅっぱ〜つ！']], wing: [[0.6, 'C', 'み〜つけた〜！']] });
+      seg.push({ d: 7, cont: true, wingShow: true, comet: [[7, -3, -45], [2.6, 1.6, -16]], dest: 'こめたん', cap: 'いたずら好きの ほうき星、こめたん。' + STORY, from: c1, to: c2, lookDir0: f, lookDir1: f, spd: [60, 80], talk: [[0.15, 'U', 'こ、こめたん！？'], [0.4, 'T', 'おにごっこ する きだ……'], [0.7, 'U', 'にげろ〜！']], wing: [[0.3, 'C', 'おにごっこ しよ〜！ こめたんが おに〜！']] });
+      seg.push({ d: 7, cont: true, wingShow: true, zig: true, comet: [[2.6, 1.6, -16], [-1.4, 0.4, -10]], dest: 'こめたん', cap: 'ほうき星の しっぽは、太陽と はんたいがわに のびます（本当）。' + STORY, from: c2, to: c3, lookDir0: f, lookDir1: f, spd: [80, 20], talk: [[0.2, 'U', 'まって〜！ はやい〜！'], [0.85, 'T', '……つかまった']], wing: [[0.7, 'C', 'たっち〜！ つぎは うさっぴーが おに〜！'], [0.92, 'O', 'またね、こめたん〜']] });
+      cur = c3.clone();
     } else if (EP === 'whale') {
       // 第2弾：宇宙クジラと ならんで およぐ（せなかに のせてもらって、ちょっと ちかみち）
       const W0 = c1.clone().add(sd.clone().multiplyScalar(-40)).add(f.clone().multiplyScalar(30)), W1 = c1.clone().add(sd.clone().multiplyScalar(-16)).add(f.clone().multiplyScalar(26)), W2 = c3.clone().add(f.clone().multiplyScalar(40)).add(sd.clone().multiplyScalar(-12));
@@ -923,6 +966,7 @@ function faceO() { return BADGE('#fff1d6', [0, 45, 90, 135, 180, 225, 270, 315].
   '<circle r="29" fill="#ffcf5a" stroke="' + O + '" stroke-width="3"/><path d="M-12 -4 q4 4 8 0 M4 -4 q4 4 8 0" stroke="' + O + '" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M-6 7 q6 6 12 0" stroke="' + O + '" stroke-width="2.8" fill="none" stroke-linecap="round"/><ellipse cx="-18" cy="7" rx="5" ry="3.5" fill="#ff8a8a" opacity=".8"/><ellipse cx="18" cy="7" rx="5" ry="3.5" fill="#ff8a8a" opacity=".8"/>'); }
 function faceP() { return BADGE('#3a2a4a', '<circle r="30" fill="#fff" stroke="' + O + '" stroke-width="3"/><circle cx="-11" cy="-4" r="7" fill="#222"/><circle cx="11" cy="-4" r="7" fill="#222"/><path d="M-8 12 h16" stroke="#222" stroke-width="3" stroke-linecap="round"/><ellipse cx="-20" cy="8" rx="5" ry="3.5" fill="#ff9fb0"/><ellipse cx="20" cy="8" rx="5" ry="3.5" fill="#ff9fb0"/><path d="M-30 -14 q30 -30 60 0" fill="#222"/>'); }
 function faceK() { return BADGE('#fff6c8', '<path d="M0 -40 L11 -12 L40 -12 L17 6 L26 36 L0 18 L-26 36 L-17 6 L-40 -12 L-11 -12 Z" fill="#ffe680" stroke="' + O + '" stroke-width="3" stroke-linejoin="round"/><circle cx="-8" cy="0" r="4.5" fill="#3a2a2a"/><circle cx="8" cy="0" r="4.5" fill="#3a2a2a"/><path d="M-4 9 q4 4 8 0" stroke="#3a2a2a" stroke-width="2.4" fill="none"/>'); }
+function faceC() { return BADGE('#dff4ff', '<circle r="26" fill="#bfe8ff" stroke="' + O + '" stroke-width="3"/><path d="M26 0 q20 -14 22 -30 M26 8 q24 -4 24 -18" stroke="#8fd0ff" stroke-width="6" fill="none" stroke-linecap="round"/><circle cx="-8" cy="-2" r="4.5" fill="#2a3a5a"/><circle cx="8" cy="-2" r="4.5" fill="#2a3a5a"/><path d="M-5 8 q5 5 10 0" stroke="#2a3a5a" stroke-width="2.6" fill="none"/>'); }
 function faceH() { return BADGE('#e3f1ff', '<path d="M0 -40 Q8 -10 38 -8 Q10 6 22 36 Q0 18 -22 36 Q-10 6 -38 -8 Q-8 -10 0 -40 Z" fill="#fff8c8" stroke="' + O + '" stroke-width="3" stroke-linejoin="round"/><path d="M-10 0 q4 4 8 0 M2 0 q4 4 8 0" stroke="' + O + '" stroke-width="2.8" fill="none" stroke-linecap="round"/><path d="M-4 10 q4 4 8 0" stroke="' + O + '" stroke-width="2.4" fill="none" stroke-linecap="round"/><ellipse cx="-15" cy="9" rx="4.5" ry="3" fill="#ff9fb0" opacity=".8"/><ellipse cx="15" cy="9" rx="4.5" ry="3" fill="#ff9fb0" opacity=".8"/>'); }
 let talkKey = '';
 // 2026-12-07「左上の漫才の枠、もっとメカメカしく。本当に宇宙船の交信のように、通信プロトコルにこだわって。見にくい・すぐ消えて読めない」
@@ -952,7 +996,7 @@ function drawWing(s, el) {
   const key = L.map(t => t.at).join(',');
   if (key === wingKey) return; wingKey = key;
   if (!L.length) { box.style.opacity = '0'; return; }
-  box.innerHTML = '<div class="hd">◉ なかまの ふね</div>' + L.map(t => '<div class="ln"><span class="cs">' + (t.who === 'O' ? faceO() + 'おひたん' : t.who === 'P' ? faceP() + 'かいぞく' : t.who === 'K' ? faceK() + 'ほしのこ' : faceH() + 'ほっきょくたん') + '</span><span>' + t.txt + '</span></div>').join('');
+  box.innerHTML = '<div class="hd">◉ なかまの ふね</div>' + L.map(t => '<div class="ln"><span class="cs">' + (t.who === 'O' ? faceO() + 'おひたん' : t.who === 'P' ? faceP() + 'かいぞく' : t.who === 'K' ? faceK() + 'ほしのこ' : t.who === 'C' ? faceC() + 'こめたん' : t.who === 'T' ? faceT() + 'つきっぴー' : faceH() + 'ほっきょくたん') + '</span><span>' + t.txt + '</span></div>').join('');
   box.style.opacity = '1';
 }
 function drawTalk(s, u, el) { drawNav(s, el); drawWing(s, el); }
@@ -1009,6 +1053,12 @@ function frame(now) {
   camera.fov += (fov - camera.fov) * 0.2; camera.updateProjectionMatrix();
   // 僚機：大気圏の外から、帰還のワープまで。画面の左右すこし下に、ふわふわ並んで飛ぶ（ズームしても画面の大きさは同じ）
   // 寄り道のおはなしの小道具
+  COMET.visible = !!s.comet;
+  if (s.comet) { camera.updateMatrixWorld(); const lc = new THREE.Vector3().fromArray(s.comet[0]).lerp(new THREE.Vector3().fromArray(s.comet[1]), ease(u)); lc.x += Math.sin(u * 18) * 0.6; lc.y += Math.cos(u * 13) * 0.4; lc.multiplyScalar(1 / (Math.tan(camera.fov * D2R / 2) / Math.tan(31 * D2R))); COMET.position.copy(camera.localToWorld(lc)); COMET.children.forEach(c => { if (c.userData.k) c.position.copy(S.sunDir.clone().multiplyScalar(-c.userData.k * 0.9)); }); }   // しっぽは太陽と反対
+  SHADOW.visible = !!s.shadow; { const EX = s.shadow ? 1 + 3.5 * Math.min(1, u * 3) : 1; earth.scale.setScalar(EX); moon.scale.setScalar(EX); }
+  if (s.shadow) { const anti = S.sunDir.clone().negate(); if (s.shadow === 'moon') { SHADOW.position.copy(anti.clone().multiplyScalar(35)); SHADOW.scale.set(4.2, 70, 4.2); SHADOW.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), anti); } else { SHADOW.position.copy(P.moon.clone().add(anti.clone().multiplyScalar(-30)).add(anti.clone().multiplyScalar(0))); SHADOW.position.copy(P.moon.clone().lerp(new THREE.Vector3(), 0.5)); SHADOW.scale.set(1.1, 60, 1.1); SHADOW.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), P.moon.clone().normalize().negate()); } }
+  Object.values(MARKS).forEach(m => { m.visible = false; });
+  if (s.marks) s.marks.forEach(mk => { const m = markOf(mk.name, 'rgba(255,220,140,.95)'); m.visible = true; const wp = mk.at ? mk.at : pos.clone().add(mk.dir.clone().multiplyScalar(800)), dd = wp.distanceTo(pos); m.position.copy(wp); m.scale.setScalar(dd * Math.tan(camera.fov * D2R / 2) * (mk.at ? 0.16 : 0.2)); });
   WHALE.visible = !!s.whale;
   if (s.whale) { WHALE.position.lerpVectors(s.whale[0], s.whale[1], ease(u)); const dir = s.whale[1].clone().sub(s.whale[0]); WHALE.lookAt(WHALE.position.clone().sub(dir)); WHALE.position.y += Math.sin(now / 700) * 0.3; WHALE.scale.setScalar(2.2); WHALE.userData.tail.rotation.x = Math.PI / 2 + Math.sin(now / 400) * 0.35; FORT.userData.dl.position.set(0.5, 1, 0.3); }
   BH.visible = !!s.bh;
