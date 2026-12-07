@@ -58,6 +58,7 @@ canvas{display:block}
 <div id="speed"><div>SPEED</div><div class="v" id="spv">0</div><div id="spu">km/s</div></div>
 <div class="hud" id="cap"><div class="in" id="capIn"></div></div>
 <div id="atm" style="position:fixed;inset:0;pointer-events:none;opacity:0;z-index:1"></div>
+<canvas id="spd" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas>
 <div id="flash"></div>
 <div id="ctl" style="display:none"></div>
 <!-- 【権威】2026-12-07 きくモンさん「スライダーつけた？次へとかはいるよ。すぐカレンダー見たい時あるし」「参加するか聞かなくていい」 -->
@@ -444,6 +445,20 @@ function buildScript() {
 // ---------- 再生 ----------
 let T0 = 0, playing = false, lastSeg = -1, look = new THREE.Vector3();
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), tmpCam = new THREE.PerspectiveCamera();
+// 2026-12-07「スマホの縦長だと、発進のシュワシュワが無くて、線が走ってるだけ」→ 縦長は横の見える幅がせまく、星の筋が少ない。
+//   画面の奥（進む先）から外へ飛ぶ光の粒を、2Dで重ねる（縦長は強め、横長はひかえめ）
+const SPD = []; for (let k = 0; k < 220; k++) SPD.push({ a: Math.random() * Math.PI * 2, r: Math.random(), v: 0.6 + Math.random() * 0.8 });
+function speedLines(k) {
+  const cv = $('spd'), W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const kk = k * (H > W ? 1 : 0.4); if (kk < 0.02) return;
+  const cx = W / 2, cy = H * (H > W ? 0.33 : 0.42), R = Math.hypot(W, H) * 0.6; c.lineCap = 'round';
+  SPD.forEach(p => { p.r += 0.012 * p.v * (0.3 + kk * 2.2) * (0.25 + p.r); if (p.r > 1) { p.r = 0.02 + Math.random() * 0.08; p.a = Math.random() * Math.PI * 2; }
+    const r0 = p.r * R, len = (14 + p.r * 130) * Math.min(1, kk * 1.3) * p.v, x = Math.cos(p.a), y = Math.sin(p.a);
+    c.strokeStyle = 'rgba(215,235,255,' + Math.min(0.9, (0.35 + p.r) * kk * 1.4) + ')'; c.lineWidth = 0.8 + p.r * 2.4;
+    c.beginPath(); c.moveTo(cx + x * r0, cy + y * r0); c.lineTo(cx + x * (r0 + len), cy + y * (r0 + len)); c.stroke(); });
+}
 function camLook(pos, target, up) { tmpCam.position.copy(pos); if (up) tmpCam.up.copy(up); else tmpCam.up.set(0, 1, 0); tmpCam.lookAt(target); return tmpCam.quaternion.clone(); }
 function setCap(h) { const el = $('capIn'); el.classList.remove('on'); setTimeout(() => { el.innerHTML = h; el.classList.add('on'); }, 220); }
 function frame(now) {
@@ -451,6 +466,7 @@ function frame(now) {
   const streak = sky0.userData.streak;
   if (!playing) { composer.render(); return; }
   const el = (now - T0) / 1000;
+  if (el >= SCRIPT.total) speedLines(0);
   if (el >= SCRIPT.total && GO) { playing = false; $('bar').style.display = 'none'; goHome(); composer.render(); return; }
   if (el >= SCRIPT.total) { playing = false; $('end').style.display = 'flex'; autoBack(); $('ctl').style.display = 'none'; $('bar').style.display = 'none'; streak.uniforms.uWarp.value = 0; if (hum) hum.gain.linearRampToValueAtTime(0, AC.currentTime + 1.5); composer.render(); return; }
   let i = SCRIPT.findIndex(s => el >= s.t0 && el < s.t0 + s.d); if (i < 0) i = SCRIPT.length - 1;
@@ -487,7 +503,7 @@ function frame(now) {
   if (SNAP || s.arc) { camera.quaternion.copy(qT); SNAP = false; } else camera.quaternion.slerp(qT, s.warp ? 0.25 : 0.08);
   camera.fov += (fov - camera.fov) * 0.2; camera.updateProjectionMatrix();
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  streak.uniforms.uWarp.value = w; streak.uniforms.uDir.value.copy(dir);
+  streak.uniforms.uWarp.value = w; streak.uniforms.uDir.value.copy(dir); speedLines(s.atm ? Math.max(w, 0.8 * Math.sin(Math.PI * Math.min(1, u * 1.05))) : w);
   sky0.position.copy(camera.position);
   bloom.strength = 0.85 + w * 0.9;
   // 速さの表示（演出）
