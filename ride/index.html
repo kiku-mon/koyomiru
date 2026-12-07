@@ -54,7 +54,7 @@ canvas{display:block}
 </head>
 <body>
 <div id="cockpit"></div>
-<div class="hud" id="hudTop"><span>STARSHIP <b>KOYOMI</b></span><span id="hudDest">— 搭乗口 —</span></div>
+<div class="hud" id="hudTop"><span>STARSHIP <b>KOYOMIRU</b></span><span id="hudDest">— 搭乗口 —</span></div>
 <div id="speed"><div>SPEED</div><div class="v" id="spv">0</div><div id="spu">km/s</div></div>
 <div class="hud" id="cap"><div class="in" id="capIn"></div></div>
 <div id="atm" style="position:fixed;inset:0;pointer-events:none;opacity:0;z-index:1"></div>
@@ -152,7 +152,10 @@ function sky(now) {
     if (set && set.date.getDate() === now.getDate() && set.date > now) sunInfo = '今日の日の入りは' + hhmm(set.date);
     else if (rise) sunInfo = (rise.date.getDate() === now.getDate() ? '日の出は' : 'あしたの日の出は') + hhmm(rise.date); } catch (e) {}
   let moonRise = null; try { const mr = A.SearchRiseSet(A.Body.Moon, obs, +1, t, 1); if (mr) moonRise = mr.date; } catch (e) {}
-  return { t, sunDir, moonDir, satDir, town, phase, age, moonKm, satAU, day, sunAlt: sunH.altitude, planets, star, tonight: nd, sek, sunInfo, moonRise };
+  const sunL = ((A.SunPosition(t).elon % 360) + 360) % 360, sDec = A.Equator(A.Body.Sun, t, obs, true, true).dec, r = Math.PI / 180;
+  const cH = (Math.sin(-0.833 * r) - Math.sin(GEO.lat * r) * Math.sin(sDec * r)) / (Math.cos(GEO.lat * r) * Math.cos(sDec * r));
+  const dayH = cH <= -1 ? 24 : cH >= 1 ? 0 : 2 * Math.acos(cH) / r / 15, noonAlt = 90 - Math.abs(GEO.lat - sDec);
+  return { t, sunDir, moonDir, satDir, town, phase, age, moonKm, satAU, day, sunAlt: sunH.altitude, planets, star, tonight: nd, sek, sunInfo, moonRise, sunL, dayH, noonAlt };
 }
 // 地球からの距離（光年）。よく知られた値だけ。わからない星は言わない（嘘は入れない）
 const STAR_LY = { 'シリウス': 8.6, 'カノープス': 310, 'アルクトゥルス': 37, 'ベガ': 25, 'カペラ': 43, 'リゲル': 860, 'ベテルギウス': 550, 'プロキオン': 11, 'アルタイル': 17, 'アルデバラン': 65, 'スピカ': 250, 'アンタレス': 550, 'ポルックス': 34,
@@ -238,6 +241,10 @@ const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.06, 64, 48), new THREE.Sh
   vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
   fragmentShader: 'uniform vec3 uSun; varying vec3 vN; varying vec3 vW; void main(){ vec3 V=normalize(cameraPosition-vW); float r=pow(1.0-abs(dot(normalize(vN),V)),2.2); float d=smoothstep(-0.3,0.4,dot(normalize(vN),uSun)); gl_FragColor=vec4(vec3(0.3,0.6,1.0)*r*(0.15+d),r*(0.2+d*0.8)); }' }));
 scene.add(atmo);
+// りんご飴の棒（地軸）。北極は天の北極（この絵の +Y）。南から長い持ち手、北に短い頭。季節のしくみショーと同じ形・色
+const stick = new THREE.Group(); scene.add(stick);
+{ const m = new THREE.MeshBasicMaterial({ color: 0xc9a27a }); const h = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.3, 12), m); h.position.y = -1.65; stick.add(h);
+  const c = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.35, 10), m); c.position.y = 1.17; stick.add(c); }
 const townMark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex([255, 210, 120]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
 townMark.scale.set(0.09, 0.09, 1); scene.add(townMark);
 
@@ -355,12 +362,18 @@ function buildScript() {
   seg.push({ d: 6.5, dest: '— 発進 —', cap: '発進！<br>' + GEO.here + 'の' + skyWord + 'を突き抜けて、' + high + 'の空へ。', from: ground, to: top, lookDir0: st.dir, lookDir1: st.dir, spd: [0, 11.2], atm: true });
   // 2 大気圏の外
   seg.push({ d: 7, dest: '大気圏の外', cap: '大気圏の外へ。いま' + GEO.here + 'は<b>' + (S.day ? '昼' : '夜') + '</b>、暦の上では「<b>' + S.sek + '</b>」。<br>' + high + 'にあったのは、' + who + '。最後に、あそこまで行きます。<small>黄色い光が、あなたの町</small>', from: top, to: orbit, lookDir0: st.dir, look1: new THREE.Vector3(), spd: [11.2, 7.9] });
-  let cur = orbit;
+  // 【権威】2026-12-07 きくモンさん「りんご飴がないよ。アニメ」→ 大気圏の外のあと、横から地球（りんご飴）を見る。棒の傾きと、光の当たり方は本物
+  const eclN = raDec(270, 66.5607), aSide = new THREE.Vector3().crossVectors(S.sunDir, eclN).normalize();
+  const apple = aSide.clone().multiplyScalar(8.5).add(eclN.clone().multiplyScalar(0.6));
+  const L = S.sunL, tiltTx = L < 90 ? '棒の上側（北半球）が、少しずつ太陽のほうへ傾いていくところ' : L < 180 ? '夏至をすぎて、北半球が少しずつ太陽から離れていくところ' : L < 270 ? '北半球が、太陽に背を向けていくところ。冬至でいちばん背を向けます' : '冬至をすぎて、北半球が少しずつ太陽のほうへ戻っていくところ';
+  const hrs = h => Math.floor(h) + '時間' + (Math.round((h % 1) * 60) ? Math.round((h % 1) * 60) + '分' : '');
+  seg.push({ d: 11, dest: 'りんご飴', cap: '横から見ると、地球は<b>りんご飴</b>。<br>棒（地軸）を23.4°傾けたまま、1年かけて太陽をまわります。いまは、' + tiltTx + '。<small>光が当たっている側が昼。だから' + GEO.here + 'の正午の太陽は' + Math.round(S.noonAlt) + '°、昼は' + hrs(S.dayH) + '</small>', from: orbit, to: apple, look0: new THREE.Vector3(), look1: eclN.clone().multiplyScalar(-1.3), up1: eclN, spd: [7.9, 3] });   // 画面の上＝黄道の北（だから棒が傾いて見える）
+  let cur = apple;
   // 3 月
   const thin = S.age < 4 || S.age > 25.5;
   const mV = thin ? S.moonDir.clone().negate().add(S.sunDir.clone().multiplyScalar(0.9)).normalize() : S.moonDir.clone().negate();
   const mA = P.moon.clone().add(mV.clone().multiplyScalar(2.4)).add(side.clone().multiplyScalar(0.25)), mB = P.moon.clone().add(mV.clone().multiplyScalar(0.95)).add(side.clone().multiplyScalar(-0.05));
-  seg.push({ d: 4.2, warp: true, dest: '→ 月', cap: '月へ、<b>ライトスピード！</b>', from: cur, to: mA, look0: P.moon, look1: P.moon, spd: [7.9, 299792] });
+  seg.push({ d: 4.2, warp: true, up0: eclN, dest: '→ 月', cap: '月へ、<b>ライトスピード！</b>', from: cur, to: mA, look0: P.moon, look1: P.moon, spd: [7.9, 299792] });
   seg.push({ d: 10, dest: '月', cap: '今夜の月。月齢' + S.age.toFixed(1) + '、<b>' + moonName(S.age) + '</b>。<br>地球から' + fmtKm(S.moonKm) + '。光なら1.3秒。<small>' + (S.age < 3.5 || S.age > 26 ? '地球からはほとんど見えない細い月。光る縁が見えるよう、少し横へ回りこんでいます。暗いところがうっすら見えるのは地球の照り返し（地球照）' : '欠け方は、いまの本物') + (S.moonRise ? '。次の月の出は' + (S.moonRise.getDate() === new Date().getDate() ? '今日' : 'あした') + S.moonRise.getHours() + ':' + pad(S.moonRise.getMinutes()) : '') + '</small>', from: mA, to: mB, look0: P.moon, look1: P.moon, spd: [1, 1], arrive: true });
   cur = mB;
   // 4 今夜見ごろの惑星
@@ -401,7 +414,7 @@ function buildScript() {
 // ---------- 再生 ----------
 let T0 = 0, playing = false, lastSeg = -1, look = new THREE.Vector3();
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), tmpCam = new THREE.PerspectiveCamera();
-function camLook(pos, target) { tmpCam.position.copy(pos); tmpCam.up.set(0, 1, 0); tmpCam.lookAt(target); return tmpCam.quaternion.clone(); }
+function camLook(pos, target, up) { tmpCam.position.copy(pos); if (up) tmpCam.up.copy(up); else tmpCam.up.set(0, 1, 0); tmpCam.lookAt(target); return tmpCam.quaternion.clone(); }
 function setCap(h) { const el = $('capIn'); el.classList.remove('on'); setTimeout(() => { el.innerHTML = h; el.classList.add('on'); }, 220); }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -434,7 +447,8 @@ function frame(now) {
   // 大気：町の空の色が、上るにつれて薄れて宇宙の黒へ
   $('atm').style.opacity = s.atm ? String(u < 0.3 ? 0.97 : 0.97 * Math.pow(Math.max(0, 1 - (u - 0.3) / 0.6), 1.3)) : '0';
   if (s.atm) w = Math.max(w, 0.22 * Math.sin(Math.PI * u));
-  const qT = camLook(pos, tgt);
+  const UP = (s.up0 || s.up1) ? (s.up0 || new THREE.Vector3(0, 1, 0)).clone().lerp(s.up1 || new THREE.Vector3(0, 1, 0), ease(u)).normalize() : null;
+  const qT = camLook(pos, tgt, UP);
   if (SNAP) { camera.quaternion.copy(qT); SNAP = false; } else camera.quaternion.slerp(qT, s.warp ? 0.25 : 0.08);
   camera.fov += (fov - camera.fov) * 0.2; camera.updateProjectionMatrix();
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
