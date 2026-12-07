@@ -576,12 +576,10 @@ function buildDash() {
     '<g id="mRot" style="transition:transform 2.2s cubic-bezier(.3,.8,.3,1)">' + lit + '</g></g></svg></div>' +
     '<div class="when">' + (MV.isNow ? 'いま' : dayWord(MV.when) + ' ' + hmOf(MV.when) + 'ごろ') + '、<b>' + dirName(MV.az) + '</b>の空・高さ' + Math.round(MV.alt) + '°<small>傾きも形も、その時刻の本物' + (MV.sunAlt > -3 ? '（明るい空で見えにくい時間です）' : '') + '</small></div>' +
     '<div class="g">' +
-    '<div class="t"><i>月齢</i><b data-n="' + age.toFixed(1) + '" data-f="1">0.0</b><s>' + moonName(age) + '</s></div>' +
-    '<div class="t"><i>光っている</i><b data-n="' + Math.round(MV.frac * 100) + '" data-u="%">0</b><s>' + (age < 14.77 ? '満ちていく' : '欠けていく') + '</s></div>' +
-    '<div class="t"><i>距離</i><b>' + fmtKm(S.moonKm) + '</b><s>光で1.3秒</s></div>' +
+    // 2026-12-07「6個も数字があって読めなくね？」→ 3つだけ（月齢・月の出・次の満月か新月まで）。数字は0から数えず、いきなり今の値
+    '<div class="t"><i>月齢</i><b>' + age.toFixed(1) + '</b><s>' + moonName(age) + '</s></div>' +
     '<div class="t"><i>月の出</i><b>' + (MV.rise ? hmOf(MV.rise) : '—') + '</b><s>' + (MV.rise ? dayWord(MV.rise) : '') + '</s></div>' +
-    '<div class="t"><i>月の入り</i><b>' + (MV.set ? hmOf(MV.set) : '—') + '</b><s>' + (MV.set ? dayWord(MV.set) : '') + '</s></div>' +
-    '<div class="t"><i>' + nextTx[0] + '</i><b data-n="' + nextTx[1].toFixed(1) + '" data-f="1" data-u="日">0</b><s>' + (nextTx[0] ? dayWord(toF < toN ? MV.nFull : MV.nNew) : '') + '</s></div>' +
+    '<div class="t"><i>' + nextTx[0] + '</i><b>' + nextTx[1].toFixed(1) + '日</b><s>' + (nextTx[0] ? dayWord(toF < toN ? MV.nFull : MV.nNew) : '') + '</s></div>' +
     '</div>';
 }
 let dashOn = false;
@@ -604,17 +602,19 @@ function drawAge(s, u) {
   const c = P.moon.clone().project(camera), cx = (c.x + 1) / 2 * W, cy = (1 - c.y) / 2 * H;
   const dist = camera.position.distanceTo(P.moon), rPx = Math.tan(Math.asin(Math.min(0.99, 0.27 / dist))) / Math.tan(camera.fov * D2R / 2) * (H / 2);
   const sc = Math.max(0.55, Math.min(rPx * 1.32 / 100, (Math.min(W, H) / 2 - 12) / 160, (H * 0.36) / 240));
-  $('ageG').setAttribute('transform', 'translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ') scale(' + sc.toFixed(3) + ')');
+  const pop = s.ageDone ? 1 : (u < 0.12 ? 0.82 + 0.18 * Math.sin(Math.min(1, u / 0.12) * Math.PI * 0.62) / Math.sin(Math.PI * 0.62) : 1);   // ポンと出る
+  $('ageG').setAttribute('transform', 'translate(' + cx.toFixed(1) + ',' + cy.toFixed(1) + ') scale(' + (sc * pop).toFixed(3) + ')');
   // 0〜0.12：輪が出る　0.12〜0.62：新月から今夜まで、光の点が進む（数字も数える）　そのあと：名前がふわっと
-  const p = s.ageDone ? 1 : ease(Math.max(0, Math.min(1, (u - 0.12) / 0.5)));
+  // 2026-12-07「月齢0からのアニメより、いきなりボンと今の月齢を出した方が良くね？」→ 輪も数字も、はじめから今の月齢。ポンと弾んで出る
+  const p = 1;
   sv.style.opacity = s.ageDone ? String(u < 0.75 ? 1 : 1 - (u - 0.75) / 0.25) : String(Math.min(1, u / 0.12));
   const a = age * p, th = a / AGE_FULL * 2 * Math.PI, L = 2 * Math.PI * 100 * a / AGE_FULL;
   $('ageArc').setAttribute('stroke-dasharray', L.toFixed(1) + ' 999');
-  $('ageDot').setAttribute('transform', 'translate(' + (Math.sin(th) * 100).toFixed(1) + ',' + (-Math.cos(th) * 100).toFixed(1) + ') scale(' + (1 + (p >= 1 ? 0.35 * Math.sin(Math.min(1, (u - 0.62) / 0.2) * Math.PI) : 0)).toFixed(2) + ')');
+  $('ageDot').setAttribute('transform', 'translate(' + (Math.sin(th) * 100).toFixed(1) + ',' + (-Math.cos(th) * 100).toFixed(1) + ') scale(' + (1 + 0.45 * Math.sin(Math.max(0, Math.min(1, (u - 0.04) / 0.22)) * Math.PI)).toFixed(2) + ')');
   sv.querySelectorAll('.am').forEach(g => { const ma = +g.dataset.a; g.setAttribute('opacity', (ma <= a + 0.01 ? 1 : 0.35) * Math.min(1, u / 0.12 + (s.ageDone ? 1 : 0))); });
   $('ageNum').setAttribute('opacity', String(Math.min(1, (s.ageDone ? 1 : u / 0.12))));
   $('ageV').textContent = a.toFixed(1);
-  $('ageN').setAttribute('opacity', String(s.ageDone ? 1 : Math.max(0, Math.min(1, (u - 0.62) / 0.12))));
+  $('ageN').setAttribute('opacity', String(Math.min(1, u / 0.12)));
 }
 const isStart = k => !SCRIPT[k].cont && (SCRIPT[k].warp || k === 0 || !SCRIPT[k - 1].warp);   // cont：前の場面の続き（同じ1枚と数える）
 function camLook(pos, target, up) { tmpCam.position.copy(pos); if (up) tmpCam.up.copy(up); else tmpCam.up.set(0, 1, 0); tmpCam.lookAt(target); return tmpCam.quaternion.clone(); }
