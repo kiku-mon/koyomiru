@@ -31,6 +31,8 @@ canvas{display:block}
 #age text{font-family:inherit}
 #dash{position:fixed;left:50%;top:calc(100px + env(safe-area-inset-top));transform:translate(-50%,0) scale(.9);width:min(88vw,380px);z-index:3;pointer-events:none;opacity:0;transition:opacity .25s,transform .35s cubic-bezier(.3,1.6,.5,1);
   background:rgba(4,12,30,.72);border:1px solid rgba(120,200,255,.3);border-radius:18px;padding:14px 14px 12px;backdrop-filter:blur(4px);box-shadow:0 0 30px rgba(40,120,255,.15)}
+#mecha{position:fixed;left:14px;top:calc(64px + env(safe-area-inset-top));z-index:4;pointer-events:none;font:12px/1.65 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;color:#8ff5c0;text-shadow:0 0 8px rgba(80,255,170,.5);white-space:pre;opacity:0;transition:opacity .2s}
+#mecha .w{color:#ffd27a;text-shadow:0 0 8px rgba(255,190,80,.6)}#mecha .r{color:#ff7a7a;text-shadow:0 0 10px rgba(255,80,80,.8);font-weight:700}
 #dash.on{opacity:1;transform:translate(-50%,0) scale(1)}
 #dash .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:10.5px;letter-spacing:.22em;color:rgba(150,210,255,.85)}
 #dash .hd b{color:#9fe0ff}
@@ -71,6 +73,7 @@ canvas{display:block}
 </head>
 <body>
 <div id="cockpit"></div>
+<div id="mecha"></div>
 <div class="hud" id="hudTop"><span>STARSHIP <b>KOYOMIRU</b></span><span id="hudDest">— 搭乗口 —</span></div>
 <div id="speed"><div>SPEED</div><div class="v" id="spv">0</div><div id="spu">km/s</div></div>
 <div class="hud" id="cap"><div class="in" id="capIn"></div></div>
@@ -131,6 +134,7 @@ function sky(now) {
   const sunV = A.GeoVector(A.Body.Sun, t, true), moonV = A.GeoVector(A.Body.Moon, t, true), satV = A.GeoVector(A.Body.Saturn, t, true);
   const gast = A.SiderealTime(t);   // 時（グリニッジ）
   const town = raDec(gast * 15 + GEO.lng, GEO.lat);
+  const sunAU = Math.hypot(sunV.x, sunV.y, sunV.z);
   const sunDir = vecOf(sunV).normalize(), moonDir = vecOf(moonV).normalize(), satDir = vecOf(satV).normalize();
   const phase = A.MoonPhase(t);   // 0新月 90上弦 180満月 270下弦
   const age = phase / 360 * 29.530588;
@@ -175,7 +179,7 @@ function sky(now) {
   const sunL = ((A.SunPosition(t).elon % 360) + 360) % 360, sDec = A.Equator(A.Body.Sun, t, obs, true, true).dec, r = Math.PI / 180;
   const cH = (Math.sin(-0.833 * r) - Math.sin(GEO.lat * r) * Math.sin(sDec * r)) / (Math.cos(GEO.lat * r) * Math.cos(sDec * r));
   const dayH = cH <= -1 ? 24 : cH >= 1 ? 0 : 2 * Math.acos(cH) / r / 15, noonAlt = 90 - Math.abs(GEO.lat - sDec);
-  return { t, sunDir, moonDir, satDir, town, phase, age, moonKm, satAU, day, sunAlt: sunH.altitude, planets, star, tonight: nd, sek, sunInfo, moonRise, sunL, dayH, noonAlt };
+  return { t, sunAU, sunDir, moonDir, satDir, town, phase, age, moonKm, satAU, day, sunAlt: sunH.altitude, planets, star, tonight: nd, sek, sunInfo, moonRise, sunL, dayH, noonAlt };
 }
 // 地球からの距離（光年）。よく知られた値だけ。わからない星は言わない（嘘は入れない）
 const STAR_LY = { 'シリウス': 8.6, 'カノープス': 310, 'アルクトゥルス': 37, 'ベガ': 25, 'カペラ': 43, 'リゲル': 860, 'ベテルギウス': 550, 'プロキオン': 11, 'アルタイル': 17, 'アルデバラン': 65, 'スピカ': 250, 'アンタレス': 550, 'ポルックス': 34,
@@ -352,7 +356,10 @@ function layout() {
   P.planets = S.planets.map((pl, i) => {
     let obj; if (pl.key === 'saturn') obj = saturn; else { obj = planetObjs[pl.key] || (planetObjs[pl.key] = makePlanet(pl.key)); scene.add(obj); }
     obj.visible = true; const pos = pl.dir.clone().multiplyScalar(260 + i * 180); obj.position.copy(pos);
-    return { ...pl, obj, pos, rad: obj.userData.rad };
+    // 2026-12-07 正直に：惑星を照らす光は「その惑星から見た太陽の向き」（地球から見た太陽の向きで照らすと、金星の欠け方がうそになる：本物33%→13%）
+    const toSun = S.sunDir.clone().multiplyScalar(S.sunAU).sub(pl.dir.clone().multiplyScalar(pl.au)).normalize();
+    obj.traverse(o => { if (o.material && o.material.uniforms && o.material.uniforms.uSun) { if (o.material.uniforms.uSun === sunU) o.material.uniforms.uSun = { value: new THREE.Vector3() }; o.material.uniforms.uSun.value.copy(toSun); } });
+    return { ...pl, obj, pos, rad: obj.userData.rad, toSun };
   });
   // 星：いま頭の上の星
   const st = S.star; P.star = st.dir.clone().multiplyScalar(2400); vega.position.copy(P.star); vega.scale.set(60, 60, 1);
@@ -429,8 +436,8 @@ function buildScript() {
   // 【権威】2026-12-07 きくモンさん「カメラワーク、遠くなりすぎ。昔のスターツアーズみたいに、星に近づきすぎて『うおっと』とぼけて、そのあと引きのアングルへ。重力圏は無視していい」
   //   → 着いたら、まず目の前すれすれまで近づきすぎる（画面いっぱいの地表）→ そこから一気に引いて、遠くからのズーム（本物の欠け方）へ
   const nearM = P.moon.clone().add(vS.clone().multiplyScalar(0.55).add(side.clone().multiplyScalar(0.62)).add(eclN.clone().multiplyScalar(0.35)).normalize().multiplyScalar(0.27 * 1.22));
-  seg.push({ d: 3.2, oops: true, dest: '月', cap: '<b>うおっと！</b> 近すぎた！', from: mA, to: nearM, look0: P.moon, look1: P.moon, spd: [80, 2] });
-  seg.push({ d: 8, cont: true, dest: '月（宇宙船から）', cap: '宇宙船から見た月。<br>月はいつも、太陽に向いた半分が照らされています。<small>この宇宙船は、太陽と直角の向き（真横）に止まったので、半月に見えます。見る向きを変えると、形も変わります。ここから、地球の側へ回りこみます</small>'   /* 2026-12-07「真横から近づくって、嘘ついてない？」→ 真横はこちらで選んだ位置。『宇宙からはいつでも半月』は言いすぎだったので直した */, from: nearM, to: mS, look0: P.moon, look1: P.moon, fov0: 62, fov1: FOV_M, spd: [1, 0.5], arrive: true });
+  seg.push({ d: 3.2, oops: true, mecha: { name: '月', ang: angOf(nearM.clone().sub(P.moon), S.sunDir) }, dest: '月', cap: '<b>うおっと！</b> 近すぎた！', from: mA, to: nearM, look0: P.moon, look1: P.moon, spd: [80, 2] });
+  seg.push({ d: 8, cont: true, back: { ang: angOf(mS.clone().sub(P.moon), S.sunDir) }, dest: '月（宇宙船から）', cap: '宇宙船から見た月。<br>月はいつも、太陽に向いた半分が照らされています。<small>この宇宙船は、太陽と直角の向き（真横）に止まったので、半月に見えます。見る向きを変えると、形も変わります。ここから、地球の側へ回りこみます</small>'   /* 2026-12-07「真横から近づくって、嘘ついてない？」→ 真横はこちらで選んだ位置。『宇宙からはいつでも半月』は言いすぎだったので直した */, from: nearM, to: mS, look0: P.moon, look1: P.moon, fov0: 62, fov1: FOV_M, spd: [1, 0.5], arrive: true });
   const rise = S.moonRise ? '。次の月の出は' + (S.moonRise.getDate() === new Date().getDate() ? '今日' : 'あした') + S.moonRise.getHours() + ':' + pad(S.moonRise.getMinutes()) : '';
   // 2026-12-07「地球から見るとこう、が一度止まらないし、月齢の字が読めなかった。月齢はアニメをリッチに」
   //   → ①ふわっと地球の側へ回りこむ ②止まって、月のまわりに「ひと月の輪（29.5日）」を描き、新月から今夜まで光の点が進む（数字も0から数える） ③止まったまま、距離と月の出
@@ -451,15 +458,15 @@ function buildScript() {
       const upC = pole.clone().sub(toE.clone().multiplyScalar(toE.dot(pole))).normalize();
       b = pl.pos.clone().add(toE.clone().multiplyScalar(Math.cos(0.5)).add(upC.clone().multiplyScalar(Math.sin(0.5))).add(sSide.clone().multiplyScalar(0.35)).normalize().multiplyScalar(13));
       extra = '地球からは、いま輪が' + (Math.abs(ringB) < 6 ? 'ほぼ真横（細い線）' : Math.round(Math.abs(ringB)) + '°の傾き') + '。少し上へ回りこみます。';
-    } else { b = pl.pos.clone().add(toE.clone().multiplyScalar(R0 * 16)).add(sSide.clone().multiplyScalar(R0 * 1.7)); pf = 17.4; }   // 金星などの欠け方も、遠くからズームで本物の太さに
+    } else { b = pl.pos.clone().add(toE.clone().multiplyScalar(R0 * 16)); pf = 17.4; }   // 金星などの欠け方も、遠くからズームで本物の太さに
     const tonight = pl.alt > 5 ? (pl.hour < 12 ? '明け方' + pl.hour + '時ごろ' : '今夜' + pl.hour + '時ごろ') + '、' + dirName(pl.az) + 'の空（高さ' + Math.round(pl.alt) + '°）にいちばん高く見えます。' : 'いまは太陽に近く、見えにくい位置です。';
     seg.push({ d: 4.4, warp: true, dest: '→ ' + pl.name, cap: pl.name + 'へ、<b>ワープ！</b>', from: cur, to: a, look0: pl.pos, look1: pl.pos, spd: [1, 299792] });
     // 近づきすぎて「おっと」→ 引きへ（土星は輪のすぐ上をかすめる）
     const OOPS = ['<b>わっ、</b>ぶつかる！', '<b>おっと、</b>ギリギリ！', '<b>うおっと！</b> 近い近い！'];
     const nearP = pl.key === 'saturn' ? pl.pos.clone().add(toE.clone().multiplyScalar(4.4)).add(raDec(40.589, 83.537).multiplyScalar(0.9)).add(sSide.clone().multiplyScalar(1.4))
       : pl.pos.clone().add(toE.clone().multiplyScalar(0.62).add(sSide.clone().multiplyScalar(0.62)).add(Y.clone().multiplyScalar(0.3)).normalize().multiplyScalar(R0 * 1.22));
-    seg.push({ d: 3.2, oops: true, dest: pl.name, cap: OOPS[k % OOPS.length], from: a, to: nearP, look0: pl.pos, look1: pl.pos, spd: [90, 3] });
-    seg.push({ d: pl.key === 'saturn' ? 12 : 10.5, cont: true, dest: pl.name, cap: pl.name + '。' + NOTE[pl.key] + '。<br>いま地球から<b>' + fmtKm(pl.au * AU) + '</b>、光で' + (pl.au * AU / 299792.458 / 60 < 1 ? Math.round(pl.au * AU / 299792.458) + '秒' : Math.round(pl.au * AU / 299792.458 / 60) + '分') + '。' + extra + '<small>' + tonight + (pl.key === 'venus' || pl.key === 'mercury' ? '欠け方は、いまの本物' : '向きは、いまの本物') + '</small>', from: nearP, to: b, look0: pl.pos, look1: pl.pos, spd: [10, 10], arrive: true, ...(pf ? { fov0: 62, fov1: pf } : {}) });
+    seg.push({ d: 3.2, oops: true, mecha: { name: pl.name, ang: angOf(nearP.clone().sub(pl.pos), pl.toSun) }, dest: pl.name, cap: OOPS[k % OOPS.length], from: a, to: nearP, look0: pl.pos, look1: pl.pos, spd: [90, 3] });
+    seg.push({ d: pl.key === 'saturn' ? 12 : 10.5, cont: true, back: { ang: angOf(b.clone().sub(pl.pos), pl.toSun) }, dest: pl.name, cap: pl.name + '。' + NOTE[pl.key] + '。<br>いま地球から<b>' + fmtKm(pl.au * AU) + '</b>、光で' + (pl.au * AU / 299792.458 / 60 < 1 ? Math.round(pl.au * AU / 299792.458) + '秒' : Math.round(pl.au * AU / 299792.458 / 60) + '分') + '。' + extra + '<small>' + tonight + (pl.key === 'venus' || pl.key === 'mercury' ? '欠け方は、いまの本物' : '向きは、いまの本物') + '</small>', from: nearP, to: b, look0: pl.pos, look1: pl.pos, spd: [10, 10], arrive: true, ...(pf ? { fov0: 62, fov1: pf } : {}) });
     cur = b;
   });
   // 5 いま頭の上の星へ
@@ -626,6 +633,25 @@ function drawAge(s, u) {
   $('ageN').setAttribute('opacity', String(Math.min(1, u / 0.12)));
 }
 const isStart = k => !SCRIPT[k].cont && (SCRIPT[k].warp || k === 0 || !SCRIPT[k - 1].warp);   // cont：前の場面の続き（同じ1枚と数える）
+// 2026-12-07 きくモンさん「正直に真摯に。メカメカしいのが好き。進入角度良好、速度良好…みたいに。でもスピード出しすぎてとぼける感じで」
+//   → 計器の声：進入角度は本物（太陽の向きと、近づく向きのなす角）。光って見える割合も、その角度からの計算
+function angOf(v, sun) { return Math.acos(Math.max(-1, Math.min(1, v.clone().normalize().dot(sun.clone().normalize())))) / D2R; }
+const litOf = a => Math.round((1 + Math.cos(a * D2R)) / 2 * 100);
+let mechaKey = '';
+function drawMecha(s, u, prev) {
+  const el = $('mecha'); let h = '';
+  if (s && s.oops && s.mecha) { const m = s.mecha, A = Math.round(m.ang);
+    h = '▶ ' + m.name + 'へ 接近中\n進入角度 ' + A + '°（太陽から）… 良好';
+    if (u > 0.3) h += '\n速度 ………………… 良好';
+    if (u > 0.58) h += '\n<span class="w">……あれ？ 速度、超過</span>';
+    if (u > 0.82) h += '\n<span class="r">ブレーキ！！</span>'; }
+  else if (s && s.back && prev && prev.oops) { const A = Math.round(s.back.ang);
+    h = '▶ 後退中……';
+    if (u > 0.15) h += '\n距離 確保。姿勢 安定';
+    if (u > 0.4) h += '\n見え方：光る面 ' + litOf(s.back.ang) + '%（太陽から ' + A + '°）';
+    if (u > 0.9) h = ''; }
+  if (h !== mechaKey) { mechaKey = h; el.innerHTML = h; el.style.opacity = h ? '1' : '0'; }
+}
 function camLook(pos, target, up) { tmpCam.position.copy(pos); if (up) tmpCam.up.copy(up); else tmpCam.up.set(0, 1, 0); tmpCam.lookAt(target); return tmpCam.quaternion.clone(); }
 function setCap(h) { const el = $('capIn'); el.classList.remove('on'); setTimeout(() => { el.innerHTML = h; el.classList.add('on'); }, 220); }
 function frame(now) {
@@ -633,7 +659,7 @@ function frame(now) {
   const streak = sky0.userData.streak;
   if (!playing) { composer.render(); return; }
   const el = (now - T0) / 1000;
-  if (el >= SCRIPT.total) { speedLines(0); drawAge(null); drawDash(null); }
+  if (el >= SCRIPT.total) { speedLines(0); drawAge(null); drawDash(null); drawMecha(null, 0, null); }
   if (el >= SCRIPT.total && GO) { playing = false; $('bar').style.display = 'none'; goHome(); composer.render(); return; }
   if (el >= SCRIPT.total) { playing = false; $('end').style.display = 'flex'; autoBack(); $('ctl').style.display = 'none'; $('bar').style.display = 'none'; streak.uniforms.uWarp.value = 0; if (hum) hum.gain.linearRampToValueAtTime(0, AC.currentTime + 1.5); composer.render(); return; }
   let i = SCRIPT.findIndex(s => el >= s.t0 && el < s.t0 + s.d); if (i < 0) i = SCRIPT.length - 1;
@@ -647,7 +673,7 @@ function frame(now) {
     if (s.warp && !NO_SOUND) whoosh(s.d);
     if (!NO_SOUND && s.arrive && i > 0 && SCRIPT[i - 1].warp) chime();
   }
-  const afterOops = i > 0 && SCRIPT[i - 1].oops;
+  const afterOops = i > 0 && SCRIPT[i - 1].oops; drawMecha(s, u, i > 0 ? SCRIPT[i - 1] : null);
   let e = s.warp ? ease(u) : s.oops ? 1 - Math.pow(1 - u, 3) : afterOops ? 1 - Math.pow(1 - u, 2.4) : s.pull ? ease(Math.min(1, u / 0.45)) : u * u * (3 - 2 * u) * 0.5 + u * 0.5;   // oops：勢いよく寄って急ブレーキ／そのあと、ぐっと引く   // pull：はじめに少し引いて、あとは止まる
   let pos = lerpV(s.from, s.to, e);
   if (s.oops && u > 0.7) { const k = Math.sin((u - 0.7) / 0.3 * Math.PI) * 0.012 * s.to.distanceTo(s.look1); pos.add(new THREE.Vector3((Math.random() - 0.5) * k, (Math.random() - 0.5) * k, (Math.random() - 0.5) * k)); }   // ブレーキでガタッ
