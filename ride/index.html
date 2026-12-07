@@ -186,7 +186,11 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.9, 0.55, 0.62);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+// 2026-12-07「スマホだと、星がアップになったとき下の説明の窓と当たる」→ 縦長の画面では、絵の中心を上へずらす（見ている先が窓より上に来る）
+function fitView() { camera.aspect = innerWidth / innerHeight; const sh = innerHeight > innerWidth ? Math.round(innerHeight * 0.17) : Math.round(innerHeight * 0.08);
+  camera.setViewOffset(innerWidth, innerHeight, 0, sh, innerWidth, innerHeight); camera.updateProjectionMatrix(); }
+fitView();
+addEventListener('resize', () => { fitView(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
 // ---------- 本物の星（5等まで）と、ワープの光の筋 ----------
 const R = 9000;
@@ -389,7 +393,7 @@ function buildScript() {
   const above = aSide.clone().multiplyScalar(Math.cos(0.95)).add(eclN.clone().multiplyScalar(Math.sin(0.95))).normalize().multiplyScalar(23);
   seg.push({ d: 11, ecl: true, dest: 'りんご飴', cap: '横から見ると、地球は<b>りんご飴</b>。<br>棒（地軸）を23.4°傾けたまま、1年かけて太陽をまわります。いまは、' + tiltTx + '。<small>光が当たっている側が昼。だから' + GEO.here + 'の正午の太陽は' + Math.round(S.noonAlt) + '°、昼は' + hrs(S.dayH) + '</small>', from: orbit, to: apple, look0: new THREE.Vector3(), look1: eclN.clone().multiplyScalar(-1.3), up1: eclN, spd: [7.9, 3] });   // 画面の上＝黄道の北（だから棒が傾いて見える）
   // 【権威】2026-12-07 きくモンさん「黄道に二十四節気をフリガナ付きで、りんご飴のアニメのところに入れとけ。季節を見せたい」
-  seg.push({ d: 12, dest: '黄道', ecl: true, cap: '少し上から見ると、金色の輪が<b>黄道</b>。地球から見た太陽の通り道です。<br>15°ごとの24の目盛りが二十四節気。いま太陽は「<b>' + S.sek + '（' + SEKKI_R[curSek] + '）</b>」のところ。<small>太陽は1年でこの輪を1周。目盛りを1つ進むのに、約15日</small>', from: apple, to: above, look0: eclN.clone().multiplyScalar(-1.3), look1: aSide.clone().multiplyScalar(4.2), up0: eclN, up1: eclN, spd: [3, 3] });
+  seg.push({ d: 12, dest: '黄道', ecl: true, cap: '少し上から見ると、金色の輪が<b>黄道</b>。地球から見た太陽の通り道です。<br>15°ごとの24の目盛りが二十四節気。いま太陽は「<b>' + S.sek + '（' + SEKKI_R[curSek] + '）</b>」のところ。<small>太陽は1年でこの輪を1周。目盛りを1つ進むのに、約15日</small>', from: apple, to: above, look0: eclN.clone().multiplyScalar(-1.3), look1: aSide.clone().multiplyScalar(1.0), up0: eclN, up1: eclN, spd: [3, 3] });
   let cur = above;
   // 3 月
   const thin = S.age < 4 || S.age > 25.5;
@@ -443,6 +447,7 @@ function frame(now) {
   const streak = sky0.userData.streak;
   if (!playing) { composer.render(); return; }
   const el = (now - T0) / 1000;
+  if (el >= SCRIPT.total && GO) { playing = false; $('bar').style.display = 'none'; goHome(); composer.render(); return; }
   if (el >= SCRIPT.total) { playing = false; $('end').style.display = 'flex'; autoBack(); $('ctl').style.display = 'none'; $('bar').style.display = 'none'; streak.uniforms.uWarp.value = 0; if (hum) hum.gain.linearRampToValueAtTime(0, AC.currentTime + 1.5); composer.render(); return; }
   let i = SCRIPT.findIndex(s => el >= s.t0 && el < s.t0 + s.d); if (i < 0) i = SCRIPT.length - 1;
   // 2026-12-07「なぜスライダーを全体にしたの？戻せ」→ こよみるのほかのツアーと同じく、場面ごとに左から右へ（ワープ＋着いた場面を1枚と数える）
@@ -498,6 +503,9 @@ $('board').onclick = () => { if (!A) { $('gateErr').textContent = '天体の計�
 $('again').onclick = () => { clearTimeout(backTimer); $('backIn').textContent = ''; if (AC && AC.state === 'suspended') AC.resume(); if (hum) hum.gain.linearRampToValueAtTime(0.5, AC.currentTime + 1); start(); };
 // 【権威】2026-12-07 きくモンさん「おわったら、自動で、こよみるにもどせ」→ おかえりの画面を4秒見せて、こよみるへ（「もう一度、乗る」を押したら戻らない）
 let backTimer = 0;
+// 2026-12-07「最後、もう一回行きますかと聞かないで。起動アニメのときは、そのまま（こよみるに）入れちゃっていい」→ ?go=1 のときは、おかえりの言葉のあと、すっと暗くなって戻る
+const GO = /[?&]go=1/.test(location.search);
+function goHome() { const f = $('flash'); f.style.background = '#000'; f.style.transition = 'opacity 1.2s'; f.style.opacity = '1'; setTimeout(() => { try { sessionStorage.setItem('koyomiRideBack', '1'); } catch (e) {} location.href = '/'; }, 1300); }
 function autoBack() { clearTimeout(backTimer); let n = 4; const tick = () => { $('backIn').textContent = n + '秒後に、こよみるへ戻ります'; if (n-- <= 0) { try { sessionStorage.setItem('koyomiRideBack', '1'); } catch (e) {} location.href = '/'; return; } backTimer = setTimeout(tick, 1000); }; tick(); }
 $('next').onclick = () => {   // 2026-12-07「次へを押したら、いきなり終了しちゃった」→ ワープ中に押すと、行き先を探しそこねて終わりへ飛んでいた。ワープ中なら着いた場面へ、着いていたら次の行き先へ
   if (!playing) return; const el = (performance.now() - T0) / 1000;
