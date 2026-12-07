@@ -428,6 +428,7 @@ const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const lerpV = (a, b, t) => a.clone().lerp(b, t);
 const pad = n => String(n).padStart(2, '0');
 function fmtKm(km) { return km >= 1e8 ? (km / 1e8).toFixed(1) + '億km' : km >= 1e4 ? Math.round(km / 1e4) + '万km' : Math.round(km) + 'km'; }
+const GO_MODE = /[?&]go=1/.test(location.search);
 let SCRIPT = [], SNAP = false, TALK = [], WING = [], START_MS = Date.now();
 const AU = 149597870.7;
 function lyText(ly) { const y = new Date().getFullYear() - Math.round(ly); return y > 0 ? y + '年' : '紀元前' + (1 - y) + '年ごろ'; }
@@ -545,6 +546,24 @@ function buildScript() {
   const back = town.clone().multiplyScalar(9), arrive = town.clone().multiplyScalar(1.6);
   seg.push({ d: 5, warp: true, big: true, dest: '→ 地球', cap: 'ふるさとの地球へ。<b>帰還ワープ！</b>', from: vB, to: back, look0: new THREE.Vector3(), look1: new THREE.Vector3(), spd: [0, 299792], lightx: true });
   seg.push({ d: 8, wing: [[0.55, 'O', 'またあしたね〜'], [0.72, 'H', S.day ? 'いってらっしゃい' : 'おやすみ〜']], talk: [[0.15, 'U', 'ただいま〜！'], [0.4, 'T', 'おかえり。おつかれさま']], dest: GEO.here, cap: () => 'おかえりなさい。<br><b>' + GEO.here + '</b>、いま' + new Date().getHours() + ':' + pad(new Date().getMinutes()) + '。' + (S.sunInfo ? '<small>' + S.sunInfo + '。</small>' : ''), from: back, to: arrive, look0: new THREE.Vector3(), look1: town.clone(), spd: [7.9, 0], arrive: true });
+  // 【権威】2026-12-07 宇宙船ツアーは毎回開くたびに流れる → その日2回目からは短い旅（約1分）：発進 → 大気圏の外 → 黄道（季節）→ 惑星か頭の上の星のどれか1つ → 帰還
+  //   その日はじめて開いたとき・ツアー一覧から選んだときは、いつもの全部入り。黄道・輝面比などの言葉は大人も使うので、そのまま
+  let SHORT = false;
+  try { const today = new Date().toDateString(); if (GO_MODE) { if (localStorage.getItem('koyomiRideFullDay') === today && !/[?&]full=1/.test(location.search)) SHORT = true; else localStorage.setItem('koyomiRideFullDay', today); } } catch (e) {}
+  if (/[?&]short=1/.test(location.search)) SHORT = true;   // 確かめ用
+  if (SHORT) {
+    const groups = []; let g = null;
+    seg.forEach((x, k) => { if (x.warp) { g = { s: k, e: k }; groups.push(g); } else if (g) g.e = k; });
+    const home = groups[groups.length - 1], cand = groups.slice(1, -1).filter(gr => !/→ 月/.test(seg[gr.s].dest));   // 月は場面が多いので短い旅では外す
+    const pickG = cand[Math.floor(Math.random() * cand.length)] || groups[groups.length - 2];
+    const ecl = seg.findIndex(x => x.dest === '黄道'), keep = [0, 1, ecl].concat(Array.from({ length: pickG.e - pickG.s + 1 }, (_, k) => pickG.s + k), Array.from({ length: home.e - home.s + 1 }, (_, k) => home.s + k));
+    const ns = keep.map(k => seg[k]);
+    const iE = ns.indexOf(seg[ecl]); ns[iE] = Object.assign({}, ns[iE], { from: seg[1].to });
+    const iG = ns.indexOf(seg[pickG.s]); ns[iG] = Object.assign({}, ns[iG], { from: seg[ecl].to, up0: seg[ecl].up1 || null, fov0: null });
+    const iH = ns.indexOf(seg[home.s]); ns[iH] = Object.assign({}, ns[iH], { from: seg[pickG.e].to, fov0: seg[pickG.e].fov1 != null ? seg[pickG.e].fov1 : null });
+    ns.forEach((x, k) => { if (x.talk) ns[k] = Object.assign({}, x, { talk: x.talk.map(l => [l[0], l[1], String(l[2]).replace('今度こそ完ぺき', '完ぺき'), l[3], l[4]]) }); });   // 短い旅では「前の失敗」がないので
+    seg.length = 0; ns.forEach(x => seg.push(x));
+  }
   seg.forEach((x, k) => { if (x.warp && k > 0 && seg[k - 1].fov1 != null) x.fov0 = seg[k - 1].fov1; });   // ズームのあとのワープは、そのレンズから広げる
   SCRIPT = seg;
   let t = 0; SCRIPT.forEach(x => { x.t0 = t; t += x.d; }); SCRIPT.total = t;
