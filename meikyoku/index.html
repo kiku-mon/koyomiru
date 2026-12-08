@@ -119,21 +119,33 @@ function $(id){ return document.getElementById(id); }
 function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function say(ch,txt,cls){ return '<div class="say'+(cls?' '+cls:'')+'"><div class="ch">'+CH[ch]()+'</div><div class="bb"><small style="display:block;font-size:.72em;opacity:.6;font-weight:700">'+NAMES[ch]+'</small>'+txt+'</div></div>'; }
 function shelfOf(id){ return MEIK_SHELVES.filter(function(s){ return s.id===id; })[0]; }
-function songsOf(sh){ return MEIK_SONGS.filter(function(s){ return s.shelf===sh; }); }
+// 2026-12-08 曲が増えて「まだ棚のない歌」が長くなった → 番外の棚は、アーティストごとにまとめて並べる（本編は旅の順のまま）
+function songsOf(sh){ var ss=MEIK_SONGS.filter(function(s){ return s.shelf===sh; }), h=shelfOf(sh);
+  if(h&&h.bangai&&ss.length>8){ var first={}; ss.forEach(function(s,i){ if(first[s.a]==null) first[s.a]=i; });
+    ss=ss.slice().sort(function(x,y){ return x.a===y.a?0:x.a.localeCompare(y.a,'ja'); }); }
+  return ss; }
+var q='';   // 曲名・アーティストで探す
 function order(){ var o=[]; MEIK_SHELVES.forEach(function(sh){ o=o.concat(songsOf(sh.id)); }); return o; }   // 旅の順（棚の順 → 棚の中はデータの順）
 var cur=null;   // { id, step }
-function home(){ var a=$('app'), n=0;
+function listHtml(){ var h='', n=0, qq=q.trim().toLowerCase();
+  MEIK_SHELVES.forEach(function(sh){ var ss=songsOf(sh.id); if(!sh.bangai) n++; if(qq) ss=ss.filter(function(s){ return (s.t+' '+s.a).toLowerCase().indexOf(qq)>=0; }); if(!ss.length) return;
+    var grp=sh.bangai&&ss.length>8, lastA=null;
+    h+='<div class="mk-shelf'+(sh.star?' star':'')+'"><h2>'+(sh.star?'★ ':'')+(sh.bangai?'<span class="mk-step">番外</span>':'<span class="mk-step">'+n+'</span>')+esc(sh.name)+'</h2><p>'+esc(sh.sub)+'</p></div>';
+    h+=ss.map(function(s){ var head=''; if(grp&&s.a!==lastA){ lastA=s.a; head='<p style="margin:12px 4px 2px;font-size:.78em;font-weight:800;color:#8a6a75">'+esc(s.a)+'</p>'; } return head+'<button class="mk-song'+(sh.star?' star':'')+'" data-song="'+esc(s.id)+'"><span><b>'+esc(s.t)+'</b><small>'+esc(s.a)+(s.y?'（'+s.y+'）':'')+'</small></span><span class="mk-fn">'+esc(s.feel)+'</span></button>'; }).join('');
+  });
+  if(!h) h='<p class="mk-note">見つかりませんでした。</p>';
+  return h; }
+function bindList(){ $('mkList').querySelectorAll('[data-song]').forEach(function(b){ b.onclick=function(){ go(b.dataset.song); }; }); }
+function home(){ var a=$('app');
   var h='<div class="top"><span>共感神楽で聴く名曲集</span><a href="/">こよみるへ</a></div>';
   h+='<div class="mk-hero"><h1>🎵 共感神楽で聴く名曲集</h1><p>名曲を、共感神楽の耳で聴く。<br>歌の奥の、気持ちとニーズへ。</p>'+
      '<div class="mk-cast">'+['usa','tsuki','ohi','saku','hokyoku'].map(function(c){ return '<span title="'+NAMES[c]+'">'+CH[c]()+'</span>'; }).join('')+'</div>'+
      '<p style="font-size:.76em">渇きから始まって、北極星へ。名曲の旅。</p></div>';
-  MEIK_SHELVES.forEach(function(sh){ var ss=songsOf(sh.id); if(!ss.length) return; if(!sh.bangai) n++;
-    h+='<div class="mk-shelf'+(sh.star?' star':'')+'"><h2>'+(sh.star?'★ ':'')+(sh.bangai?'<span class="mk-step">番外</span>':'<span class="mk-step">'+n+'</span>')+esc(sh.name)+'</h2><p>'+esc(sh.sub)+'</p></div>';
-    h+=ss.map(function(s){ return '<button class="mk-song'+(sh.star?' star':'')+'" data-song="'+esc(s.id)+'"><span><b>'+esc(s.t)+'</b><small>'+esc(s.a)+(s.y?'（'+s.y+'）':'')+'</small></span><span class="mk-fn">'+esc(s.feel)+'</span></button>'; }).join('');
-  });
+  h+='<input id="mkQ" type="search" placeholder="曲名・アーティストで探す（'+MEIK_SONGS.length+'曲）" style="width:100%;box-sizing:border-box;font:inherit;padding:10px 14px;border:2px solid #efdde4;border-radius:999px;margin:4px 0 2px">';
+  h+='<div id="mkList">'+listHtml()+'</div>';
   h+='<p class="mk-note">歌詞は載せていません。曲は、公式の配信などでお聴きください。<br>ここにあるのは、こよみるが共感神楽の耳で聴いた、ひとつの読み方です。</p>';
-  a.innerHTML=h;
-  a.querySelectorAll('[data-song]').forEach(function(b){ b.onclick=function(){ go(b.dataset.song); }; });
+  a.innerHTML=h; var qi=$('mkQ'); qi.value=q; bindList();
+  qi.oninput=function(){ q=qi.value; $('mkList').innerHTML=listHtml(); bindList(); };   // 入力欄は描き直さない（日本語の変換が切れないように）
 }
 function song(){ var a=$('app'), s=MEIK_SONGS.filter(function(x){ return x.id===cur.id; })[0]; if(!s){ cur=null; return home(); }
   var sh=shelfOf(s.shelf), o=order(), i=o.indexOf(s), done=cur.step>=s.mai.length;
