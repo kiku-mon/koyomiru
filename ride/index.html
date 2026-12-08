@@ -263,6 +263,8 @@ function makeShip(col, glow) {
   // 鼻先の小さなライト
   const nl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(glow), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 })); nl.position.set(0, 0, -0.25); nl.scale.setScalar(0.035); g.add(nl);
   g.userData.fl = { scale: { setScalar: v => g.userData.fls.forEach(f => f.scale.setScalar(v * 0.55)) } };
+  // エンジンのうしろに光の すじ（速いほど長い）
+  g.userData.trail = []; [1, -1].forEach(sd => { for (let j = 0; j < 7; j++) { const tr = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(glow), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 * (1 - j / 7) })); tr.position.set(0.065 * sd, -0.01, 0.22); tr.scale.setScalar(0.07 * (1 - j / 9)); tr.userData = { sd, j }; g.add(tr); g.userData.trail.push(tr); } });
   g.scale.setScalar(1); return g;
 }
 const WINGS = new THREE.Group(); camera.add(WINGS);
@@ -536,7 +538,7 @@ function buildScript() {
   // 1 発進：町の空を突き抜けて、頭の上の星の方へ
   seg.push({ d: 6.5, dest: '— 発進 —', cap: '発進！<br>' + GEO.here + 'の' + skyWord + 'を突き抜けて、' + high + 'の空へ。', from: ground, to: top, lookDir0: st.dir, lookDir1: st.dir, spd: [0, 11.2], atm: true });
   // 2 大気圏の外
-  seg.push({ d: 7, wing: [[0.25, 'O', S.day ? 'おひたんも、いっしょに いくね' : 'よるは みえないけど、おひたんも そばに いるよ'], [0.6, 'H', 'ほっきょくたん、みちあんない するね']], dest: '大気圏の外', cap: '大気圏の外へ。いま' + GEO.here + 'は<b>' + (S.day ? '昼' : '夜') + '</b>、暦の上では「<b>' + S.sek + '</b>」。<br>' + high + 'にあったのは、' + who + '。最後に、あそこまで行きます。<small>黄色い光が、あなたの町</small>', from: top, to: orbit, lookDir0: st.dir, look1: new THREE.Vector3(), spd: [11.2, 7.9] });
+  seg.push({ d: 7, wing: [[0.25, 'O', S.day ? 'おひさま号、いっしょに いくね〜' : 'おひさま号も、よるだけど そばに いるよ'], [0.6, 'H', 'ほっきょく号、みちあんない するね']], dest: '大気圏の外', cap: '大気圏の外へ。いま' + GEO.here + 'は<b>' + (S.day ? '昼' : '夜') + '</b>、暦の上では「<b>' + S.sek + '</b>」。<br>' + high + 'にあったのは、' + who + '。最後に、あそこまで行きます。<small>黄色い光が、あなたの町</small>', from: top, to: orbit, lookDir0: st.dir, look1: new THREE.Vector3(), spd: [11.2, 7.9] });
   // 【権威】2026-12-07 きくモンさん「りんご飴がないよ。アニメ」→ 大気圏の外のあと、横から地球（りんご飴）を見る。棒の傾きと、光の当たり方は本物
   const curSek = SEKKI.indexOf(S.sek); buildEcl(curSek, S.sunL);
   const eclN = raDec(270, 66.5607), aSide = new THREE.Vector3().crossVectors(S.sunDir, eclN).normalize();
@@ -1046,7 +1048,7 @@ function drawWing(s, el) {
   const key = L.map(t => t.at).join(',');
   if (key === wingKey) return; wingKey = key;
   if (!L.length) { box.style.opacity = '0'; return; }
-  box.innerHTML = '<div class="hd">◉ なかまの ふね</div>' + L.map(t => '<div class="ln"><span class="cs">' + (t.who === 'O' ? faceO() + 'おひたん' : t.who === 'P' ? faceP() + 'かいぞく' : t.who === 'K' ? faceK() + 'ほしのこ' : t.who === 'C' ? faceC() + 'こめたん' : t.who === 'T' ? faceT(moodOf(t.txt)) + 'つきっぴー' : faceH() + 'ほっきょくたん') + '</span><span>' + t.txt + '</span></div>').join('');
+  box.innerHTML = '<div class="hd">◉ なかまの ふね <span style="opacity:.75;font-weight:400">おひさま号・ほっきょく号</span></div>' + L.map(t => '<div class="ln"><span class="cs">' + (t.who === 'O' ? faceO() + 'おひたん' : t.who === 'P' ? faceP() + 'かいぞく' : t.who === 'K' ? faceK() + 'ほしのこ' : t.who === 'C' ? faceC() + 'こめたん' : t.who === 'T' ? faceT(moodOf(t.txt)) + 'つきっぴー' : faceH() + 'ほっきょくたん') + '</span><span>' + t.txt + '</span></div>').join('');
   box.style.opacity = '1';
 }
 function drawTalk(s, u, el) { drawNav(s, el); drawWing(s, el); }
@@ -1142,9 +1144,20 @@ function frame(now) {
   if (s.fort) { FORT.position.copy(s.fort.c); FORT.scale.setScalar(9); FORT.lookAt(camera.position); const ek = s.fort.ears ? Math.min(1, u * 3) : 0; FORT.userData.ears.forEach(e => { e.visible = ek > 0; e.scale.set(1, Math.max(0.01, ek), 1); }); FORT.userData.face.visible = ek > 0.5; FORT.children.forEach(c => { if (!c.userData.keep && c !== FORT.children[0] && c !== FORT.userData.face && !FORT.userData.ears.includes(c)) c.visible = ek === 0; }); FORT.children[0].material.color.setHex(ek > 0 ? 0xf4efe6 : 0x8a90a6); FORT.userData.dl.position.copy(camera.position.clone().sub(FORT.position).normalize().add(new THREE.Vector3(0.4, 0.6, 0))); }   // 正体：大福のうさぎ（おもち色に変わって、耳と顔が出る）
   { const on = i >= 1 && i < SCRIPT.length - 1 && (s.warp || i === 1 || s.wingShow); WINGS.visible = on;   // 2026-12-07「キャラが出すぎ・星にかぶる」→ 飛んでいる間（ワープ）だけ。着いた場面には出さない
     if (on) { const k = Math.tan(camera.fov * D2R / 2), asp = Math.min(1, camera.aspect), tt = now / 1000, ws = s.warp ? w : 0;
-      const place = (sh, sx, sy, z, ph) => { sh.position.set(sx * k * asp * z + Math.sin(tt * 0.9 + ph) * 0.02 * k * z, sy * k * z + Math.sin(tt * 1.3 + ph) * 0.03 * k * z, -z - ws * 0.6);
-        sh.scale.setScalar(1.55 * k / Math.tan(31 * D2R)); sh.rotation.set(0.32 + 0.06 * Math.sin(tt * 1.1 + ph), (sx < 0 ? -0.38 : 0.38), (sx < 0 ? 0.18 : -0.18) + 0.1 * Math.sin(tt * 0.7 + ph)); sh.userData.fl.scale.setScalar(0.14 + 0.25 * ws + 0.03 * Math.sin(tt * 20 + ph)); };
-      place(SHIP_O, -0.66, -0.5, 3.6, 0); place(SHIP_H, 0.7, -0.4, 3.9, 2); } }
+      // 2026-12-08「動きがなくて、飛んでる感が薄い」→ ふらふら左右上下（曲がるとき かたむく）・前後に入れかわる・ときどき宙がえり／ダッシュ・エンジンのすじ・ブレーキでは追いこして行く
+      const place = (sh, sx, sy, z, ph) => { const d = sh.userData, t = tt * 0.9 + ph * 7.3, dt = Math.min(0.1, Math.max(0.001, tt - (d.lt || tt - 0.016))); d.lt = tt;
+        if (!d.man && Math.random() < dt * 0.09) d.man = { k: Math.random() < 0.5 ? 'roll' : 'dash', t0: tt, dir: Math.random() < 0.5 ? 1 : -1 };
+        let roll = 0, dz = 0, boost = 0; if (d.man) { const q = (tt - d.man.t0) / (d.man.k === 'roll' ? 1.3 : 2.4); if (q >= 1 || q < 0) d.man = null; else if (d.man.k === 'roll') roll = d.man.dir * Math.PI * 2 * (q * q * (3 - 2 * q)); else { dz = Math.sin(q * Math.PI) * 1.6; boost = Math.sin(q * Math.PI); } }
+        let gx = 0; if (s.oops) { const q = Math.min(1, u * 1.6); dz += Math.sin(q * Math.PI) * 3.2; roll += Math.sin(q * Math.PI * 2) * 0.5 * (sx < 0 ? 1 : -1); } if (s.over) gx = Math.sin(Math.min(1, u * 1.5) * Math.PI) * 0.35 * Math.sign(sx);
+        const ox = 0.16 * Math.sin(t * 0.53) + 0.07 * Math.sin(t * 1.37), oy = 0.1 * Math.sin(t * 0.71 + 1) + 0.04 * Math.sin(t * 1.9), oz = 0.7 * Math.sin(t * 0.29 + ph) + dz;
+        const X = (sx + ox + gx) * k * asp * z, Y = (sy + oy) * k * z, Z = -(z + oz) - ws * 0.6;
+        const vx = (X - (d.px ?? X)) / dt, vy = (Y - (d.py ?? Y)) / dt; d.px = X; d.py = Y; d.vx = (d.vx || 0) * 0.85 + vx * 0.15; d.vy = (d.vy || 0) * 0.85 + vy * 0.15;
+        sh.position.set(X, Y, Z); sh.scale.setScalar(1.55 * k / Math.tan(31 * D2R));
+        const bank = Math.max(-0.9, Math.min(0.9, -d.vx / (k * z) * 1.4));
+        sh.rotation.set(0.32 - Math.max(-0.4, Math.min(0.4, d.vy / (k * z) * 1.2)), (sx < 0 ? -0.38 : 0.38) - bank * 0.3, (sx < 0 ? 0.18 : -0.18) + bank + roll);
+        d.fl.scale.setScalar(0.14 + 0.25 * ws + 0.12 * boost + 0.03 * Math.sin(tt * 23 + ph));
+        const gap = 0.05 * (1 + ws * 4 + boost * 1.5); d.trail.forEach(tr => { tr.position.z = 0.22 + tr.userData.j * gap; tr.material.opacity = (0.45 + 0.3 * ws) * (1 - tr.userData.j / 7) * (0.8 + 0.2 * Math.sin(tt * 30 + tr.userData.j)); }); };
+      place(SHIP_O, -0.6, -0.48, 3.6, 0); place(SHIP_H, 0.62, -0.38, 3.9, 2); } }
   const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   streak.uniforms.uWarp.value = w; streak.uniforms.uDir.value.copy(dir); speedLines(s.atm ? Math.max(w, 0.8 * Math.sin(Math.PI * Math.min(1, u * 1.05))) : s.oops ? (u < 0.66 ? 0.55 : -0.9 * Math.sin(Math.min(1, (u - 0.66) / 0.34) * Math.PI)) : w);
   sky0.position.copy(camera.position);
