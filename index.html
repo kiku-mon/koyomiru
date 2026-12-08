@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.330';
+    const APP_VERSION = 'v0.99.331';
   const APP_LAST_UPDATED = '2026-11-30'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -22703,6 +22703,7 @@ function renderTodoList() {
           myDeck: '🎴 マイデッキ',
           guildLicense: '📜 ギルド',
           stamp: '🔖 スタンプ',
+          kaguraStamp: '⛩ 神楽の御朱印',   // v0.99.331
           quiz: '❓ クイズ',
           deepfocus: '🎯 深考',
           singleDeepFocus: '🎯 単発深考',
@@ -38911,7 +38912,8 @@ function saveMsbEdit() {
             deepfocus:   function(t) { return [t.title||t.text||'', t.date||'']; },
             singleDeepFocus: function(t) { return [t.title||t.text||'', t.date||'']; },
             scratch:     function(t) { return [t.text||'', t.date||'', t.createdAt||'']; },
-            quiz:        function(t) { return [t.title||t.text||'']; }
+            quiz:        function(t) { return [t.title||t.text||'']; },
+            kaguraStamp: function(t) { return [String(t.rank)]; }   // v0.99.331: 神楽の御朱印は段ごとに1つ
             // 検出対象外（明示的にnull）：audio/photo/myDeck/deckHistory/guildLicense/dailyStatus/family
           };
           function _getContentDupeKey(t) {
@@ -42611,6 +42613,8 @@ window._repairCloudCalendarIds();
     const KEY_WHITELIST = new Set([
       // コアデータ
       'allTasks', 'allSettings', 'deletedTaskIds', 'pendingDeletions', 'koyomiHidden', 'moneyLineHidden',
+      // v0.99.331: 神楽の受け渡し箱（本体が取り込んだら空にする）と、その移し替えの印。神楽ページだけが使う端末ごとのキーもここで許可
+      'koyomiKaguraOutbox', 'mig_kagura_ssot_v1', 'koyomiKaguraProg3', 'koyomiKaguraLog3',
       // v0.45.2076: 起動のたびに「未知のキー」と警告が出ていた6件。
       // 実害は無いが、本物の異常が紛れて見えなくなる。見張りは静かでなければ働かない。
       'koyomiru_visitor_id', 'koyomiru_dev_visitor', 'koyomiruSplashSeen',
@@ -76399,42 +76403,57 @@ async function unifiedPushSettings() {
   return r;
 }
 window.unifiedPushSettings = unifiedPushSettings;
-// ===== v0.99.330: 共感神楽の進み具合を、アカウントの設定にのせて同期する =====
-// 【権威】2026-12-08 きくモンさん「PCとスマホで同期しない仕様はおかしい。はじめからに戻っている」
-// → 神楽（/kagura/）は同じサイトの別ページで、進み具合をこの端末の localStorage にだけ持っていた。
-//   こよみる本体が開くたびに、localStorage と allSettings.kagura（＝既存の設定同期 koyomiru_user_settings にのる）を「減らない向き」で合わせる。
-//   御朱印＝両方を足し合わせ（日付は先にあった方）／開いた段＝大きい方／六人要・型の札を覚えた＝どちらかで済んでいれば済み。
-//   やりかけの舞・稽古の記録（書いた文が入る）は端末ごとのまま。
-var KAGURA_SYNC_FLAGS = ['koyomiKaguraRoku', 'koyomiKaguraGcon2', 'koyomiKaguraAcon1'];
-function koyomiKaguraSyncMerge() {
-  if (window._isTesting || window._smokeTestRunning) return false;
-  if (window._viewOnlyBackup || window._viewOnlyPending) return false;
-  var cloud = (allSettings && allSettings.kagura && typeof allSettings.kagura === 'object') ? allSettings.kagura : {};
-  var ls = {}; try { ls = JSON.parse(localStorage.getItem('koyomiKaguraStamps') || '{}') || {}; } catch (e) { ls = {}; }
-  var cs = (cloud.stamps && typeof cloud.stamps === 'object') ? cloud.stamps : {};
-  var stamps = {}; Object.keys(cs).forEach(function(k){ if (/^\d+$/.test(k) && cs[k]) stamps[k] = String(cs[k]).slice(0, 20); });
-  Object.keys(ls).forEach(function(k){ if (/^\d+$/.test(k) && ls[k] && !stamps[k]) stamps[k] = String(ls[k]).slice(0, 20); });
-  var llv = 0; try { llv = +localStorage.getItem('koyomiKaguraLv') || 0; } catch (e) {}
-  var lv = Math.max(llv, +cloud.lv || 0);
-  var flags = {}; KAGURA_SYNC_FLAGS.forEach(function(f){ var on = false; try { on = localStorage.getItem(f) === '1'; } catch (e) {} if (on || (cloud.flags && cloud.flags[f])) flags[f] = 1; });
-  var merged = { stamps: stamps, lv: lv, flags: flags };
-  // 端末へ
-  try {
-    if (JSON.stringify(stamps) !== JSON.stringify(ls)) localStorage.setItem('koyomiKaguraStamps', JSON.stringify(stamps));
-    if (lv && lv !== llv) localStorage.setItem('koyomiKaguraLv', String(lv));
-    Object.keys(flags).forEach(function(f){ localStorage.setItem(f, '1'); });
-  } catch (e) {}
-  // クラウドへ（変わったときだけ）
-  var empty = !Object.keys(stamps).length && !lv && !Object.keys(flags).length;
-  if (!empty && JSON.stringify(merged) !== JSON.stringify({ stamps: cs, lv: +cloud.lv || 0, flags: cloud.flags || {} })) {
-    allSettings.kagura = merged;
-    try { saveAllSettings(); } catch (e) {}
-    return true;
-  }
-  return false;
+// ===== v0.99.331: 共感神楽の進み具合（SSOT） =====
+// 【権威】2026-12-08 きくモンさん「PCとスマホで同期しない仕様はおかしい」「allSettingsかallTasksかその他で、DB設計を指定するはず。SSOTで」「全件調査して、SSOTを厳守したい」
+// 正（唯一）：
+//   御朱印＝allTasks の kind:'kaguraStamp'（1段1件。rank＝段の番号、stampedOn＝押した日）。記録1件ずつ同期されるので、端末どうしで自然に足し合わさる
+//   印＝allSettings.flags.kagura（roku＝六人要がひらいた、gcon／acon＝謝罪／ありがとうの型の札を覚えた）
+//   開いた段＝御朱印から計算する（保存しない＝正を2つ作らない）
+// 神楽のページ（/kagura/）は別ページなので、allTasks・allSettings を読むだけ。新しい御朱印・印は「受け渡し箱」（localStorage 'koyomiKaguraOutbox'）に置き、
+// 本体がここで、唯一の保存口（saveAllTasks／saveAllSettings）を通して取り込む（第4条・第41条）。
+// 端末ごとのまま（わざと）：やりかけの舞・稽古の記録（書いた文が入る）・「もう一度」で出す場面の順番
+var KAGURA_OUTBOX = 'koyomiKaguraOutbox';
+function _kaguraOutboxRead() { try { var b = JSON.parse(localStorage.getItem(KAGURA_OUTBOX) || '{}') || {}; return { stamps: Array.isArray(b.stamps) ? b.stamps : [], flags: (b.flags && typeof b.flags === 'object') ? b.flags : {} }; } catch (e) { return { stamps: [], flags: {} }; } }
+function koyomiKaguraImport() {
+  if (window._isTesting || window._smokeTestRunning) return 0;
+  if (window._viewOnlyBackup || window._viewOnlyPending) return 0;
+  var box = _kaguraOutboxRead();
+  if (!box.stamps.length && !Object.keys(box.flags).length) return 0;
+  var have = {}; (allTasks || []).forEach(function(t) { if (t && t.kind === 'kaguraStamp') have[t.rank] = true; });
+  var now = new Date().toISOString(), added = 0;
+  box.stamps.forEach(function(x) {
+    var r = x ? Math.floor(+x.rank) : NaN; if (!(r >= 0 && r < 40) || have[r]) return; have[r] = true;
+    var at = (x && typeof x.at === 'string' && /^\d{4}-/.test(x.at)) ? x.at : now;
+    allTasks.push({ id: generateTaskId(), kind: 'kaguraStamp', rank: r, stampedOn: String((x && x.on) || '').slice(0, 20), createdAt: at, updatedAt: now });
+    added++;
+  });
+  if (added) saveAllTasks();
+  if (!allSettings.flags || typeof allSettings.flags !== 'object') allSettings.flags = {};
+  var cur = Object.assign({}, allSettings.flags.kagura || {}), fch = false;
+  ['roku', 'gcon', 'acon'].forEach(function(k) { if (box.flags[k] && !cur[k]) { cur[k] = 1; fch = true; } });
+  if (fch) { allSettings.flags.kagura = cur; saveAllSettings(); }
+  try { localStorage.removeItem(KAGURA_OUTBOX); } catch (e) {}
+  return added + (fch ? 1 : 0);
 }
-window.koyomiKaguraSyncMerge = koyomiKaguraSyncMerge;
-setTimeout(function(){ try { koyomiKaguraSyncMerge(); } catch (e) {} }, 4000);
+window.koyomiKaguraImport = koyomiKaguraImport;
+// 古い置き場（神楽ページ自身のキー、v0.99.330 の allSettings.kagura）を、一度だけ受け渡し箱へ移して消す（第48条：addMigration 経由）
+function _kaguraLegacyToOutbox() {
+  var box = _kaguraOutboxRead(), seen = {};
+  box.stamps.forEach(function(x) { if (x) seen[x.rank] = true; });
+  var add = function(rank, on) { rank = Math.floor(+rank); if (rank >= 0 && rank < 40 && !seen[rank]) { seen[rank] = true; box.stamps.push({ rank: rank, on: String(on || '').slice(0, 20) }); } };
+  try { var ls = JSON.parse(localStorage.getItem('koyomiKaguraStamps') || '{}') || {}; Object.keys(ls).forEach(function(k) { if (/^\d+$/.test(k) && ls[k]) add(k, ls[k]); }); } catch (e) {}
+  try { if (allSettings.kagura && allSettings.kagura.stamps) Object.keys(allSettings.kagura.stamps).forEach(function(k) { if (/^\d+$/.test(k)) add(k, allSettings.kagura.stamps[k]); }); } catch (e) {}
+  var F = { roku: 'koyomiKaguraRoku', gcon: 'koyomiKaguraGcon2', acon: 'koyomiKaguraAcon1' };
+  Object.keys(F).forEach(function(f) { var on = false; try { on = localStorage.getItem(F[f]) === '1'; } catch (e) {} if (on || (allSettings.kagura && allSettings.kagura.flags && allSettings.kagura.flags[F[f]])) box.flags[f] = 1; });
+  localStorage.setItem(KAGURA_OUTBOX, JSON.stringify(box));
+  ['koyomiKaguraStamps', 'koyomiKaguraLv', 'koyomiKaguraRoku', 'koyomiKaguraGcon2', 'koyomiKaguraAcon1'].forEach(function(k) { try { localStorage.removeItem(k); } catch (e) {} });
+  if (allSettings.kagura) { delete allSettings.kagura; saveAllSettings(); }
+}
+setTimeout(function() {
+  if (window._isTesting || window._smokeTestRunning || window._viewOnlyBackup || window._viewOnlyPending) return;
+  try { addMigration('mig_kagura_ssot_v1', _kaguraLegacyToOutbox); } catch (e) {}
+  try { koyomiKaguraImport(); } catch (e) {}
+}, 3000);
 // プル：クラウドの設定を取得し、除外パス以外を現在のallSettingsへ後勝ちでマージ
 async function unifiedPullSettings() {
   // v0.46.37: 見るだけの間は設定を取り込まない。
@@ -76493,7 +76512,6 @@ async function unifiedPullSettings() {
     var _localNewerCals = 0;
     try { if (allSettings.calendar && Array.isArray(allSettings.calendar.list)) _localNewerCals = koyomiMergeCalendarsByTime(allSettings.calendar.list, _localCalsById); } catch (eMc) {}
     saveAllSettings(true); // v0.45.1368: プル経由のためskipCloudSync=trueで再アップロード予約なし
-    setTimeout(function(){ try { koyomiKaguraSyncMerge(); } catch (eKg) {} }, 500);   // v0.99.330: 神楽の進み具合を、端末へ合わせる（減らない向き）
     // v0.45.1369: 【権威】2026-07-22、メインカレンダーの選択が「（他端末のカレンダー）」
     // というプレースホルダーのまま残る事故が実際に発生した。原因は、UI描画が参照する
     // グローバル変数calendarsが、allSettings.calendar.listへの「参照」を保持しているだけで、
