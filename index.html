@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.422';
+    const APP_VERSION = 'v0.99.423';
   const APP_LAST_UPDATED = '2026-12-13'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -6793,6 +6793,14 @@ function _showInviteWelcome() {
   if (window._isTesting) {
     var _s = document.getElementById('ycSplash');
     if (_s) _s.style.display = 'none';
+    return;
+  }
+  // v0.99.423: こよみるONEの申し込み（Stripe）から戻ったときは、夜空も風だよりも出さない。
+  // 目的は「申し込めたか」を知ることの一点。結果の窓（_koyomiOneAfterLogin）の邪魔になる。
+  // koyomiruSplashSeen は立てないので、初めての人は、あとで普通に開いたときに一度だけ見られる。
+  if (/[?&]one=(done|back)(&|$)/.test(location.search)) {
+    var _sOne = document.getElementById('ycSplash');
+    if (_sOne && _sOne.parentNode) _sOne.parentNode.removeChild(_sOne);
     return;
   }
 
@@ -81345,14 +81353,17 @@ function _koyomiOneAfterLogin() {
   var q = '';
   try { var u = new URL(location.href); q = u.searchParams.get('one') || ''; if (q) { u.searchParams.delete('one'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } } catch (e) {}
   var toast = function(m, t) { if (typeof showToast === 'function') showToast(m, { type: t || 'info' }); };
-  if (q === 'back') toast('お申し込みは完了していません。お金はかかっていません');
+  // v0.99.423: 【権威】2026-12-13「決済が成功したかどうかも分からずにいきなり…飛ばされたからビビった。そこ直さないとね」
+  //   → 戻ってきたら、起動の演出は出さず（上の起動の処理で止める）、結果を窓ではっきり見せる。トーストだけにしない
+  var box = function(m) { var show = function() { showChoiceModal({ title: m.title, desc: m.desc, buttons: [{ label: 'OK', style: 'primary' }] }); }; if (typeof whenStartupClear === 'function') whenStartupClear(show); else show(); };
+  if (q === 'back') { box(_koyomiOneReturnMessage('back', null)); return; }
   if (q === 'done') {
     toast('お申し込みを確かめています…');
     var tries = 0;
     var poll = function() {
       koyomiOneLoad().then(function(st) {
-        if (st && (st.status === 'trialing' || st.status === 'active')) { toast('✨ こよみるONEへようこそ。' + _koyomiOneStatusText(st), 'success'); koyomiOneRenderArea(); return; }
-        if (++tries < 8) setTimeout(poll, 2500); else toast('反映に少し時間がかかっています。しばらくしてから、設定の「こよみるONE」でご確認ください', 'warn');
+        if (st && (st.status === 'trialing' || st.status === 'active')) { koyomiOneRenderArea(); box(_koyomiOneReturnMessage('done', st)); return; }
+        if (++tries < 8) setTimeout(poll, 2500); else box(_koyomiOneReturnMessage('slow', null));
       });
     };
     poll(); return;
@@ -81368,6 +81379,14 @@ function _koyomiOneAfterLogin() {
   });
 }
 window._koyomiOneAfterLogin = _koyomiOneAfterLogin;
+// v0.99.423: 申し込みから戻ったときの窓の言葉（done：確かめられた／slow：まだ届かない／back：やめて戻った）
+function _koyomiOneReturnMessage(kind, st) {
+  if (kind === 'back') return { title: 'お申し込みは完了していません', desc: 'お金はかかっていません。また申し込むときは、設定の「こよみるONE」からどうぞ。' };
+  if (kind === 'slow') return { title: 'お申し込みを確かめています', desc: 'Stripeからの知らせが、まだ届いていません。少し待ってから、設定の「こよみるONE」でご確認ください。二重に申し込む必要はありません。' };
+  if (st && st.status === 'trialing' && !st.cancel_at_period_end) return { title: '✨ こよみるONEのお試しが始まりました', desc: 'お申し込みは完了しています。' + _koyomiOneMD(st.trial_end) + 'までは無料で、そのあと月' + KOYOMI_ONE_PRICE + '円になります。<br>お試し中にやめれば、お金はかかりません（設定の「こよみるONE」からいつでも）。' };
+  return { title: '✨ こよみるONEへようこそ', desc: 'お申し込みは完了しています。いまの状態：' + _koyomiOneStatusText(st) };
+}
+window._koyomiOneReturnMessage = _koyomiOneReturnMessage;
 // お知らせの中身（出さないときは null）
 function _koyomiOneNotice(st, now) {
   if (!st) return null;
@@ -113267,6 +113286,21 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        }
        _x830.length === 0 ? ok('ST-830: 💹きくモン指数のカード（指数・前日比・線・今日の100円・各銘柄の動き・準備中・読めない日）') : ng('ST-830: きくモン指数のカード', _x830.join(','));
      } catch (e) { ng('ST-830: 例外', e.message); }
+     // ===== ST-831: こよみるONEの申し込みから戻ったら、演出を出さずに結果を窓で見せる（v0.99.423） =====
+     // 【権威】2026-12-13「決済が成功したかどうかも分からずにいきなり…飛ばされたからビビった。そこ直さないとね」
+     try {
+       var _x831 = [];
+       var _d831 = _koyomiOneReturnMessage('done', { status: 'trialing', trial_end: '2026-12-27T11:08:19Z', cancel_at_period_end: false });
+       if (!/お試しが始まりました/.test(_d831.title) || !/完了しています/.test(_d831.desc) || !/12月27日まで.*無料/.test(_d831.desc) || !/月480円/.test(_d831.desc) || !/お金はかかりません/.test(_d831.desc)) _x831.push('お試し');
+       var _a831 = _koyomiOneReturnMessage('done', { status: 'active', current_period_end: '2027-01-27T00:00:00Z' });
+       if (!/ようこそ/.test(_a831.title) || !/完了しています/.test(_a831.desc)) _x831.push('有料');
+       if (!/完了していません/.test(_koyomiOneReturnMessage('back', null).title) || !/お金はかかっていません/.test(_koyomiOneReturnMessage('back', null).desc)) _x831.push('戻る');
+       if (!/二重に申し込む必要はありません/.test(_koyomiOneReturnMessage('slow', null).desc)) _x831.push('遅い');
+       var _src831 = _koyomiOneAfterLogin.toString();
+       if (!/whenStartupClear/.test(_src831) || !/showChoiceModal/.test(_src831) || /ようこそ。' \+/.test(_src831)) _x831.push('窓で出していない');
+       if (document.documentElement.innerHTML.indexOf('こよみるONEの申し込み（Stripe）' + 'から戻ったときは、夜空も風だよりも出さない') < 0) _x831.push('起動の演出を止めていない');
+       _x831.length === 0 ? ok('ST-831: こよみるONEの申し込みから戻ったら、起動の演出は出さず、結果（お試しの終わる日・月480円・やめればお金はかからない／未完了／確かめ中）を窓ではっきり見せる') : ng('ST-831: 戻ったときの見せ方が違う', _x831.join(','));
+     } catch (e) { ng('ST-831: 例外', e.message); }
      // ===== ST-812: 直接開けるページ（/tokushoho/ ・ /terms/ ・ /privacy/）の中身が、この画面の文書と同じ（v0.99.421） =====
      // 【権威】2026-12-13 スクリプトを動かさない読み方（Stripeの審査・検索）でも本文が読めるよう、3ページは本文を入れて書き出してある。
      // 文書を直したのに書き出し直していないと、ここで「違う」と出る（直し方：node tools/build-legal.js）
