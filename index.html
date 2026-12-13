@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.421';
+    const APP_VERSION = 'v0.99.422';
   const APP_LAST_UPDATED = '2026-12-13'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -67140,6 +67140,55 @@ function _koyomiInvestDetail(r, esc, y) {
 }
 window._koyomiInvestDetail = _koyomiInvestDetail;
 
+// ===== v0.99.422: 💹 きくモン指数（毎朝の記録を読むだけ） =====
+// 【権威】2026-12-13 きくモンさん「毎日通知してもいい…毎日にしよっか」「値動きも見たい」「大体その方向でいい」「とりあえず作ってもらいたい」
+//   指数の中身の正は台帳（長期の判断）。毎朝7時半にサーバー（notify-send op=daily）が値段を取り、koyomiru_invest_daily に1行書いて通知する
+//   画面は読むだけ。AIは使わない。買えなかった日は記録も表示もしない（責めない）
+function _koyomiInvestDailyFetch() {
+  if (!window.supabaseClient || window._smokeTestRunning || window._isTesting) return Promise.resolve(null);
+  return window.supabaseClient.from('koyomiru_invest_daily').select('day,level,change_pct,members,pick_code,pick_name,priced')
+    .order('day', { ascending: false }).limit(60)
+    .then(function(r) { return (r && !r.error && Array.isArray(r.data)) ? r.data : null; }, function() { return null; });
+}
+function _koyomiInvestPct(v) { return (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%'; }
+function koyomiInvestIndexHtml(days, esc) {
+  if (!Array.isArray(days)) return '';   // 読めなかったときは出さない（台帳はそのまま見られる）
+  var box = 'margin-top:12px;padding:12px;border-radius:12px;background:#eef5e8;';
+  if (!days.length) return '<div data-iv-index style="' + box + '"><div style="font-weight:800;color:#2f6b2f;">🧭 きくモン指数</div>' +
+    '<div style="font-size:0.82em;color:#5f6f52;margin-top:4px;">毎朝7時半に、長期の候補の値動きと「今日の100円」を通知します。最初の通知のあと、ここに出ます</div></div>';
+  var d = days[0], md = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.day || '');
+  var when = md ? (+md[2]) + '月' + (+md[3]) + '日' : esc(d.day);
+  var h = '<div data-iv-index style="' + box + '">' +
+    '<div style="display:flex;justify-content:space-between;gap:8px;"><span style="font-weight:800;color:#2f6b2f;">🧭 きくモン指数</span><span style="font-size:0.78em;color:#7a8a6a;">' + when + 'の朝</span></div>';
+  if (d.level != null) {
+    var chg = d.change_pct;
+    h += '<div style="display:flex;align-items:baseline;gap:10px;margin-top:2px;"><span data-iv-level style="font-size:1.6em;font-weight:800;color:#2f4a22;">' + Number(d.level).toFixed(1) + '</span>' +
+      '<span data-iv-change style="font-weight:700;color:' + (chg == null ? '#7a8a6a' : chg >= 0 ? '#2f6b2f' : '#b3261e') + ';">' + (chg == null ? 'この日から開始' : (chg === 0 ? '±0.0%' : _koyomiInvestPct(chg))) + '</span></div>';
+    var pts = days.filter(function(x) { return x && x.level != null; }).slice().reverse();
+    if (pts.length >= 2) {
+      var lv = pts.map(function(x) { return Number(x.level); }), lo = Math.min.apply(null, lv), hi = Math.max.apply(null, lv), W = 220, H = 40;
+      var path = lv.map(function(v, i) { return (i * W / (lv.length - 1)).toFixed(1) + ',' + (hi === lo ? H / 2 : (H - 3 - (v - lo) / (hi - lo) * (H - 6))).toFixed(1); }).join(' ');
+      h += '<svg data-iv-spark viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:40px;margin-top:4px;" aria-label="指数の動き"><polyline points="' + path + '" fill="none" stroke="#4f7a3a" stroke-width="2" stroke-linejoin="round"/></svg>';
+    }
+    h += '<div style="font-size:0.75em;color:#7a8a6a;">長期の候補を同じ割合で持ったときの動き（最初の日＝100・米国株は円で計算）</div>';
+  } else {
+    h += '<div data-iv-noprice style="font-size:0.85em;color:#7a8a6a;margin-top:4px;">値動きは準備中です（値段の取り先の設定待ち）</div>';
+  }
+  if (d.pick_name) h += '<div data-iv-pick style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff;font-weight:700;color:#3d3326;">🪙 今日の100円：' + esc(d.pick_name) + '</div>' +
+    '<div style="font-size:0.75em;color:#7a8a6a;margin-top:3px;">買えない日があっても、そのままで大丈夫です</div>';
+  var mem = Array.isArray(d.members) ? d.members.slice() : [];
+  if (d.level != null && mem.length) {
+    mem.sort(function(a, b) { return (b.chg_pct == null ? -1e9 : b.chg_pct) - (a.chg_pct == null ? -1e9 : a.chg_pct); });
+    h += '<div data-iv-members style="margin-top:8px;font-size:0.82em;">' + mem.map(function(m) {
+      var c = m.chg_pct;
+      return '<div data-iv-member style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-top:1px dashed #d7e3cc;"><span>' + (m.market === 'US' ? '🇺🇸 ' : '') + esc(m.name || m.code || '') + '</span>' +
+        '<span style="white-space:nowrap;color:' + (c == null ? '#9a8f7a' : c >= 0 ? '#2f6b2f' : '#b3261e') + ';">' + (c == null ? '—' : _koyomiInvestPct(c)) + '</span></div>';
+    }).join('') + '<div style="font-size:0.85em;color:#9a8f7a;margin-top:2px;">右は前の取引日からの動き（その国のお金で）</div></div>';
+  }
+  return h + '</div>';
+}
+window.koyomiInvestIndexHtml = koyomiInvestIndexHtml;
+
 // v0.99.130【権威】2026-11-27「朝倉慶も足せ」「買いはしないでまずやって」→ A：レポートは買わない。YouTubeを見て書いたメモ（例「🗣朝倉 丸紅」）を拾う
 //   朝倉さんはファンドと同じ1票ではなく「参考の声」。名前だけで買う判断はしない（台帳に印を付けるだけ）
 function koyomiAsakuraMemos() {
@@ -67216,6 +67265,7 @@ function openKoyomiInvest(opt) {
       '<div data-iv-split style="margin-top:6px;font-size:0.85em;color:#4b3591;">🌳 長期 <b>' + y(Math.floor(moved * KOYOMI_INVEST_LONG_SHARE)) + '円</b>　⚡ 短期 <b>' + y(moved - Math.floor(moved * KOYOMI_INVEST_LONG_SHARE)) + '円</b><span style="color:#9a8f7a;">（7:3）</span></div>' +   // v0.99.131
     '</div>' +
 
+    '<div id="koyomiInvestIndex"></div>' +   // v0.99.422: きくモン指数
     '<div style="margin-top:14px;font-weight:700;font-size:0.92em;">台帳</div>' +
     '<div id="koyomiInvestRows" style="margin-top:6px;font-size:0.88em;color:#8a7f6a;">読み込んでいます…</div>' +
     '<div style="margin-top:12px;font-size:0.75em;color:#9a8f7a;line-height:1.6;">ここに並ぶ判断は、きくモンさん自身の運用のための記録です。最後に買うかどうかは、きくモンさんが決めます。</div>' +
@@ -67311,6 +67361,8 @@ function openKoyomiInvest(opt) {
     }).join('');
   };
   if (opt.rows !== undefined) paint({ rows: opt.rows }); else _koyomiInvestFetch().then(paint);
+  var paintIndex = function(days) { var ib = document.getElementById('koyomiInvestIndex'); if (ib) ib.innerHTML = koyomiInvestIndexHtml(days, esc); };   // v0.99.422
+  if (opt.daily !== undefined) paintIndex(opt.daily); else _koyomiInvestDailyFetch().then(paintIndex);
   return true;
 }
 window.openKoyomiInvest = openKoyomiInvest;
@@ -113176,6 +113228,45 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          ? ok('ST-809: 全体テストの最中は、起動のオープニング（今の空・宇宙船ツアー）を出さない。テストが途中でページごと移って止まらない')
          : ng('ST-809: 全体テストの最中にオープニングが動く', [window._storageSandboxReason, _left809].join(' / '));
      } catch (e) { ng('ST-809: 例外', e.message); }
+     // ===== ST-830: 💹きくモン指数のカード（v0.99.422） =====
+     // 【権威】2026-12-13「毎日にしよっか」「値動きも見たい」「とりあえず作ってもらいたい」。画面は毎朝の記録を読むだけ。買えなかった日は出さない
+     try {
+       var _x830 = [], _adm830 = window._koyomiruIsAdmin, _ov830;
+       try {
+         window._koyomiruIsAdmin = true;
+         openKoyomiInvest({ rows: [], daily: [] });
+         _ov830 = document.getElementById('koyomiInvestOverlay');
+         if (!_ov830 || !_ov830.querySelector('[data-iv-index]') || !/毎朝7時半/.test(_ov830.querySelector('[data-iv-index]').textContent)) _x830.push('空');
+         openKoyomiInvest({ rows: [], daily: [
+           { day: '2026-12-15', level: 103.33, change_pct: 3.33, pick_code: '2802', pick_name: 'テスト<script>味', priced: true,
+             members: [{ key: 'JP:4063', code: '4063', name: 'テスト化学', market: 'JP', chg_pct: -1.2 }, { key: 'US:V', code: 'V', name: 'テストカード', market: 'US', chg_pct: 2.5 }, { key: 'JP:2802', code: '2802', name: 'テスト味', market: 'JP', chg_pct: null }] },
+           { day: '2026-12-14', level: 100, change_pct: null, members: [], priced: true }
+         ] });
+         _ov830 = document.getElementById('koyomiInvestOverlay');
+         var _ix830 = _ov830 && _ov830.querySelector('[data-iv-index]');
+         if (!_ix830) _x830.push('カードなし');
+         else {
+           if (_ix830.querySelector('[data-iv-level]').textContent !== '103.3') _x830.push('指数');
+           if (_ix830.querySelector('[data-iv-change]').textContent !== '+3.3%') _x830.push('前日比');
+           if (!/12月15日の朝/.test(_ix830.textContent)) _x830.push('日付');
+           if (!_ix830.querySelector('[data-iv-spark]')) _x830.push('線');
+           if (!/今日の100円：テスト<script>味/.test(_ix830.querySelector('[data-iv-pick]').textContent) || _ix830.querySelector('script')) _x830.push('名前を文字で');
+           var _mm830 = _ix830.querySelectorAll('[data-iv-member]');
+           if (_mm830.length !== 3 || !/テストカード/.test(_mm830[0].textContent) || !/\+2\.5%/.test(_mm830[0].textContent) || !/-1\.2%/.test(_mm830[1].textContent) || !/—/.test(_mm830[2].textContent)) _x830.push('並び');
+           if (/買えなかった|サボ|連続/.test(_ix830.textContent)) _x830.push('責める言葉');
+         }
+         openKoyomiInvest({ rows: [], daily: [{ day: '2026-12-15', level: null, change_pct: null, members: [], pick_code: '2802', pick_name: 'テスト味', priced: false }] });
+         _ov830 = document.getElementById('koyomiInvestOverlay');
+         if (!_ov830.querySelector('[data-iv-noprice]') || !_ov830.querySelector('[data-iv-pick]') || _ov830.querySelector('[data-iv-members]')) _x830.push('準備中');
+         openKoyomiInvest({ rows: [], daily: null });
+         _ov830 = document.getElementById('koyomiInvestOverlay');
+         if (_ov830.querySelector('[data-iv-index]')) _x830.push('読めない日は出さない');
+       } finally {
+         window._koyomiruIsAdmin = _adm830;
+         var _c830 = document.getElementById('koyomiInvestOverlay'); if (_c830) _c830.remove();
+       }
+       _x830.length === 0 ? ok('ST-830: 💹きくモン指数のカード（指数・前日比・線・今日の100円・各銘柄の動き・準備中・読めない日）') : ng('ST-830: きくモン指数のカード', _x830.join(','));
+     } catch (e) { ng('ST-830: 例外', e.message); }
      // ===== ST-812: 直接開けるページ（/tokushoho/ ・ /terms/ ・ /privacy/）の中身が、この画面の文書と同じ（v0.99.421） =====
      // 【権威】2026-12-13 スクリプトを動かさない読み方（Stripeの審査・検索）でも本文が読めるよう、3ページは本文を入れて書き出してある。
      // 文書を直したのに書き出し直していないと、ここで「違う」と出る（直し方：node tools/build-legal.js）
