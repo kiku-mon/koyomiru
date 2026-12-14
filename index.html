@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.461 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.462 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -270,7 +270,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.461';
+    const APP_VERSION = 'v0.99.462';
   const APP_LAST_UPDATED = '2026-12-14'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68230,7 +68230,7 @@ function koyomiKakomonQueue(questions, stats, mode) {
 }
 // ---- v0.99.431: 続きから・今日の目標・一覧 ----
 var KOYOMI_KAKOMON_FLASH_MS = 2600;    // 正解の表示を出しておく長さ（解説・取り消すを押せるように少し長め）
-var KOYOMI_KAKOMON_GOAL_CHOICES = [5, 10, 20, 30];
+var KOYOMI_KAKOMON_GOAL_CHOICES = [5, 10, 20, 30, 50];   // v0.99.460: 50（一気にかえせる大きい目標）も選べる
 function _koyomiKakomonUsable(questions) {
   return (questions || []).filter(function(q) { return q && q.id && q.law_status !== 'retired' && typeof q.answer === 'boolean'; })
     .slice().sort(function(a, b) { return (a.sort || 0) - (b.sort || 0); });
@@ -68617,6 +68617,20 @@ function koyomiKakomonEgg(records, goalLog, today) {
   var hatched = pts >= KOYOMI_KAKOMON_EGG_HATCH, gap = last && today ? Math.max(0, _kkDayDiff(last, today)) : 0;
   var mood = !hatched || gap < 3 ? '' : gap >= 8 ? 'weak2' : gap >= 6 ? 'weak1' : 'sulk';
   return { pts: pts, stage: stage, hatched: hatched, size: _kkEggSize(pts), gap: gap, mood: mood, farewell: farewell, gen: gen.no, name: koyomiKakomonDinoName(gen.no), memorials: mem };
+}
+// v0.99.460【権威】2026-12-14「あと何問で変えるかって目安に出した方がよくないですか。そうすると目標を大きくしてどんどんやってくれるかもしれない」
+//   → 育成ゲームの「次の変化までが見える」。かえるまで／次の大きさまで、あといくつ（純粋な関数）
+function koyomiKakomonEggLeft(egg) {
+  if (!egg) return { kind: '', n: 0 };
+  if (!egg.hatched) return { kind: 'hatch', n: Math.max(0, KOYOMI_KAKOMON_EGG_HATCH - egg.pts) };
+  if (egg.size >= 5) return { kind: '', n: 0 };
+  return { kind: 'grow', n: Math.max(0, KOYOMI_KAKOMON_EGG_HATCH + egg.size * KOYOMI_KAKOMON_EGG_GROW - egg.pts) };
+}
+// 今日の目標を n にしてやりきったら、かえるか（今日の分を除いた育ち具合に n を足す。純粋な関数）
+function koyomiKakomonEggHatchesWith(records, goalLog, today, n) {
+  var rs = (records || []).filter(function(r) { return !r || String(r.study_date || '') !== today; });
+  var base = koyomiKakomonEgg(rs, goalLog, today);
+  return !base.hatched && n > 0 && base.pts + n >= KOYOMI_KAKOMON_EGG_HATCH;
 }
 function koyomiKakomonEggSulky(egg) { return !!(egg && egg.hatched && egg.mood); }   // すねている・元気がない（答えると「おかえり！」）
 function _koyomiKakomonNameHtml(st) {
@@ -69505,11 +69519,14 @@ function _koyomiKakomonGoalHtml(st) {
 }
 // 今日は何問？（開いたとき1日1回。チップで選ぶだけ）
 function _koyomiKakomonGoalAskHtml(st) {
+  var today = _koyomiKakomonToday(st), recs = _koyomiKakomonAllRecords(st), log = koyomiKakomonGoalLog(), el = koyomiKakomonEggLeft(st.egg);
   var col = st.color, chip = function(n, label) {
-    return '<button type="button" data-kk-goalset="' + n + '" style="min-height:36px;min-width:52px;padding:4px 12px;border-radius:999px;border:none;background:' + (n ? col.accent + ';color:#fff;' : 'rgba(255,255,255,0.8);color:' + col.accent + ';') + 'font-weight:800;font-size:1em;cursor:pointer;font-family:inherit;">' + label + '</button>';
+    var hatch = n > 0 && koyomiKakomonEggHatchesWith(recs, log, today, n);   // v0.99.460: この目標でかえる
+    return '<button type="button" data-kk-goalset="' + n + '"' + (hatch ? ' data-kk-goalhatch' : '') + ' style="min-height:36px;min-width:52px;padding:4px 12px;border-radius:999px;border:' + (hatch ? '2px solid #f2c14e' : 'none') + ';background:' + (n ? col.accent + ';color:#fff;' : 'rgba(255,255,255,0.8);color:' + col.accent + ';') + 'font-weight:800;font-size:1em;cursor:pointer;font-family:inherit;line-height:1.2;">' + label + (hatch ? '<span style="display:block;font-size:0.68em;color:#ffe08a;">かえる！</span>' : '') + '</button>';
   };
   return '<div data-kk-goalask style="width:100%;max-width:520px;text-align:center;color:' + col.accent + ';margin-bottom:10px;">' +
     '<div style="font-weight:800;margin-bottom:6px;">今日は何問やる？</div>' +
+    (el.kind === 'hatch' ? '<div data-kk-goalegg style="font-size:0.82em;font-weight:700;margin:-2px 0 8px;color:#3f7a35;">たまごがかえるまで、あと' + el.n + '。やりきった目標の数だけ育ちます</div>' : '') +
     '<div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;">' + KOYOMI_KAKOMON_GOAL_CHOICES.map(function(n) { return chip(n, n + '問'); }).join('') + chip(0, '決めない') + '</div></div>';
 }
 // 一覧：章ごとに番号と自分の○×。押すとそこから
@@ -69549,8 +69566,14 @@ function _koyomiKakomonRecHtml(st, q, stats) {
   if (!st || !q) return { rec: '', panel: '' };
   var col = st.color, w = window.innerWidth >= 760 ? 520 : 400, share = koyomiKakomonShare((stats || {})[q.id]);
   var recWord = !share ? 'はじめて' : (share.last === 'o' ? '前回 正解' : '前回 まちがい') + '・' + share.n + '回';
+  var eggPill = '', el = koyomiKakomonEggLeft(st.egg);
+  if (el.kind) {
+    var g = koyomiKakomonGoalFor(_koyomiKakomonToday(st)), done = _koyomiKakomonTodayNow(st);
+    var plus = el.kind === 'hatch' && g && g.n > 0 && done < g.n ? '（今日 +' + g.n + '）' : '';
+    eggPill = '<span data-kk-eggleft style="border-radius:999px;padding:4px 12px;font-weight:800;font-size:0.82em;white-space:nowrap;background:rgba(255,255,255,0.8);color:#3f7a35;">' + (el.kind === 'hatch' ? 'かえるまで あと' : '大きくなるまで あと') + el.n + plus + '</span>';
+  }
   return {
-    rec: '<button type="button" data-kk-rec aria-expanded="' + !!st.recOpen + '" aria-label="自分のこれまで" style="border:none;border-radius:999px;padding:4px 12px;cursor:pointer;font-family:inherit;font-weight:800;font-size:0.82em;white-space:nowrap;background:' + (!share ? 'rgba(255,255,255,0.8);color:' + col.accent : share.last === 'o' ? '#e3f3e8;color:#2f7a45' : '#fbe7e4;color:#a8392f') + ';">' + recWord + (share ? ' <span style="opacity:0.7;">' + (st.recOpen ? '▲' : '▼') + '</span>' : '') + '</button>',
+    rec: '<span style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;">' + '<button type="button" data-kk-rec aria-expanded="' + !!st.recOpen + '" aria-label="自分のこれまで" style="border:none;border-radius:999px;padding:4px 12px;cursor:pointer;font-family:inherit;font-weight:800;font-size:0.82em;white-space:nowrap;background:' + (!share ? 'rgba(255,255,255,0.8);color:' + col.accent : share.last === 'o' ? '#e3f3e8;color:#2f7a45' : '#fbe7e4;color:#a8392f') + ';">' + recWord + (share ? ' <span style="opacity:0.7;">' + (st.recOpen ? '▲' : '▼') + '</span>' : '') + '</button>' + eggPill + '</span>',
     panel: '<div data-kk-recpanel style="width:100%;max-width:' + w + 'px;color:' + col.accent + ';margin-top:6px;' + (st.recOpen && share ? '' : 'display:none;') + '">' + _koyomiKakomonBar(share, col) + '</div>'
   };
 }
@@ -115379,10 +115402,16 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _txt = function(sel) { var e = _ov && _ov.querySelector(sel); return e ? e.textContent : ''; };
        // 続きから：昨日 問1 まで解いた → 問2 から。今日の目標をまだ決めていないので聞く
        if (!/テストの問2/.test(_txt('[data-kk-card]')) || !_ov.querySelector('[data-kk-goalask]')) _x.push('open-resume-ask');
+       // v0.99.460: かえるまで、あといくつ。目標のチップに「かえる！」
+       var _L = koyomiKakomonEggLeft;
+       if (_L({ hatched: false, pts: 10, size: 1 }).n !== 40 || _L({ hatched: false, pts: 10 }).kind !== 'hatch' || _L({ hatched: true, pts: 60, size: 1 }).kind !== 'grow' || _L({ hatched: true, pts: 60, size: 1 }).n !== 90 || _L({ hatched: true, pts: 600, size: 5 }).kind !== '') _x.push('egg-left');
+       if (!koyomiKakomonEggHatchesWith([], {}, '2026-12-14', 50) || koyomiKakomonEggHatchesWith([], {}, '2026-12-14', 30)) _x.push('egg-hatch-with');
+       if (!_ov.querySelector('[data-kk-goalset="50"][data-kk-goalhatch]') || _ov.querySelector('[data-kk-goalset="5"][data-kk-goalhatch]') || !/あと50/.test(_txt('[data-kk-goalegg]'))) _x.push('goal-hatch-mark');
        var _g = _ov.querySelector('[data-kk-goalset="5"]'); if (_g) _g.click();
        await _w(20);
        var _gs = allSettings.study.kakomonGoal;
        if (!_gs || _gs.date !== '2026-12-14' || _gs.n !== 5 || _ov.querySelector('[data-kk-goalask]') || !/あと5問/.test(_txt('[data-kk-goal]'))) _x.push('goal-set:' + _txt('[data-kk-goal]'));
+       if (!/かえるまで あと50（今日 \+5）/.test(_txt('[data-kk-flashwrap] [data-kk-eggleft]'))) _x.push('egg-pill:' + _txt('[data-kk-eggleft]'));
        // 上の数を押すと、目標を選び直せる（ここでは2問にする）
        _ov.querySelector('[data-kk-goal]').click(); await _w(20);
        if (!_ov.querySelector('[data-kk-goalask]') || !/テストの問2/.test(_txt('[data-kk-card]'))) _x.push('goal-reask');
