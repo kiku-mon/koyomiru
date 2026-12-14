@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.440 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.441 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -270,7 +270,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.440';
+    const APP_VERSION = 'v0.99.441';
   const APP_LAST_UPDATED = '2026-12-14'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68620,7 +68620,25 @@ function koyomiKakomonEggPoints(goal, count) {
 //     旅立った恐竜は「思い出」として一覧に残る（名前・大きさ・かえった日・旅立った日）。ぜんぶ解いた記録と日ごとの目標から数える（正は1か所）
 var KOYOMI_KAKOMON_EGG_LEAVE = 10;
 var KOYOMI_KAKOMON_DINO_NAMES = ['ころん', 'もちこ', 'ぽっけ', 'たまお', 'ぷくり', 'どんぐり', 'まめた', 'ちょこ'];
-function koyomiKakomonDinoName(no) { var L = KOYOMI_KAKOMON_DINO_NAMES; return L[(no - 1) % L.length] + (no > L.length ? Math.ceil(no / L.length) + '代目' : ''); }
+// v0.99.441【権威】2026-12-14「名前を自分でつけたい」→ かえったときに名前をつける欄を出す。一覧からいつでも変えられる。つけなければ自動の名前。
+//   名前は設定（allSettings.study.kakomonDinoNames、何代目ごと。DBに保存）。旅立った子の名前もそのまま思い出に残る
+var KOYOMI_KAKOMON_DINO_NAME_MAX = 12;
+function koyomiKakomonDinoAutoName(no) { var L = KOYOMI_KAKOMON_DINO_NAMES; return L[(no - 1) % L.length] + (no > L.length ? Math.ceil(no / L.length) + '代目' : ''); }
+function koyomiKakomonDinoCustomName(no) {
+  var m = (typeof allSettings !== 'undefined' && allSettings && allSettings.study && allSettings.study.kakomonDinoNames) || null;
+  var v = m && typeof m === 'object' ? m[String(no)] : null;
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, KOYOMI_KAKOMON_DINO_NAME_MAX) : '';
+}
+function koyomiKakomonDinoName(no) { return koyomiKakomonDinoCustomName(no) || koyomiKakomonDinoAutoName(no); }
+function koyomiKakomonSetDinoName(no, name) {
+  if (typeof allSettings === 'undefined' || !allSettings || !(no >= 1)) return '';
+  if (!allSettings.study || typeof allSettings.study !== 'object') allSettings.study = {};
+  var m = allSettings.study.kakomonDinoNames; if (!m || typeof m !== 'object') m = allSettings.study.kakomonDinoNames = {};
+  var v = String(name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, KOYOMI_KAKOMON_DINO_NAME_MAX);
+  if (v) m[String(no)] = v; else delete m[String(no)];
+  if (!window._isTesting && !window._smokeTestRunning && typeof saveAllSettings === 'function') saveAllSettings();
+  return koyomiKakomonDinoName(no);
+}
 function _kkAddDays(d, n) { var p = String(d).split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)).toISOString().slice(0, 10); }
 function _kkEggSize(pts) { return pts >= KOYOMI_KAKOMON_EGG_HATCH ? Math.min(5, 1 + Math.floor((pts - KOYOMI_KAKOMON_EGG_HATCH) / KOYOMI_KAKOMON_EGG_GROW)) : 1; }
 // 育ち具合（純粋な関数）：pts=育った量、stage=ひび(0〜3)、hatched、size(1〜5)、gap=最後に解いた日から何日、
@@ -68652,6 +68670,20 @@ function koyomiKakomonEgg(records, goalLog, today) {
   return { pts: pts, stage: stage, hatched: hatched, size: _kkEggSize(pts), gap: gap, mood: mood, farewell: farewell, gen: gen.no, name: koyomiKakomonDinoName(gen.no), memorials: mem };
 }
 function koyomiKakomonEggSulky(egg) { return !!(egg && egg.hatched && egg.mood); }   // すねている・元気がない（答えると「おかえり！」）
+function _koyomiKakomonNameHtml(st) {
+  if (!st.nameAsk || !st.egg || !st.egg.hatched) return '';
+  var E = _koyomiKakomonEsc, col = st.color, cur = st.nameDraft != null ? st.nameDraft : koyomiKakomonDinoCustomName(st.egg.gen);
+  return '<div data-kk-nameform style="display:flex;align-items:center;gap:6px;justify-content:center;padding:8px 10px 0;">' +
+    '<span style="font-weight:800;color:' + col.accent + ';font-size:0.9em;white-space:nowrap;">恐竜の名前</span>' +
+    '<input data-kk-nameinput type="text" maxlength="' + KOYOMI_KAKOMON_DINO_NAME_MAX + '" value="' + E(cur) + '" placeholder="' + E(koyomiKakomonDinoAutoName(st.egg.gen)) + '" aria-label="恐竜の名前" style="flex:1;min-width:0;max-width:160px;min-height:34px;padding:4px 10px;border-radius:999px;border:1px solid rgba(0,0,0,0.15);font-family:inherit;font-size:16px;">' +
+    '<button type="button" data-kk-nameset style="min-height:34px;padding:4px 14px;border:none;border-radius:999px;background:' + col.accent + ';color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">決める</button>' +
+    '<button type="button" data-kk-nameskip style="border:none;background:none;color:#999;font-weight:700;cursor:pointer;font-family:inherit;font-size:0.85em;">あとで</button></div>';
+}
+function _koyomiKakomonDinoRowHtml(st) {
+  if (!st.egg || !st.egg.hatched) return '';
+  return '<div data-kk-dinorow style="margin-top:8px;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:14px;background:#f1faec;color:#3f7a35;font-size:0.9em;font-weight:800;"><span style="flex:1;">いまの恐竜：' + _koyomiKakomonEsc(koyomiKakomonDinoName(st.egg.gen)) + '</span>' +
+    '<button type="button" data-kk-namechange style="border:1px solid rgba(0,0,0,0.12);background:#fff;color:#3f7a35;border-radius:999px;padding:3px 12px;font-weight:800;cursor:pointer;font-family:inherit;">名前を変える</button></div>';
+}
 function koyomiKakomonMemorialHtml(mem) {
   if (!mem || !mem.length) return '';
   var md = function(d) { var p = String(d || '').split('-'); return p.length < 3 ? '' : (+p[1]) + '/' + (+p[2]); };
@@ -69078,7 +69110,7 @@ function openKoyomiKakomon(opt) {
   var st = _koyomiKakomonUi = {
     now: opt.now || null, mode: 'all', questions: null, byId: {}, records: [], loadError: '', queue: [], done: { o: 0, x: 0 },
     flash: null, wrong: null, explain: null, list: false, startId: null, streak: 0, stamp: null, goalAsk: false, busy: false, color: _koyomiKakomonColor(),
-    coach: null, coachLast: '', coachSeq: 0, sessX: {}, xRun: 0, egg: null, eggSulk: false
+    coach: null, coachLast: '', coachSeq: 0, sessX: {}, xRun: 0, egg: null, eggSulk: false, nameAsk: false, nameDraft: null
   };
   var ov = document.createElement('div');
   ov.id = 'koyomiKakomonOverlay';
@@ -69086,6 +69118,8 @@ function openKoyomiKakomon(opt) {
   ov.style.cssText = 'position:fixed;inset:0;z-index:100005;background:#fff;display:flex;flex-direction:column;font-family:inherit;overflow:hidden;color:#333;';
   document.body.appendChild(ov);
   ov.addEventListener('click', function(e) { _koyomiKakomonClick(e, ov); });
+  ov.addEventListener('input', function(e) { if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-kk-nameinput')) st.nameDraft = e.target.value; });   // 描き直しても、打ちかけの名前は残す
+  ov.addEventListener('keydown', function(e) { if (e.key === 'Enter' && e.target && e.target.hasAttribute && e.target.hasAttribute('data-kk-nameinput')) { e.preventDefault(); _koyomiKakomonNameSet(); } });
   try { document.removeEventListener('keydown', _koyomiKakomonKey); document.addEventListener('keydown', _koyomiKakomonKey); } catch (eK) {}
   _koyomiKakomonPaint();
   _koyomiKakomonLoad();
@@ -69163,7 +69197,7 @@ function _koyomiKakomonListHtml(st, w) {
   var book = (st.questions && st.questions[0] && st.questions[0].book) || '';
   var mark = function(r) { return '<span style="color:' + (r === 'o' ? '#2f7a45' : '#b3261e') + ';">' + (r === 'o' ? '○' : '×') + '</span>'; };
   return '<div data-kk-listview style="flex:1;width:100%;max-width:' + w + 'px;min-height:0;overflow-y:auto;background:#fff;border-radius:24px;box-shadow:0 10px 30px rgba(0,0,0,0.12);padding:14px 14px 18px;box-sizing:border-box;margin-top:6px;">' +
-    '<div style="font-weight:800;color:' + col.accent + ';">' + E(book) + '</div>' + koyomiKakomonMemorialHtml(st.egg && st.egg.memorials) +
+    '<div style="font-weight:800;color:' + col.accent + ';">' + E(book) + '</div>' + _koyomiKakomonDinoRowHtml(st) + koyomiKakomonMemorialHtml(st.egg && st.egg.memorials) +
     '<div style="font-size:0.85em;color:#555;font-weight:700;margin:2px 0 6px;">全' + total + '問・解いた ' + done + '問。押すと、その問題から始めます</div>' +
     groups.map(function(g) {
       return '<div style="margin-top:12px;"><div style="display:flex;justify-content:space-between;font-weight:800;color:' + col.accent + ';border-bottom:2px solid rgba(0,0,0,0.06);padding-bottom:4px;"><span>' + E(g.chapter) + '</span><span style="font-size:0.85em;">' + g.done + '/' + g.items.length + '</span></div>' +
@@ -69261,7 +69295,7 @@ function _koyomiKakomonPaint(entering) {
       (coachLine ? _koyomiKakomonCoachHtml(coachLine, big) : '') +
       '<button type="button" data-kk-close style="display:flex;flex-direction:column;align-items:center;border:none;background:none;cursor:pointer;color:#333;font-weight:800;font-size:0.85em;font-family:inherit;">' +
         '<span style="width:60px;height:60px;border-radius:50%;box-shadow:0 4px 14px rgba(0,0,0,0.1);display:flex;align-items:center;justify-content:center;font-size:1.4em;margin-bottom:6px;">✕</span>閉じる</button>' +
-    '</div>' + (koyomiKakomonCoachOn() ? '<div data-kk-paradeslot></div>' : '<div style="height:12px;"></div>') + '</div>';
+    '</div>' + _koyomiKakomonNameHtml(st) + (koyomiKakomonCoachOn() ? '<div data-kk-paradeslot></div>' : '<div style="height:12px;"></div>') + '</div>';
   _koyomiKakomonParadeMount(ov);
   _koyomiKakomonBindCard(ov, entering);
 }
@@ -69350,7 +69384,8 @@ function _koyomiKakomonAnswer(choice) {
     _koyomiKakomonCoachSay(st, { kind: result, xRun: st.xRun, revive: result === 'o' && prevXRun >= 3, streak: result === 'o' ? st.streak + 1 : 0, prevStreak: st.streak, misses: sq.x, revenge: result === 'o' && before === 'x',
       goalReached: reached, goalLeft: (goal && goal.n) ? goal.n - cnt : 0, sessO: st.done.o, sessX: st.done.x });
     var eggPrev = st.egg, welcome = !!st.eggSulk; st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st)); st.eggSulk = false;
-    koyomiKakomonParadeReact({ result: result, streak: result === 'o' ? st.streak + 1 : 0, revenge: result === 'o' && before === 'x', goalReached: reached, xRun: st.xRun, eggPrev: eggPrev, egg: st.egg, welcome: welcome });   // v0.99.437: キャラは答えたときだけ動く
+    koyomiKakomonParadeReact({ result: result, streak: result === 'o' ? st.streak + 1 : 0, revenge: result === 'o' && before === 'x', goalReached: reached, xRun: st.xRun, eggPrev: eggPrev, egg: st.egg, welcome: welcome });
+    if (eggPrev && st.egg && st.egg.hatched && !eggPrev.hatched && !koyomiKakomonDinoCustomName(st.egg.gen)) { st.nameAsk = true; st.nameDraft = null; }   // かえった！ 名前をつける欄を出す   // v0.99.437: キャラは答えたときだけ動く
     if (result === 'o') {
       st.streak++;
       var fl = st.flash = { text: '正解！', sub: st.streak >= 2 ? st.streak + '問連続' : '', id: res.row.id, qid: q.id, result: 'o', prevStreak: st.streak - 1, prevXRun: prevXRun };
@@ -69400,6 +69435,9 @@ function _koyomiKakomonClick(e, ov) {
   if (at('data-kk-close')) { _koyomiKakomonClose(); return; }
   if (at('data-kk-coachtoggle')) { var on = !koyomiKakomonCoachOn(); koyomiKakomonSetCoach(on); if (on) _koyomiKakomonCoachSay(st, { kind: 'on' }); else st.coach = null; _koyomiKakomonPaint(); return; }
   if ((el = at('data-kk-mode'))) { st.list = false; st.mode = el.getAttribute('data-kk-mode'); if (st.questions) _koyomiKakomonRequeue(st); if (st.mode === 'miss' && st.queue.length) _koyomiKakomonCoachSay(st, { kind: 'miss' }); _koyomiKakomonPaint(true); return; }
+  if (at('data-kk-nameset')) { _koyomiKakomonNameSet(); return; }
+  if (at('data-kk-nameskip')) { st.nameAsk = false; st.nameDraft = null; _koyomiKakomonPaint(); return; }
+  if (at('data-kk-namechange')) { st.nameAsk = true; st.nameDraft = null; _koyomiKakomonPaint(); var ni = ov.querySelector('[data-kk-nameinput]'); if (ni) { try { ni.focus(); } catch (eF) {} } return; }
   if ((el = at('data-kk-goalset'))) { var gn = Number(el.getAttribute('data-kk-goalset')); koyomiKakomonSetGoal(_koyomiKakomonToday(st), gn); st.goalAsk = false; if (st.egg) st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st)); _koyomiKakomonCoachSay(st, { kind: 'goalset', n: gn }); _koyomiKakomonPaint(); return; }
   if (at('data-kk-goal')) { st.goalAsk = true; _koyomiKakomonPaint(); return; }
   if (at('data-kk-list')) { st.list = !st.list; st.flash = null; _koyomiKakomonPaint(); return; }
@@ -69415,6 +69453,15 @@ function _koyomiKakomonClick(e, ov) {
     if (st.queue.length > 1) { st.queue.push(st.queue.shift()); st.flash = null; _koyomiKakomonPaint(true); }
     return;
   }
+}
+function _koyomiKakomonNameSet() {
+  var st = _koyomiKakomonUi, ov = document.getElementById('koyomiKakomonOverlay'); if (!st || !st.egg || !st.egg.hatched) return;
+  var inp = ov && ov.querySelector('[data-kk-nameinput]');
+  var name = koyomiKakomonSetDinoName(st.egg.gen, inp ? inp.value : (st.nameDraft || ''));
+  st.nameAsk = false; st.nameDraft = null;
+  st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st));
+  _koyomiKakomonPaint();
+  var P = _koyomiKakomonParade; if (P && _kkpAlive(P) && !koyomiKakomonParadeReduced()) { _kkpNestAct(P, 'kkpHop', 0.42, 2); _kkpPop(P, 0.5, name + '、よろしくね'); }
 }
 function _koyomiKakomonKey(e) {
   var st = _koyomiKakomonUi;
@@ -115081,6 +115128,27 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _kkpNestPaint(_P, Object.assign({}, _g5b, { mood: 'weak2' })); if (!_P.el.querySelector('[data-kk-weak="weak2"]')) _x.push('weak-look');
        _kkpFarewell(_P, _fw.memorials[0]); if (!_P.el.querySelector('[data-kk-farewell]')) _x.push('farewell-dom');
        await _w(20); if (_P.el.querySelector('[data-kk-farewell]')) _x.push('farewell-end');
+       // v0.99.441: 名前を自分でつける（設定に残る・あとから変えられる・空なら自動の名前）
+       if (koyomiKakomonDinoName(1) !== 'ころん' || koyomiKakomonSetDinoName(1, '  ガブ  ') !== 'ガブ' || allSettings.study.kakomonDinoNames['1'] !== 'ガブ' || koyomiKakomonDinoName(2) !== 'もちこ') _x.push('name-set');
+       if (koyomiKakomonEgg(_two, { '2026-12-20': 30, '2026-12-21': 20 }, '2026-12-31').memorials[0].name !== 'ガブ') _x.push('name-memorial');
+       if (koyomiKakomonSetDinoName(1, '') !== 'ころん' || ('1' in allSettings.study.kakomonDinoNames)) _x.push('name-clear');
+       if (koyomiKakomonSetDinoName(3, 'あいうえおかきくけこさしすせそ').length !== 12) _x.push('name-max');
+       delete allSettings.study.kakomonDinoNames['3'];
+       var _ust = _koyomiKakomonUi, _keepEgg = _ust.egg;
+       _ust.egg = _g3; _ust.nameAsk = true; _koyomiKakomonPaint();
+       var _ni = _ov.querySelector('[data-kk-nameform] [data-kk-nameinput]');
+       if (!_ni || _ni.getAttribute('placeholder') !== 'ころん') _x.push('name-form');
+       else {
+         _ni.value = 'ドン<b>'; _ni.dispatchEvent(new Event('input', { bubbles: true }));
+         _koyomiKakomonPaint(); if (_ov.querySelector('[data-kk-nameinput]').value !== 'ドン<b>') _x.push('name-draft');
+         _ov.querySelector('[data-kk-nameset]').click(); await _w(5);
+         if (allSettings.study.kakomonDinoNames['1'] !== 'ドン<b>' || _ov.querySelector('[data-kk-nameform]') || /<b>/.test(_ov.querySelector('[data-kk-parade]').innerHTML)) _x.push('name-save');
+       }
+       _ust.egg = _g3; _ust.list = true; _koyomiKakomonPaint();
+       var _dr = _ov.querySelector('[data-kk-dinorow]');
+       if (!_dr || !/ドン/.test(_dr.textContent) || _dr.querySelector('b')) _x.push('name-row');
+       else { _dr.querySelector('[data-kk-namechange]').click(); if (!_ov.querySelector('[data-kk-nameform]')) _x.push('name-change'); _ov.querySelector('[data-kk-nameskip]').click(); if (_ov.querySelector('[data-kk-nameform]')) _x.push('name-skip'); }
+       _ust.list = false; _ust.nameAsk = false; delete allSettings.study.kakomonDinoNames['1']; _ust.egg = _keepEgg; _koyomiKakomonPaint();
        _P.speed = 1;
        _ov.querySelector('[data-kk-goalset="5"]').click(); await _w(20);
        if (!/5問ね/.test(_txt('[data-kk-coach]'))) _x.push('ui-goalset');
