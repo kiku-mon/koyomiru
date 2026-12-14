@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.438 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.439 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -270,7 +270,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.438';
+    const APP_VERSION = 'v0.99.439';
   const APP_LAST_UPDATED = '2026-12-14'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68428,6 +68428,8 @@ function koyomiKakomonSetGoal(today, n) {
   if (typeof allSettings === 'undefined' || !allSettings) return;
   if (!allSettings.study || typeof allSettings.study !== 'object') allSettings.study = {};
   allSettings.study.kakomonGoal = { date: today, n: Math.max(0, Math.floor(Number(n) || 0)) };
+  if (!allSettings.study.kakomonGoalLog || typeof allSettings.study.kakomonGoalLog !== 'object') allSettings.study.kakomonGoalLog = {};
+  allSettings.study.kakomonGoalLog[today] = allSettings.study.kakomonGoal.n;   // v0.99.439: 日ごとの目標を残す（たまごが育つ元）
   if (!window._isTesting && !window._smokeTestRunning && typeof saveAllSettings === 'function') saveAllSettings();
 }
 // 一覧のまとまり（純粋な関数）：章ごとに、問題と自分の○×
@@ -68581,9 +68583,16 @@ function koyomiKakomonParadeSvg(who, px) {
 //     育ち具合は、解いた記録（DB）からそのつど数える（正は1か所。端末には持たない）。休んでも、育った分は減らない。
 //     3日以上あけて開くと、殻にもどってそっぽ「…さみしかったもん」。1問答えると出てきて「おかえり！」。
 //     ツッパリ応援団：たまごがかえる・今日の目標達成・10問連続正解のときだけ。学ラン・リーゼント・白はちまきに早変わりして「フレー！フレー！きくモン！」→決めポーズ
-var KOYOMI_KAKOMON_EGG_SINCE = '2026-12-14T06:30:00.000Z';   // この時から解いた分で育つ（たまごを置いた日）
-var KOYOMI_KAKOMON_EGG_CRACKS = [5, 15, 25];
-var KOYOMI_KAKOMON_EGG_HATCH = 30;
+// v0.99.439【権威】2026-12-14「いや、目標によって、恐竜の卵の育ち具合のインセンティブつくれば？自分が立てた目標が大事」→ 育ち方は「2（大きさで）」
+//   → 問題の数ではなく、その日に自分で決めた目標をやりきったかで育つ。目標が大きいほど大きく育つ（5問→5、10問→10、20問→20、30問→30）。
+//     「決めない」の日は、5問以上解けば少しだけ（3）。やりきれなかった日は育たないが、減りもしない。
+//     ひびは 12・25・38、50 でかえる。かえったあとも同じように育ち、100 ごとに一回り大きくなる（5段まで）。
+//     日ごとの目標は設定（allSettings.study.kakomonGoalLog、DBに保存）に残し、やりきったかは解いた記録から数える（正は1か所ずつ）
+var KOYOMI_KAKOMON_EGG_SINCE_DAY = '2026-12-14';   // たまごを置いた日（この日から数える）
+var KOYOMI_KAKOMON_EGG_FREE_MIN = 5, KOYOMI_KAKOMON_EGG_FREE_PTS = 3;
+var KOYOMI_KAKOMON_EGG_CRACKS = [12, 25, 38];
+var KOYOMI_KAKOMON_EGG_HATCH = 50;
+var KOYOMI_KAKOMON_EGG_GROW = 100;
 var KOYOMI_KAKOMON_EGG_SULK_DAYS = 3;
 var KOYOMI_KAKOMON_OUEN_NAME = 'きくモン';   // 過去問は持ち主だけの画面
 function _kkDayDiff(a, b) {
@@ -68591,23 +68600,33 @@ function _kkDayDiff(a, b) {
   if (pa.length < 3 || pb.length < 3) return 0;
   return Math.round((Date.UTC(+pb[0], +pb[1] - 1, +pb[2]) - Date.UTC(+pa[0], +pa[1] - 1, +pa[2])) / 86400000);
 }
-// 育ち具合（純粋な関数）：n=たまごを置いてから答えた数、stage=ひび(0〜3)、hatched、chapters=まるごと一度は正解した章、size(1〜5)、gap=最後に解いた日から何日
-function koyomiKakomonEgg(records, questions, today) {
-  var n = 0, last = '', ok = {};
+// 日ごとの目標（設定から。今日の目標も入れる）
+function koyomiKakomonGoalLog() {
+  var st = (typeof allSettings !== 'undefined' && allSettings && allSettings.study) ? allSettings.study : null, out = {};
+  var log = st && st.kakomonGoalLog && typeof st.kakomonGoalLog === 'object' ? st.kakomonGoalLog : {};
+  for (var d in log) { var v = Number(log[d]); if (isFinite(v) && v >= 0) out[d] = Math.floor(v); }
+  var g = st && st.kakomonGoal; if (g && g.date && !(g.date in out) && isFinite(Number(g.n)) && Number(g.n) >= 0) out[g.date] = Math.floor(Number(g.n));
+  return out;
+}
+// その日に育つ分：目標をやりきったら目標の数、「決めない」は5問以上で少し
+function koyomiKakomonEggPoints(goal, count) {
+  if (goal > 0) return count >= goal ? goal : 0;
+  return count >= KOYOMI_KAKOMON_EGG_FREE_MIN ? KOYOMI_KAKOMON_EGG_FREE_PTS : 0;
+}
+// 育ち具合（純粋な関数）：pts=育った量、stage=ひび(0〜3)、hatched、size(1〜5)、gap=最後に解いた日から何日
+function koyomiKakomonEgg(records, goalLog, today) {
+  var cnt = {}, last = ''; goalLog = goalLog || {};
   (records || []).forEach(function(r) {
     if (!r || r.deleted_at || r.source !== 'kakomon' || !r.question || (r.result !== 'o' && r.result !== 'x')) return;
-    if (String(r.solved_at || '') >= KOYOMI_KAKOMON_EGG_SINCE) n++;
-    if (r.result === 'o') ok[r.question] = 1;
-    var d = String(r.study_date || ''); if (d > last) last = d;
+    var d = String(r.study_date || ''); if (!d) return;
+    cnt[d] = (cnt[d] || 0) + 1; if (d > last) last = d;
   });
-  var ch = {};
-  (questions || []).forEach(function(q) {
-    if (!q || !q.id || q.law_status === 'retired' || typeof q.answer !== 'boolean') return;
-    var k = q.chapter || ''; var c = ch[k] || (ch[k] = { all: 0, ok: 0 }); c.all++; if (ok[q.id]) c.ok++;
-  });
-  var chapters = 0; for (var k in ch) if (ch[k].all && ch[k].ok === ch[k].all) chapters++;
-  var stage = 0; KOYOMI_KAKOMON_EGG_CRACKS.forEach(function(t) { if (n >= t) stage++; });
-  return { n: n, stage: stage, hatched: n >= KOYOMI_KAKOMON_EGG_HATCH, chapters: chapters, size: Math.min(5, 1 + chapters), gap: last && today ? Math.max(0, _kkDayDiff(last, today)) : 0 };
+  var days = {}, k; for (k in cnt) days[k] = 1; for (k in goalLog) days[k] = 1;
+  var pts = 0;
+  for (k in days) { if (k < KOYOMI_KAKOMON_EGG_SINCE_DAY || (today && k > today)) continue; pts += koyomiKakomonEggPoints(goalLog[k] || 0, cnt[k] || 0); }
+  var stage = 0; KOYOMI_KAKOMON_EGG_CRACKS.forEach(function(t) { if (pts >= t) stage++; });
+  var hatched = pts >= KOYOMI_KAKOMON_EGG_HATCH;
+  return { pts: pts, stage: stage, hatched: hatched, size: hatched ? Math.min(5, 1 + Math.floor((pts - KOYOMI_KAKOMON_EGG_HATCH) / KOYOMI_KAKOMON_EGG_GROW)) : 1, gap: last && today ? Math.max(0, _kkDayDiff(last, today)) : 0 };
 }
 function koyomiKakomonEggSulky(egg) { return !!(egg && egg.hatched && egg.gap >= KOYOMI_KAKOMON_EGG_SULK_DAYS); }
 function koyomiKakomonEggSvg(stage) {
@@ -69012,7 +69031,7 @@ function _koyomiKakomonLoad() {
     if (_koyomiKakomonUi !== st) return;
     st.questions = two[0] || []; st.records = two[1] || []; st.loadError = '';
     st.byId = {}; st.questions.forEach(function(q) { st.byId[q.id] = q; });
-    st.egg = st.questions.length ? koyomiKakomonEgg(_koyomiKakomonAllRecords(st), st.questions, _koyomiKakomonToday(st)) : null; st.eggSulk = koyomiKakomonEggSulky(st.egg);
+    st.egg = st.questions.length ? koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st)) : null; st.eggSulk = koyomiKakomonEggSulky(st.egg);
     st.goalAsk = !koyomiKakomonGoalFor(_koyomiKakomonToday(st)) && st.questions.length > 0;
     _koyomiKakomonRequeue(st);
     if (st.questions.length) _koyomiKakomonCoachSay(st, { kind: 'open', goalAsk: st.goalAsk, first: !_koyomiKakomonAllRecords(st).length });
@@ -69262,7 +69281,7 @@ function _koyomiKakomonAnswer(choice) {
     var prevXRun = st.xRun || 0; st.xRun = result === 'x' ? prevXRun + 1 : 0;
     _koyomiKakomonCoachSay(st, { kind: result, xRun: st.xRun, revive: result === 'o' && prevXRun >= 3, streak: result === 'o' ? st.streak + 1 : 0, prevStreak: st.streak, misses: sq.x, revenge: result === 'o' && before === 'x',
       goalReached: reached, goalLeft: (goal && goal.n) ? goal.n - cnt : 0, sessO: st.done.o, sessX: st.done.x });
-    var eggPrev = st.egg, welcome = !!st.eggSulk; st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), st.questions, _koyomiKakomonToday(st)); st.eggSulk = false;
+    var eggPrev = st.egg, welcome = !!st.eggSulk; st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st)); st.eggSulk = false;
     koyomiKakomonParadeReact({ result: result, streak: result === 'o' ? st.streak + 1 : 0, revenge: result === 'o' && before === 'x', goalReached: reached, xRun: st.xRun, eggPrev: eggPrev, egg: st.egg, welcome: welcome });   // v0.99.437: キャラは答えたときだけ動く
     if (result === 'o') {
       st.streak++;
@@ -69294,7 +69313,7 @@ function _koyomiKakomonUndo() {
   return koyomiStudyUndo(f.id).then(function() {
     if (_koyomiKakomonUi !== st) return true;
     st.records = st.records.filter(function(x) { return x.id !== f.id; });
-    st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), st.questions, _koyomiKakomonToday(st));
+    st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st));
     if (st.done[f.result] > 0) st.done[f.result]--;
     st.queue = [f.qid].concat(st.queue.filter(function(id) { return id !== f.qid; }));
     _koyomiKakomonPaint(true); return true;
@@ -69313,7 +69332,7 @@ function _koyomiKakomonClick(e, ov) {
   if (at('data-kk-close')) { _koyomiKakomonClose(); return; }
   if (at('data-kk-coachtoggle')) { var on = !koyomiKakomonCoachOn(); koyomiKakomonSetCoach(on); if (on) _koyomiKakomonCoachSay(st, { kind: 'on' }); else st.coach = null; _koyomiKakomonPaint(); return; }
   if ((el = at('data-kk-mode'))) { st.list = false; st.mode = el.getAttribute('data-kk-mode'); if (st.questions) _koyomiKakomonRequeue(st); if (st.mode === 'miss' && st.queue.length) _koyomiKakomonCoachSay(st, { kind: 'miss' }); _koyomiKakomonPaint(true); return; }
-  if ((el = at('data-kk-goalset'))) { var gn = Number(el.getAttribute('data-kk-goalset')); koyomiKakomonSetGoal(_koyomiKakomonToday(st), gn); st.goalAsk = false; _koyomiKakomonCoachSay(st, { kind: 'goalset', n: gn }); _koyomiKakomonPaint(); return; }
+  if ((el = at('data-kk-goalset'))) { var gn = Number(el.getAttribute('data-kk-goalset')); koyomiKakomonSetGoal(_koyomiKakomonToday(st), gn); st.goalAsk = false; if (st.egg) st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st)); _koyomiKakomonCoachSay(st, { kind: 'goalset', n: gn }); _koyomiKakomonPaint(); return; }
   if (at('data-kk-goal')) { st.goalAsk = true; _koyomiKakomonPaint(); return; }
   if (at('data-kk-list')) { st.list = !st.list; st.flash = null; _koyomiKakomonPaint(); return; }
   if ((el = at('data-kk-from'))) { st.list = false; st.mode = 'all'; st.startId = el.getAttribute('data-kk-from'); _koyomiKakomonRequeue(st); _koyomiKakomonPaint(true); return; }
@@ -114942,18 +114961,21 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (koyomiKakomonParadeReact({ result: 'x', xRun: 4 }) !== 'sleep' || !_P.faint) _x.push('react-sleep');
        if (koyomiKakomonParadeReact({ result: 'o', streak: 1 }) !== 'revive') _x.push('react-revive'); await _w(20);
        if (_P.faint || _P.el.querySelector('[data-kk-futon].on') || _P.chars.some(function(c) { return /kkpFall/.test(c.pc.style.animation); })) _x.push('revive');
-       // v0.99.438: 恐竜のたまご（育ち具合は記録から数える。前の分は数えない。減らない）
-       var _er = function(n, t0, res, day, q) { var a = []; for (var _j = 0; _j < n; _j++) a.push({ id: 'e' + t0 + _j, question: q ? q(_j) : 'eq' + _j, result: res || 'o', source: 'kakomon', solved_at: '2026-12-' + t0 + 'T0' + (_j % 10) + ':00:00.000Z', study_date: day || '2026-12-' + t0 }); return a; };
-       var _eq = [{ id: 'eq0', chapter: 'A', answer: true }, { id: 'eq1', chapter: 'A', answer: false }, { id: 'eq2', chapter: 'B', answer: true }];
-       var _g0 = koyomiKakomonEgg(_er(40, 13), _eq, '2026-12-13');
-       if (_g0.n !== 0 || _g0.stage !== 0 || _g0.hatched) _x.push('egg-since');
-       var _g1 = koyomiKakomonEgg(_er(5, 20), _eq, '2026-12-20'), _g2 = koyomiKakomonEgg(_er(29, 20), _eq, '2026-12-20'), _g3 = koyomiKakomonEgg(_er(30, 20), _eq, '2026-12-20');
-       if (_g1.stage !== 1 || _g2.stage !== 3 || _g2.hatched || !_g3.hatched) _x.push('egg-stage');
-       var _g4 = koyomiKakomonEgg(_er(2, 20, 'o', '2026-12-20', function(j) { return 'eq' + j; }), _eq, '2026-12-20');
-       if (_g4.chapters !== 1 || _g4.size !== 2) _x.push('egg-chapter');
-       var _g5 = koyomiKakomonEgg(_er(30, 20, 'x'), _eq, '2026-12-24');
-       if (_g5.gap !== 4 || !koyomiKakomonEggSulky(_g5) || koyomiKakomonEggSulky(koyomiKakomonEgg(_er(30, 20, 'x'), _eq, '2026-12-22')) || koyomiKakomonEggSulky(_g2)) _x.push('egg-sulk');
-       if (koyomiKakomonEgg(_er(30, 20).concat([{ id: 'd', question: 'eq0', result: 'o', source: 'kakomon', solved_at: '2026-12-21T00:00:00.000Z', study_date: '2026-12-21', deleted_at: 'x' }]), _eq, '2026-12-21').n !== 30) _x.push('egg-deleted');
+       // v0.99.439: 恐竜のたまご（自分で決めた目標をやりきった日に、目標の大きさだけ育つ。決めない日は少し。減らない）
+       var _er = function(n, day, res) { var a = []; for (var _j = 0; _j < n; _j++) a.push({ id: 'e' + day + _j, question: 'eq' + _j, result: res || 'o', source: 'kakomon', solved_at: day + 'T0' + (_j % 10) + ':00:00.000Z', study_date: day }); return a; };
+       if (koyomiKakomonEgg(_er(40, '2026-12-13'), { '2026-12-13': 30 }, '2026-12-13').pts !== 0) _x.push('egg-since');
+       if (koyomiKakomonEgg(_er(5, '2026-12-20'), {}, '2026-12-20').pts !== 3 || koyomiKakomonEgg(_er(4, '2026-12-20'), {}, '2026-12-20').pts !== 0 || koyomiKakomonEgg(_er(9, '2026-12-20'), { '2026-12-20': 0 }, '2026-12-20').pts !== 3) _x.push('egg-free');
+       if (koyomiKakomonEgg(_er(10, '2026-12-20'), { '2026-12-20': 10 }, '2026-12-20').pts !== 10 || koyomiKakomonEgg(_er(9, '2026-12-20'), { '2026-12-20': 10 }, '2026-12-20').pts !== 0) _x.push('egg-goal');
+       if (koyomiKakomonEgg(_er(30, '2026-12-20'), { '2026-12-20': 30 }, '2026-12-20').pts <= koyomiKakomonEgg(_er(30, '2026-12-20'), { '2026-12-20': 5 }, '2026-12-20').pts) _x.push('egg-bigger');
+       var _two = _er(30, '2026-12-20').concat(_er(20, '2026-12-21'));
+       var _g1 = koyomiKakomonEgg(_er(12, '2026-12-20'), { '2026-12-20': 12 }, '2026-12-20'), _g2 = koyomiKakomonEgg(_two, { '2026-12-20': 30, '2026-12-21': 19 }, '2026-12-21'), _g3 = koyomiKakomonEgg(_two, { '2026-12-20': 30, '2026-12-21': 20 }, '2026-12-21');
+       if (_g1.stage !== 1 || _g1.hatched || _g2.stage !== 3 || _g2.hatched || !_g3.hatched || _g3.size !== 1) _x.push('egg-stage');
+       var _big = {}, _bigR = []; for (var _d = 20; _d < 25; _d++) { _big['2026-12-' + _d] = 30; _bigR = _bigR.concat(_er(30, '2026-12-' + _d)); }
+       if (koyomiKakomonEgg(_bigR, _big, '2026-12-24').size !== 2) _x.push('egg-grow');
+       var _g5 = koyomiKakomonEgg(_two, { '2026-12-20': 30, '2026-12-21': 20 }, '2026-12-25');
+       if (_g5.gap !== 4 || !_g5.hatched || !koyomiKakomonEggSulky(_g5) || koyomiKakomonEggSulky(koyomiKakomonEgg(_two, { '2026-12-20': 30, '2026-12-21': 20 }, '2026-12-23')) || koyomiKakomonEggSulky(_g2)) _x.push('egg-sulk');
+       if (koyomiKakomonEgg(_er(9, '2026-12-20').concat([{ id: 'd', question: 'eq0', result: 'o', source: 'kakomon', study_date: '2026-12-20', deleted_at: 'x' }]), { '2026-12-20': 10 }, '2026-12-20').pts !== 0) _x.push('egg-deleted');
+       koyomiKakomonSetGoal('2026-12-30', 20); if (koyomiKakomonGoalLog()['2026-12-30'] !== 20 || allSettings.study.kakomonGoalLog['2026-12-30'] !== 20) _x.push('egg-log'); delete allSettings.study.kakomonGoalLog['2026-12-30'];
        // 巣：ひび → かえる → 応援団 → 衣装をぬいで静かにもどる
        _kkpCalm(_P); if (_P.faint) koyomiKakomonParadeRevive(false); await _w(10);
        koyomiKakomonParadeReact({ result: 'o', streak: 1, eggPrev: _g1, egg: _g2 });
