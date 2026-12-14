@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.449 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.450 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -270,7 +270,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.449';
+    const APP_VERSION = 'v0.99.450';
   const APP_LAST_UPDATED = '2026-12-14'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68220,13 +68220,32 @@ function koyomiKakomonLastId(rows) {
   });
   return last ? last.question : null;
 }
-// 続きから（純粋な関数）：本の順に、startId から。無ければ最後に答えた問題の次から。最後まで行ったら最初に戻って一周
+// 答えたことのある問題（消したものは除く）
+function koyomiKakomonAnsweredSet(rows) {
+  var set = {};
+  (rows || []).forEach(function(r) { if (r && !r.deleted_at && r.source === 'kakomon' && r.question && (r.result === 'o' || r.result === 'x')) set[r.question] = 1; });
+  return set;
+}
+// 続きから（純粋な関数）：本の順に、startId から。無ければ最後に答えた問題の次から。
+// v0.99.450【権威】2026-12-14「同じ問題をやらされてるような気がする。すすみたいのに」「前回の続きから始めたい」：
+//   まだ答えていない問題を先に出し、答えた問題は全部答え終わってから（2周目）。一覧で選んだ問題だけは、答えていても先頭に出す
+//   （前は「最後に答えた問題の次」から本の順に出していたので、一覧・まちがいだけ・最後まで行って一周で前の問題を答えると、そこから答えた問題をもう一度たどっていた）
+//   続きの位置の正はサーバーの答えの記録（koyomiru_study_records）。別に位置を保存しない（SSOT）
 function koyomiKakomonResume(questions, rows, startId) {
   var list = _koyomiKakomonUsable(questions), ids = list.map(function(q) { return q.id; });
   if (!ids.length) return [];
-  var at = startId ? ids.indexOf(startId) : -1;
+  var at = startId ? ids.indexOf(startId) : -1, pick = at >= 0 ? startId : null;
   if (at < 0) { var li = ids.indexOf(koyomiKakomonLastId(rows)); at = li < 0 ? 0 : (li + 1) % ids.length; }
-  return ids.slice(at).concat(ids.slice(0, at));
+  var done = koyomiKakomonAnsweredSet(rows), rot = ids.slice(at).concat(ids.slice(0, at)).filter(function(id) { return id !== pick; });
+  var fresh = rot.filter(function(id) { return !done[id]; }), again = rot.filter(function(id) { return done[id]; });
+  return (pick ? [pick] : []).concat(fresh, again);
+}
+// 残りの数：「全部」は、まだ答えていない問題の数（答え終わったら2周目の残り）。「まちがいだけ」は並んでいる数
+function koyomiKakomonLeft(queue, rows, mode) {
+  queue = queue || [];
+  if (mode === 'miss') return queue.length;
+  var done = koyomiKakomonAnsweredSet(rows), n = queue.filter(function(id) { return !done[id]; }).length;
+  return n || queue.length;
 }
 // 今日（勉強日）に解いた数
 function koyomiKakomonTodayCount(rows, today) {
@@ -69300,7 +69319,7 @@ function _koyomiKakomonPaint(entering) {
       '<div style="position:relative;width:calc(100% - 52px);height:' + (big ? 440 : 400) + 'px;max-height:100%;">' +
         (st.queue.length > 1 ? '<div style="position:absolute;left:14px;right:14px;top:14px;bottom:-14px;background:rgba(255,255,255,0.55);border-radius:30px;"></div>' : '') +
         '<div data-kk-card style="will-change:transform;transform-origin:50% 115%;position:relative;width:100%;height:100%;background:#fff;border-radius:30px;box-shadow:0 10px 30px rgba(0,0,0,0.15);padding:30px 20px 16px;box-sizing:border-box;display:flex;flex-direction:column;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab;transition:transform 0.25s ease;">' +
-          '<div style="position:absolute;left:50%;top:-22px;transform:translateX(-50%);background:' + col.accent + ';color:#fff;border:2px solid #fff;border-radius:999px;padding:6px 22px;font-weight:800;font-size:0.95em;white-space:nowrap;">残り <span data-kk-left style="font-size:1.3em;">' + st.queue.length + '</span> 問</div>' +
+          '<div style="position:absolute;left:50%;top:-22px;transform:translateX(-50%);background:' + col.accent + ';color:#fff;border:2px solid #fff;border-radius:999px;padding:6px 22px;font-weight:800;font-size:0.95em;white-space:nowrap;">残り <span data-kk-left style="font-size:1.3em;">' + koyomiKakomonLeft(st.queue, _koyomiKakomonAllRecords(st), st.mode) + '</span> 問</div>' +
           '<div data-kk-tag="yes" style="position:absolute;inset:0;border-radius:30px;background:rgba(102,160,214,0.92);color:#fff;display:flex;align-items:center;justify-content:flex-start;padding-left:9%;box-sizing:border-box;font-size:2.4em;font-weight:800;letter-spacing:.1em;opacity:0;pointer-events:none;z-index:2;">正しい</div>' +
           '<div data-kk-tag="no" style="position:absolute;inset:0;border-radius:30px;background:rgba(187,147,192,0.92);color:#fff;display:flex;align-items:center;justify-content:flex-end;padding-right:9%;box-sizing:border-box;font-size:2.4em;font-weight:800;letter-spacing:.1em;opacity:0;pointer-events:none;z-index:2;">誤り</div>' +
           '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><span style="font-weight:800;font-size:1.15em;color:' + col.accent + ';">' + E(koyomiStudySubjectName(q.subject)) + '</span><span style="font-size:0.85em;color:#999;font-weight:700;">' + E(q.exam_ref || '') + '</span></div>' +
@@ -114772,7 +114791,8 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _txt = function(sel) { var e = _ov && _ov.querySelector(sel); return e ? e.textContent : ''; };
        // はじめての問題が先（st_q2, st_q4 は0回、st_q1 は2回）。使えない問題は出ない。帯は「はじめて」
        if (!_ov || !/テストの問2/.test(_txt('[data-kk-card]')) || !/はじめて/.test(_txt('[data-kk-bar]')) || /テストの問3/.test(_ov.textContent)) _x836.push('first-card');
-       if (!/残り\s*3\s*問/.test(_txt('[data-kk-card]'))) _x836.push('left-count:' + _txt('[data-kk-left]'));
+       // v0.99.450: 残りは、まだ答えていない問題の数（st_q2・st_q4）
+       if (!/残り\s*2\s*問/.test(_txt('[data-kk-card]'))) _x836.push('left-count:' + _txt('[data-kk-left]'));
        // ③ 左（誤り）に払う→正解（問2の答えは誤り）。○の記録が入り、帯が出て、戻すで消える
        await _koyomiKakomonAnswer(false);
        var _o1 = _live836().filter(function(r) { return r.question === 'st_q2'; });
@@ -114885,7 +114905,11 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      try {
        // ① 純粋な関数：続きから・今日の数・目標・一覧
        var _r = function(id, q, res, t, day, del) { return { id: id, question: q, result: res, solved_at: '2026-12-1' + t + 'T01:00:00.000Z', study_date: day || '2026-12-13', source: 'kakomon', deleted_at: del || null }; };
-       if (koyomiKakomonResume(_Q, [_r('a', 'st7_q4', 'o', 1), _r('b', 'st7_q2', 'x', 2)]).join(',') !== 'st7_q4,st7_q1,st7_q2') _x.push('resume-after-last');
+       if (koyomiKakomonResume(_Q, [_r('a', 'st7_q4', 'o', 1), _r('b', 'st7_q2', 'x', 2)]).join(',') !== 'st7_q1,st7_q4,st7_q2') _x.push('resume-after-last');
+       // v0.99.450: 前の問題を最後に答えても、答えた問題には戻らない（まだの問題が先）。一覧で選んだ問題だけは先頭
+       if (koyomiKakomonResume(_Q, [_r('a', 'st7_q1', 'o', 1), _r('b', 'st7_q4', 'o', 2), _r('c', 'st7_q1', 'x', 3)]).join(',') !== 'st7_q2,st7_q4,st7_q1') _x.push('resume-skip-done');
+       if (koyomiKakomonResume(_Q, [_r('a', 'st7_q1', 'o', 1)], 'st7_q1').join(',') !== 'st7_q1,st7_q2,st7_q4') _x.push('resume-pick-done');
+       if (koyomiKakomonLeft(['st7_q2', 'st7_q4', 'st7_q1'], [_r('a', 'st7_q1', 'o', 1), _r('b', 'st7_q4', 'o', 2)], 'all') !== 1 || koyomiKakomonLeft(['st7_q1', 'st7_q4'], [_r('a', 'st7_q1', 'o', 1), _r('b', 'st7_q4', 'o', 2)], 'all') !== 2 || koyomiKakomonLeft(['st7_q1'], [_r('a', 'st7_q1', 'x', 1)], 'miss') !== 1) _x.push('left');
        if (koyomiKakomonResume(_Q, [_r('a', 'st7_q4', 'o', 3), _r('b', 'st7_q2', 'x', 2)]).join(',') !== 'st7_q1,st7_q2,st7_q4') _x.push('resume-wrap');
        if (koyomiKakomonResume(_Q, [_r('a', 'st7_q4', 'o', 3, null, 'x')]).join(',') !== 'st7_q1,st7_q2,st7_q4') _x.push('resume-deleted');
        if (koyomiKakomonResume(_Q, [], 'st7_q2').join(',') !== 'st7_q2,st7_q4,st7_q1') _x.push('resume-start');
