@@ -266,7 +266,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.425';
+    const APP_VERSION = 'v0.99.426';
   const APP_LAST_UPDATED = '2026-12-13'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -1236,15 +1236,27 @@ function _showInviteWelcome() {
         var _standalone = (window.navigator.standalone === true) ||
                           (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
         if (_standalone) {
+          // v0.99.426: 【権威】2026-12-13「まだかすむ」。--sat は env() の文字のまま返るので数にならず、
+          // ホーム画面のこよみるでは下の推定が毎回44pxになっていた。ダイナミックアイランドの機種の
+          // ステータスバーは約59〜62pxあるため、ナビタブの上の部分がステータスバーの中に入っていた。
+          // iOS 26 からステータスバーの所にぼかしがかかるようになり、そこへ入ったアイコンがかすんだ。
+          // env() を実際の要素の高さで測って、本当のステータスバーの高さを使う。
+          var _measured = koyomiMeasureSafeTop();
+          if (_measured > 0) { safeTop = _measured; }
+          else {
           // screen.heightとwindow.innerHeightの差からステータスバー高さを推定
           var diff = window.screen.height - window.innerHeight;
           if (diff > 0 && diff < 100) safeTop = diff;
           else safeTop = 44; // Dynamic Islandのデフォルト
+          }
         } else {
           safeTop = 0;
         }
       }
-      nav.style.top = safeTop + 'px';
+      // v0.99.426: ナビタブを画面のいちばん上から始め、ステータスバーの分は内側の余白にする。
+      // 上の端に「白い固定の帯」が触れていると、iOS 26 の Safari は上の端をぼかさずに帯の色で塗る。
+      nav.style.top = '0px';
+      nav.style.paddingTop = safeTop + 'px';
       // v0.45.1247: ステータスバー領域の白い蓋の高さもJS実測値と同期（CSSのenv()フォールバックとのズレ防止）
       var topCover = document.getElementById('safeAreaTopCover');
       if (topCover) topCover.style.height = safeTop + 'px';
@@ -1253,8 +1265,26 @@ function _showInviteWelcome() {
       if (spacer) {
         var navH = nav.offsetHeight;
         if (!navH || navH < 30) navH = 50;
-        spacer.style.height = (navH + safeTop) + 'px';
+        // v0.99.426: navH にはステータスバー分の余白が含まれる
+        if (navH < safeTop + 30) navH = safeTop + 50;
+        spacer.style.height = navH + 'px';
       }
+    }
+    // v0.99.426: env(safe-area-inset-top) を実際の要素の高さで測る（取れなければ 0）
+    function koyomiMeasureSafeTop() {
+      try {
+        var p = document.getElementById('koyomiSafeTopProbe');
+        if (!p) {
+          if (!document.body) return 0;
+          p = document.createElement('div');
+          p.id = 'koyomiSafeTopProbe';
+          p.setAttribute('aria-hidden', 'true');
+          p.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top, 0px);visibility:hidden;pointer-events:none;z-index:-1;';
+          document.body.appendChild(p);
+        }
+        var h = Math.round(p.getBoundingClientRect().height);
+        return (h > 0 && h < 120) ? h : 0;
+      } catch (e) { return 0; }
     }
     setVhVar();
     // v0.45.1598: 画面の大きさが変わったら取り直す。起動時の1回だけだと、
@@ -113330,6 +113360,20 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        }
        _x833.length === 0 ? ok('ST-833: 上の端の白い蓋は、固定・白・押せる帯（iOS 26 の上のぼかしでナビタブがかすまない）') : ng('ST-833: 上の端の蓋', _x833.join(','));
      } catch (e) { ng('ST-833: 例外', e.message); }
+     // ===== ST-834: ナビタブは画面のいちばん上から始まり、ステータスバー分は内側の余白（v0.99.426） =====
+     // 【権威】2026-12-13「まだかすむ」。ナビタブがステータスバーの中に入ると、iOS 26 のぼかしでかすむ
+     try {
+       var _n834 = document.querySelector('.nav-tabs'), _c834 = document.getElementById('safeAreaTopCover'), _x834 = [];
+       if (_n834 && getComputedStyle(_n834).position === 'fixed' && getComputedStyle(_n834).display !== 'none') {
+         if (typeof applyNavSafeArea === 'function') applyNavSafeArea();
+         if (_n834.style.top !== '0px') _x834.push('上が0でない:' + _n834.style.top);
+         if (_c834 && _n834.style.paddingTop !== _c834.style.height) _x834.push('余白と蓋の高さが違う:' + _n834.style.paddingTop + '/' + _c834.style.height);
+         var _sp834 = document.getElementById('navSpacer');
+         if (_sp834 && parseInt(_sp834.style.height, 10) < _n834.offsetHeight) _x834.push('下の詰め物が足りない');
+       }
+       if (typeof koyomiMeasureSafeTop !== 'function') _x834.push('測る関数が無い');
+       _x834.length === 0 ? ok('ST-834: ナビタブは上の端から始まり、ステータスバーの分は内側の余白（蓋と同じ高さ）。下の詰め物も足りている') : ng('ST-834: ナビタブの位置', _x834.join(','));
+     } catch (e) { ng('ST-834: 例外', e.message); }
      // ===== ST-832: こよみるONEは一般公開中（v0.99.424） =====
      // 【権威】2026-12-13「はい、開始してください」。特商法に「準備中」が残っていない・解約の場所が画面と同じ
      try {
