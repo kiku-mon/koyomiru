@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.446 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.447 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -270,7 +270,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.446';
+    const APP_VERSION = 'v0.99.447';
   const APP_LAST_UPDATED = '2026-12-14'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68537,6 +68537,56 @@ function koyomiKakomonSetCoach(on) {
   allSettings.study.kakomonCoach = !!on;
   if (!window._isTesting && !window._smokeTestRunning && typeof saveAllSettings === 'function') saveAllSettings();
 }
+// v0.99.447【権威】2026-12-14「過去問の読み上げをやってもらいたいよ。で、オンオフしたい」
+//   → お試しは端末の声（ブラウザの読み上げ）。問題文も声も、どこにも保存しない（公開リポジトリにも出さない）。はじめは切。設定は allSettings.study.kakomonVoice（SSOT）
+//   読むもの：問題が出たら問題文／まちがえたら「正しくは〜」と解説／正解で解説を開いたら「正解」と解説。同じ画面の描き直しでは読み直さない
+function koyomiKakomonVoiceOn() {
+  var s = (typeof allSettings !== 'undefined' && allSettings && allSettings.study) ? allSettings.study : null;
+  return !!(s && s.kakomonVoice === true);
+}
+function koyomiKakomonSetVoice(on) {
+  if (typeof allSettings === 'undefined' || !allSettings) return;
+  if (!allSettings.study || typeof allSettings.study !== 'object') allSettings.study = {};
+  allSettings.study.kakomonVoice = !!on;
+  if (!window._isTesting && !window._smokeTestRunning && typeof saveAllSettings === 'function') saveAllSettings();
+}
+function koyomiKakomonVoiceText(q, mode) {
+  if (!q) return '';
+  var t = mode === 'x' ? '正しくは、' + koyomiKakomonAnswerWord(q.answer) + '。' + (q.explanation ? '解説。' + q.explanation : '')
+    : mode === 'o' ? '正解。' + (q.explanation ? '解説。' + q.explanation : '')
+    : (q.body || '');
+  return String(t).replace(/[，,]/g, '、').replace(/[．]/g, '。').replace(/\s+/g, ' ').trim();
+}
+function koyomiKakomonVoiceStop() { try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {} }
+function koyomiKakomonSpeak(text) {
+  var ss = window.speechSynthesis; if (!ss || typeof window.SpeechSynthesisUtterance !== 'function' || !text) return false;
+  try {
+    ss.cancel();
+    var u = new window.SpeechSynthesisUtterance(text); u.lang = 'ja-JP'; u.rate = 1.05;
+    var vs = (ss.getVoices && ss.getVoices()) || [], ja = vs.filter(function(v) { return /^ja/i.test(v.lang || ''); });
+    var pref = ja.filter(function(v) { return /Google|Nanami|Kyoko|O-ren|Haruka|Ayumi/i.test(v.name || ''); })[0] || ja[0];
+    if (pref) u.voice = pref;
+    ss.speak(u); return true;
+  } catch (e) { return false; }
+}
+function _koyomiKakomonVoiceKey(st, q) {
+  if (!st || st.list) return '';
+  if (st.wrong) return 'x:' + st.wrong.qid;
+  if (st.explain) return 'o:' + st.explain.qid;
+  return q ? 'q:' + q.id : '';
+}
+function _koyomiKakomonVoiceAfterPaint(st, q) {
+  var key = _koyomiKakomonVoiceKey(st, q);
+  if (!koyomiKakomonVoiceOn()) { st.voiceKey = key; return; }
+  if (key === st.voiceKey) return;
+  st.voiceKey = key;
+  if (!key) { koyomiKakomonVoiceStop(); return; }
+  var mode = key.charAt(0), id = key.slice(2), qq = mode === 'q' ? q : st.byId[id];
+  koyomiKakomonSpeak(koyomiKakomonVoiceText(qq, mode));
+}
+function koyomiKakomonVoiceSvg(on) {
+  return '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>' + (on ? '<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' : '<path d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>') + '</svg>';
+}
 // 絵（ほかの画面と同じ、白い大福のうさっぴー・まんまるのつきっぴー）
 function koyomiKakomonCoachSvg(who, px) {
   var O = '#5a3a3a';
@@ -69399,7 +69449,7 @@ function _koyomiKakomonPaint(entering) {
     }).join('') + '</div>';
   var top = '<div style="width:100%;max-width:' + w + 'px;background:rgba(255,255,255,0.6);border-radius:22px;padding:12px 16px 10px;color:' + col.accent + ';box-sizing:border-box;">' +
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><span style="font-weight:800;font-size:1.05em;">自分のこれまで</span>' +
-      '<span style="display:flex;align-items:center;gap:6px;">' + '<button type="button" data-kk-coachtoggle aria-pressed="' + koyomiKakomonCoachOn() + '" aria-label="うさっぴーたちの声かけ ' + (koyomiKakomonCoachOn() ? 'オン' : 'オフ') + '" title="声かけ" style="border:none;background:rgba(255,255,255,0.8);border-radius:999px;padding:1px 6px;line-height:0;cursor:pointer;' + (koyomiKakomonCoachOn() ? '' : 'opacity:0.4;filter:grayscale(1);') + '">' + koyomiKakomonCoachSvg('usa', 26) + '</button>' +
+      '<span style="display:flex;align-items:center;gap:6px;">' + '<button type="button" data-kk-voicetoggle aria-pressed="' + koyomiKakomonVoiceOn() + '" aria-label="読み上げ ' + (koyomiKakomonVoiceOn() ? 'オン' : 'オフ') + '" title="読み上げ（端末の声）" style="border:none;background:rgba(255,255,255,0.8);border-radius:999px;padding:3px 6px;line-height:0;cursor:pointer;color:' + col.accent + ';' + (koyomiKakomonVoiceOn() ? '' : 'opacity:0.45;') + '">' + koyomiKakomonVoiceSvg(koyomiKakomonVoiceOn()) + '</button>' + '<button type="button" data-kk-coachtoggle aria-pressed="' + koyomiKakomonCoachOn() + '" aria-label="うさっぴーたちの声かけ ' + (koyomiKakomonCoachOn() ? 'オン' : 'オフ') + '" title="声かけ" style="border:none;background:rgba(255,255,255,0.8);border-radius:999px;padding:1px 6px;line-height:0;cursor:pointer;' + (koyomiKakomonCoachOn() ? '' : 'opacity:0.4;filter:grayscale(1);') + '">' + koyomiKakomonCoachSvg('usa', 26) + '</button>' +
       (st.questions && st.questions.length ? _koyomiKakomonGoalHtml(st) : '') + '</span></div>' +
     (q ? _koyomiKakomonBar(koyomiKakomonShare(stats[q.id]), col) : '<div style="height:34px;"></div>') + '</div>';
   var f = st.flash;
@@ -69461,6 +69511,7 @@ function _koyomiKakomonPaint(entering) {
         '<span style="width:60px;height:60px;border-radius:50%;box-shadow:0 4px 14px rgba(0,0,0,0.1);display:flex;align-items:center;justify-content:center;font-size:1.4em;margin-bottom:6px;">✕</span>閉じる</button>' +
     '</div>' + _koyomiKakomonNameHtml(st) + (koyomiKakomonCoachOn() ? '<div data-kk-paradeslot></div>' : '<div style="height:12px;"></div>') + '</div>';
   _koyomiKakomonParadeMount(ov);
+  _koyomiKakomonVoiceAfterPaint(st, q);
   _koyomiKakomonBindCard(ov, entering);
 }
 // 不正解のとき：答えと解説を出す。押すと次へ
@@ -69597,6 +69648,7 @@ function _koyomiKakomonClick(e, ov) {
   var st = _koyomiKakomonUi; if (!st) return;
   var t = e.target, at = function(a) { return t.closest ? t.closest('[' + a + ']') : null; }, el;
   if (at('data-kk-close')) { _koyomiKakomonClose(); return; }
+  if (at('data-kk-voicetoggle')) { var von = !koyomiKakomonVoiceOn(); koyomiKakomonSetVoice(von); st.voiceKey = null; if (!von) koyomiKakomonVoiceStop(); _koyomiKakomonPaint(); return; }
   if (at('data-kk-coachtoggle')) { var on = !koyomiKakomonCoachOn(); koyomiKakomonSetCoach(on); if (on) _koyomiKakomonCoachSay(st, { kind: 'on' }); else st.coach = null; _koyomiKakomonPaint(); return; }
   if ((el = at('data-kk-mode'))) { st.list = false; st.mode = el.getAttribute('data-kk-mode'); if (st.questions) _koyomiKakomonRequeue(st); if (st.mode === 'miss' && st.queue.length) _koyomiKakomonCoachSay(st, { kind: 'miss' }); _koyomiKakomonPaint(true); return; }
   if (at('data-kk-nameset')) { _koyomiKakomonNameSet(); return; }
@@ -69641,6 +69693,7 @@ function _koyomiKakomonKey(e) {
 }
 function _koyomiKakomonClose() {
   try { document.removeEventListener('keydown', _koyomiKakomonKey); } catch (eK) {}
+  koyomiKakomonVoiceStop();
   var ov = document.getElementById('koyomiKakomonOverlay'); if (ov) ov.remove();
   _koyomiKakomonUi = null;
   if (_koyomiStudyUi) { _koyomiStudyUi.recent = null; _koyomiStudyUi.rows = null; _koyomiStudyPaint(); _koyomiStudyLoad(); }   // 学習記録の数を、今の記録で出し直す
@@ -115368,6 +115421,20 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _ov.querySelector('[data-kk-wrong] [data-kk-undo]').click(); await _w(60);
        if (_ov.querySelector('[data-kk-coach]')) _x.push('ui-undo');
        if (window._koyomiKakomonParadeState().faint || _koyomiKakomonUi.xRun !== 2) _x.push('ui-undo-faint');
+       // v0.99.447: 読み上げ（はじめは切・押すと今の問題を読む・描き直しでは読み直さない・切ると止まる。設定は allSettings）
+       var _spk = [], _cnc = 0, _ssOld = window.speechSynthesis, _suOld = window.SpeechSynthesisUtterance;
+       window.speechSynthesis = { speak: function(u) { _spk.push(u.text); }, cancel: function() { _cnc++; }, getVoices: function() { return [{ name: 'Kyoko', lang: 'ja-JP' }]; } };
+       window.SpeechSynthesisUtterance = function(t) { this.text = t; };
+       try {
+         var _vq = _koyomiKakomonCurrent(_koyomiKakomonUi), _vt = _ov.querySelector('[data-kk-voicetoggle]');
+         if (!_vt || _vt.getAttribute('aria-pressed') !== 'false' || koyomiKakomonVoiceOn() || _spk.length) _x.push('voice-default');
+         _vt.click(); await _w(20);
+         if (allSettings.study.kakomonVoice !== true || _ov.querySelector('[data-kk-voicetoggle]').getAttribute('aria-pressed') !== 'true' || _spk.length !== 1 || !_vq || _spk[0] !== koyomiKakomonVoiceText(_vq, 'q')) _x.push('voice-on');
+         _koyomiKakomonPaint(); await _w(10); if (_spk.length !== 1) _x.push('voice-repaint');
+         if (koyomiKakomonVoiceText({ body: 'A,Bは，C．', answer: 'x', explanation: 'D' }, 'q') !== 'A、Bは、C。' || !/^正しくは、.+。解説。D$/.test(koyomiKakomonVoiceText({ answer: 'x', explanation: 'D' }, 'x'))) _x.push('voice-text');
+         _ov.querySelector('[data-kk-voicetoggle]').click(); await _w(20);
+         if (allSettings.study.kakomonVoice !== false || !_cnc || _spk.length !== 1) _x.push('voice-off');
+       } finally { window.speechSynthesis = _ssOld; window.SpeechSynthesisUtterance = _suOld; }
        // 出し入れ：オフで消える（設定に残る）→ オンで戻る
        _ov.querySelector('[data-kk-coachtoggle]').click(); await _w(20);
        if (allSettings.study.kakomonCoach !== false || _ov.querySelector('[data-kk-coach]') || _ov.querySelector('[data-kk-coachtoggle]').getAttribute('aria-pressed') !== 'false' || _ov.querySelector('[data-kk-parade]')) _x.push('ui-off');
