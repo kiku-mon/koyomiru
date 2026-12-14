@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>連携の許可｜こよみる</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://xycuxzvejevyylwmkwsk.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+<style>
+  body{margin:0;background:#faf6ee;color:#5a4520;font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN',Meiryo,sans-serif;line-height:1.8;font-size:16px;-webkit-text-size-adjust:100%}
+  .wrap{max-width:520px;margin:0 auto;padding:28px 20px 60px;box-sizing:border-box}
+  .brand{text-align:center;font-weight:700;color:#9a7a50;margin-bottom:18px}
+  .card{background:#fff;border:1px solid #e3d6bb;border-radius:16px;padding:22px 20px}
+  h1{font-size:1.25em;color:#7a6540;margin:0 0 12px;line-height:1.5}
+  ul{margin:6px 0 14px;padding-left:1.3em} li{margin:2px 0}
+  .muted{color:#8a7650;font-size:.9em}
+  .btns{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+  button{min-height:48px;border-radius:999px;font:inherit;font-weight:800;cursor:pointer;border:1px solid #cdbb94;background:#fff;color:#6a5530}
+  button.main{background:#7a6540;border-color:#7a6540;color:#fff}
+  button:disabled{opacity:.55;cursor:default}
+  .err{background:#fdf0ee;border:1px solid #efc6bf;color:#8a3a2a;border-radius:12px;padding:12px 14px;margin-top:14px}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">🌙 こよみる</div>
+  <div class="card" id="box"><p class="muted">読み込み中…</p></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js" integrity="sha384-BWcjm9OdFth9TbhCxZPdm+gAOUMAzQy9nmTs12ioXdCcbVnJaPMn+fMUoQCLt60R" crossorigin="anonymous"></script>
+<script>
+// こよみる × Claude 連携の「許可の画面」v1（2026-12-14）
+// Claude で「こよみるにつなぐ」を押すと、こよみるのログインを通ってこの画面に来る。ここで本人が「許可する」を押したときだけ、
+// Claude はこよみるの学習記録を読める（読むだけ）。許可の中身（どの記録か）はこよみるの窓口の側で決めていて、この画面では変えられない
+(function () {
+  'use strict';
+  if (window.top !== window.self) { document.body.innerHTML = ''; return; }   // ほかのページに埋め込ませない
+  var box = document.getElementById('box');
+  var SB_URL = 'https://xycuxzvejevyylwmkwsk.supabase.co';
+  var sb = null;
+  try { sb = window.supabase.createClient(SB_URL, 'sb_publishable_dW2N9PS9rcVlMBgsfh20pw_uBEA0QAv'); } catch (e) {}
+  var id = new URLSearchParams(location.search).get('authorization_id') || '';
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function show(html) { box.innerHTML = html; }
+  function fail(msg) { show('<h1>連携の許可</h1><div class="err">' + esc(msg) + '</div><p class="muted">この画面は閉じて大丈夫です。</p>'); }
+  function go(url) {
+    if (typeof url !== 'string' || !/^https:\/\//.test(url)) { fail('戻り先が正しくないため、止めました。Claude でつなぎ直してください。'); return; }
+    location.replace(url);
+  }
+  if (!sb) { fail('こよみるに接続できませんでした。通信の状態を確かめて、もう一度開いてください。'); return; }
+  if (!/^[A-Za-z0-9_-]{6,200}$/.test(id)) { fail('この画面は、Claude の「こよみるにつなぐ」から開いてください。'); return; }
+
+  function login() {
+    show('<h1>先にこよみるにログインしてください</h1><p>Claude とつなぐには、こよみるのアカウントでのログインが要ります。いつもこよみるで使っている方法を選んでください。</p>' +
+      '<div class="btns"><button data-p="custom:line">LINEでログイン</button><button data-p="google">Googleでログイン</button><button data-p="discord">Discordでログイン</button></div>' +
+      '<p class="muted">ログインのあと、この画面に戻ってきます。</p>');
+    Array.prototype.forEach.call(box.querySelectorAll('button[data-p]'), function (b) {
+      b.onclick = function () {
+        b.disabled = true;
+        sb.auth.signInWithOAuth({ provider: b.getAttribute('data-p'), options: { redirectTo: location.origin + location.pathname + '?authorization_id=' + encodeURIComponent(id) } })
+          .then(function (r) { if (r && r.error) { b.disabled = false; fail('ログインを始められませんでした。少し待ってもう一度試してください。'); } });
+      };
+    });
+  }
+
+  function ask(d) {
+    var who = (d.client && (d.client.name || d.client.client_name)) || 'Claude';
+    var me = (d.user && d.user.email) ? '（' + esc(d.user.email) + ' でログイン中）' : '';
+    show('<h1>' + esc(who) + ' に、こよみるの学習記録を読ませますか？</h1>' +
+      '<p class="muted">' + me + '</p>' +
+      '<p>読めるようになるもの</p><ul><li>📚 一問一答の記録（いつ・どの問題に・○か×か）と、続きの位置</li><li>📒 学習記録（科目・かかった分）</li><li>今日の目標と、1日の区切りの時刻</li></ul>' +
+      '<p>読まないもの</p><ul><li>予定・日記・手紙・ほかの設定</li><li>公開していない問題集の問題文・答え・解説</li></ul>' +
+      '<p class="muted">Claude からこよみるに書き込むことはありません。やめたくなったら、Claude の設定でこよみるの連携を外せます。</p>' +
+      '<div class="btns"><button class="main" id="ok">許可する</button><button id="no">やめる</button></div>');
+    var ok = document.getElementById('ok'), no = document.getElementById('no');
+    function decide(approve) {
+      ok.disabled = no.disabled = true;
+      var p = approve ? sb.auth.oauth.approveAuthorization(id, { skipBrowserRedirect: true }) : sb.auth.oauth.denyAuthorization(id, { skipBrowserRedirect: true });
+      p.then(function (r) {
+        if (r && r.data && r.data.redirect_url) { show('<h1>' + (approve ? '許可しました' : 'やめました') + '</h1><p class="muted">Claude に戻ります…</p>'); go(r.data.redirect_url); return; }
+        ok.disabled = no.disabled = false;
+        fail('うまく送れませんでした。この画面の期限が切れたかもしれません。Claude でつなぎ直してください。');
+      }, function () { ok.disabled = no.disabled = false; fail('こよみるに接続できませんでした。通信の状態を確かめて、もう一度押してください。'); });
+    }
+    ok.onclick = function () { decide(true); };
+    no.onclick = function () { decide(false); };
+  }
+
+  sb.auth.getSession().then(function (s) {
+    if (!s || !s.data || !s.data.session) { login(); return; }
+    return sb.auth.oauth.getAuthorizationDetails(id).then(function (r) {
+      if (!r || r.error || !r.data) { fail('この許可の画面は使えなくなっています（期限切れなど）。Claude でもう一度「こよみるにつなぐ」からやり直してください。'); return; }
+      if (!r.data.authorization_id && r.data.redirect_url) { go(r.data.redirect_url); return; }   // 前に許可済み
+      ask(r.data);
+    });
+  }).catch(function () { fail('こよみるに接続できませんでした。通信の状態を確かめて、もう一度開いてください。'); });
+})();
+</script>
+</body>
+</html>
