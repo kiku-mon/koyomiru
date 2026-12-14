@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.429 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.430 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -270,7 +270,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.429';
+    const APP_VERSION = 'v0.99.430';
   const APP_LAST_UPDATED = '2026-12-14'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -67450,7 +67450,7 @@ var KOYOMI_STUDY_SUBJECTS = [
 ];
 var KOYOMI_STUDY_RESULT_LABEL = { o: '○', x: '×', partial: '△' };
 var KOYOMI_STUDY_KIND_LABEL = { normal: '通常', quiz: '小テスト' };
-var KOYOMI_STUDY_SOURCE_LABEL = { daigaku: '大学', manual: '手入力' };
+var KOYOMI_STUDY_SOURCE_LABEL = { daigaku: '大学', manual: '手入力', kakomon: '過去問' };
 var KOYOMI_STUDY_DOW = ['日', '月', '火', '水', '木', '金', '土'];
 var KOYOMI_STUDY_CSV_HEAD = ['科目', '結果', '日付（勉強日）', '種類', '問題', 'かかった分', 'テキストのページ', 'メモ', '曜日', '週のはじめ', '枠', '出どころ', '時刻', '記録の番号'];
 
@@ -67546,7 +67546,7 @@ function koyomiStudyMakeRow(input, now) {
     subject: String(input.subject || ''),
     result: String(input.result || ''),
     kind: input.kind === 'quiz' || input.kind === 'normal' ? input.kind : koyomiStudyKindFor(studyDate),
-    source: input.source === 'daigaku' ? 'daigaku' : 'manual',
+    source: input.source === 'daigaku' || input.source === 'kakomon' ? input.source : 'manual',
     question: _koyomiStudyText(input.question, 1000),
     minutes: _koyomiStudyMinutes(input.minutes),
     pages: _koyomiStudyText(input.pages, 1000),
@@ -67720,7 +67720,7 @@ function koyomiStudyQuizPick(weekRows, beforeRows, weekStart, limit, rand) {
   var uniq = function(list) {
     var seen = {}, out = [];
     list.forEach(function(r) {
-      if (!r || r.deleted_at || !r.question || r.kind === 'quiz') return;
+      if (!r || r.deleted_at || !r.question || r.kind === 'quiz' || r.source === 'kakomon') return;   // v0.99.430: 過去問は小テストに混ぜない
       var k = r.subject + '\u0001' + r.question;
       if (seen[k]) return; seen[k] = 1;
       out.push({ subject: r.subject, question: r.question });
@@ -67830,7 +67830,7 @@ function koyomiStudyQuestionLabel(q) {
 function koyomiStudyRetryDue(rows, today) {
   var groups = {};
   (rows || []).forEach(function(r) {
-    if (!r || r.deleted_at || !r.question || !koyomiStudySubject(r.subject)) return;
+    if (!r || r.deleted_at || !r.question || !koyomiStudySubject(r.subject) || r.source === 'kakomon') return;   // v0.99.430: 過去問は、過去問の「まちがいだけ」で復習する
     var k = r.subject + '\u0001' + r.question; (groups[k] = groups[k] || []).push(r);
   });
   var out = [];
@@ -68021,7 +68021,7 @@ function _koyomiStudyQuizHtml(st) {
 function _koyomiStudyRowHtml(st, r) {
   var E = _koyomiStudyEsc, id = E(r.id);
   var main = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><span><b>' + (KOYOMI_STUDY_RESULT_LABEL[r.result] || '') + '</b>　' + E(koyomiStudySubjectName(r.subject)) +
-    (r.question ? '　<span style="color:#8a7f6a;">' + E(r.question) + '</span>' : '') + (r.kind === 'quiz' ? '　<span style="font-size:0.8em;color:#6a4fb3;">小テスト</span>' : '') +
+    (r.question ? '　<span style="color:#8a7f6a;">' + E(koyomiStudyRowQuestionLabel(r)) + '</span>' : '') + (r.kind === 'quiz' ? '　<span style="font-size:0.8em;color:#6a4fb3;">小テスト</span>' : '') +
     (r._pending ? '　<span style="font-size:0.8em;color:#b07a12;">送り待ち</span>' : '') + '</span>' +
     '<span style="white-space:nowrap;font-size:0.85em;color:#8a7f6a;">' + _koyomiStudyMd(r.study_date) + '</span></div>';
   var meta = [r.minutes != null ? r.minutes + '分' : '', r.pages ? 'p.' + E(r.pages) : '', r.memo ? E(r.memo) : ''].filter(Boolean).join('　');
@@ -68066,6 +68066,7 @@ function _koyomiStudyClick(e, ov) {
   if ((el = at('data-sr-subject'))) { st.subject = el.getAttribute('data-sr-subject'); st.subjOpen = false; _koyomiStudyPaint(); return; }
   if (at('data-sr-subjpick')) { st.subjOpen = !st.subjOpen; _koyomiStudyPaint(); return; }
   if (at('data-sr-undo')) { _koyomiStudyUndoFlash(st); return; }
+  if (at('data-sr-kakomon')) { openKoyomiKakomon(); return; }   // v0.99.430
   if (at('data-sr-more')) {
     st.more = !st.more; st.flash = null; st.subjOpen = false;
     var nowWs = koyomiStudyWeekStart(st.today);
@@ -68192,9 +68193,10 @@ function _koyomiStudySwipeHtml(st) {
   var E = _koyomiStudyEsc, html = '', pend = koyomiStudyPending().length;
   var isNowWeek = st.weekStart === koyomiStudyWeekStart(st.today);
   var weekN = (st.rows !== null && isNowWeek) ? koyomiStudySummarize(_koyomiStudyWeekRows(st)).all.n : null;
-  html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+  html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
     '<button type="button" data-sr-subjpick aria-expanded="' + !!st.subjOpen + '" style="min-height:36px;padding:4px 14px;border-radius:999px;border:1px solid #d9cdb4;background:#fff;color:#3d3326;font-weight:800;cursor:pointer;font-family:inherit;">' + E(koyomiStudySubjectName(st.subject)) + ' ▾</button>' +
-    '<div style="display:flex;align-items:center;gap:10px;font-size:0.85em;color:#8a7f6a;">' + (weekN !== null ? '<span data-sr-weekn>今週 <b style="color:#4b3591;">' + weekN + '</b>問</span>' : '') +
+    '<div style="display:flex;align-items:center;gap:10px;font-size:0.85em;color:#8a7f6a;margin-left:auto;">' + (weekN !== null ? '<span data-sr-weekn>今週 <b style="color:#4b3591;">' + weekN + '</b>問</span>' : '') +
+    '<button type="button" data-sr-kakomon style="border:1px solid #cfc2ee;background:#f4f0fb;color:#4b3591;border-radius:999px;cursor:pointer;font-family:inherit;font-size:1em;font-weight:700;padding:5px 10px;">📚 過去問</button>' +
     '<button type="button" data-sr-more style="border:none;background:none;color:#4b3591;cursor:pointer;font-family:inherit;font-size:1em;padding:6px 0;">まとめ ›</button></div></div>';
   if (st.subjOpen) html += '<div data-sr-subjbox style="margin-top:4px;">' + _koyomiStudySubjectChips(st.subject, 'data-sr-subject') + '</div>';
   var f = st.flash;
@@ -68289,6 +68291,7 @@ function _koyomiStudyPointer(e, ov) {
 function _koyomiStudyKey(e) {
   var st = _koyomiStudyUi, ov = document.getElementById('koyomiStudyOverlay');
   if (!st || !ov) return;
+  if (document.getElementById('koyomiKakomonOverlay')) return;   // v0.99.430: 過去問の画面が上にあるときは、そちらが受け取る
   var tg = e.target && e.target.tagName;
   if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return;
   if (e.key === 'Escape') { _koyomiStudyClose(ov); return; }
@@ -68312,6 +68315,353 @@ window.koyomiStudyUndo = koyomiStudyUndo;
 window.koyomiStudyFlush = koyomiStudyFlush;
 window.koyomiStudyCsv = koyomiStudyCsv;
 // ===== END v0.99.411 =====
+
+// ===== v0.99.430: 資格試験の過去問 一問一答（📒学習記録の中。いまは管理者だけ） =====
+// 【権威】2026-12-14「過去問を左右スワイプと、上部みんなの答えバー、で過去問の一問一答を作り始めたい。現状、自分だけ見れればいい」
+//   「上部みんなの答えバーは、自分の以前の答えバーに切り替えたいし、正答したかどうかもデータとりたい」「間違えた問題だけ、復習できるようにしたい」
+//   「デザインは以前のものを参考にせよ。左右スワイプのシャドウも出せよ」→ 上の帯は「その問題の自分の正解・不正解の割合」（案1）を 2026-12-14「1で」
+// 決めたこと：
+//   ・問題の本文は、公開している このファイルには一切書かない。データベース（koyomiru_kakomon・管理者だけ読める）から読む
+//   ・右に払う＝「正しい」、左に払う＝「誤り」。答え合わせして、正解なら○・不正解なら×を学習記録に1件入れる（出どころ 'kakomon'・問題の欄＝過去問の番号）
+//   ・上の帯は、その学習記録から数える（端末には持たない。第71条 SSOT）。消した記録は数えない
+//   ・まちがいだけ：一度でも×があり、最後の2回が続けて○でないもの（2回続けて正解したら卒業）
+//   ・法改正で使えない問題（law_status 'retired'）は出さない。'check' は答えたあとに改正メモを出す。'fixed' は今の法律に合わせて答えを直した問題
+//   ・過去問の記録は「まちがいを取り返す」「火曜の小テスト」には混ぜない（過去問の番号は、本を見て解く問題の名前ではないため）
+var KOYOMI_KAKOMON_TABLE = 'koyomiru_kakomon';
+var KOYOMI_KAKOMON_COLS = 'id,subject,chapter,no,sort,exam_ref,body,answer,explanation,law_status,law_note';
+var KOYOMI_KAKOMON_GRADUATE = 2;   // 何回続けて正解したら、まちがいだけから卒業か
+var _koyomiKakomonApi = {
+  // 問題（使えない問題は除く）。1000件ずつ読む
+  questions: function() {
+    var g = _koyomiStudyGuard(); if (g) return g;
+    var all = [], page = 0, size = 1000;
+    var next = function() {
+      return window.supabaseClient.from(KOYOMI_KAKOMON_TABLE).select(KOYOMI_KAKOMON_COLS).neq('law_status', 'retired')
+        .order('sort', { ascending: true }).range(page * size, page * size + size - 1).then(function(r) {
+          if (r && r.error) throw new Error(r.error.message);
+          var d = (r && r.data) || []; all = all.concat(d);
+          if (d.length === size && page < 50) { page++; return next(); }
+          return all;
+        });
+    };
+    return next();
+  },
+  // 過去問の答えの記録（消したものは除く）。1000件ずつ読む
+  records: function() {
+    var g = _koyomiStudyGuard(); if (g) return g;
+    var all = [], page = 0, size = 1000;
+    var next = function() {
+      return window.supabaseClient.from(KOYOMI_STUDY_TABLE).select('id,question,result,solved_at,study_date,subject,source').eq('source', 'kakomon').is('deleted_at', null)
+        .order('solved_at', { ascending: true }).range(page * size, page * size + size - 1).then(function(r) {
+          if (r && r.error) throw new Error(r.error.message);
+          var d = (r && r.data) || []; all = all.concat(d);
+          if (d.length === size && page < 100) { page++; return next(); }
+          return all;
+        });
+    };
+    return next();
+  }
+};
+window._koyomiKakomonApi = _koyomiKakomonApi;
+
+// 問題ごとの自分のこれまで（純粋な関数）。rows は学習記録。過去問のもので、消していないものだけ数える
+function koyomiKakomonStats(rows) {
+  var by = {};
+  (rows || []).slice().sort(function(a, b) { return String(a.solved_at || '').localeCompare(String(b.solved_at || '')); }).forEach(function(r) {
+    if (!r || r.deleted_at || r.source !== 'kakomon' || !r.question || (r.result !== 'o' && r.result !== 'x')) return;
+    var s = by[r.question] || (by[r.question] = { n: 0, o: 0, x: 0, results: [] });
+    s.n++; s[r.result]++; s.results.push(r.result);
+  });
+  return by;
+}
+// まちがいだけに入るか：一度でも×があり、最後の2回が続けて○でない
+function koyomiKakomonIsWeak(stat) {
+  if (!stat || !stat.x) return false;
+  var tail = stat.results.slice(-KOYOMI_KAKOMON_GRADUATE);
+  return !(tail.length === KOYOMI_KAKOMON_GRADUATE && tail.every(function(v) { return v === 'o'; }));
+}
+// 出す順（純粋な関数）。mode 'all'：解いた回数の少ない順（はじめての問題が先）、同じなら本の順。'miss'：まちがいだけを本の順
+function koyomiKakomonQueue(questions, stats, mode) {
+  stats = stats || {};
+  var list = (questions || []).filter(function(q) { return q && q.id && q.law_status !== 'retired' && typeof q.answer === 'boolean'; });
+  if (mode === 'miss') list = list.filter(function(q) { return koyomiKakomonIsWeak(stats[q.id]); });
+  return list.slice().sort(function(a, b) {
+    if (mode !== 'miss') { var na = stats[a.id] ? stats[a.id].n : 0, nb = stats[b.id] ? stats[b.id].n : 0; if (na !== nb) return na - nb; }
+    return (a.sort || 0) - (b.sort || 0);
+  }).map(function(q) { return q.id; });
+}
+function koyomiKakomonWeakCount(questions, stats) { return koyomiKakomonQueue(questions, stats, 'miss').length; }
+// 上の帯の数字。まだ解いていなければ null
+function koyomiKakomonShare(stat) {
+  if (!stat || !stat.n) return null;
+  var o = Math.round(stat.o / stat.n * 100);
+  return { o: o, x: 100 - o, n: stat.n, last: stat.results[stat.results.length - 1] };
+}
+// 答え合わせ。choice は true（右・正しい）/ false（左・誤り）
+function koyomiKakomonJudge(q, choice) { return !!q && typeof q.answer === 'boolean' && q.answer === choice ? 'o' : 'x'; }
+function koyomiKakomonAnswerWord(b) { return b ? '正しい' : '誤り'; }
+// 学習記録の行に出す名前（過去問は番号ではなく「過去問」と出す）
+function koyomiStudyRowQuestionLabel(r) { return r && r.source === 'kakomon' ? '過去問' : (r && r.question) || ''; }
+
+// ---- 画面（画面いっぱい。暮らしの問いの払う画面と同じ形） ----
+var _koyomiKakomonUi = null;
+function _koyomiKakomonEsc(s) { return _koyomiStudyEsc(s); }
+function _koyomiKakomonColor() {
+  try {
+    var k = (typeof getCurrentShichijuniKou === 'function') ? getCurrentShichijuniKou(new Date()) : null;
+    if (k && typeof koyomiLifeColor === 'function') return koyomiLifeColor(k.name);
+  } catch (e) {}
+  return { from: '#eef1f7', to: '#e3e8f2', accent: '#3d4f7a' };
+}
+function openKoyomiKakomon(opt) {
+  opt = opt || {};
+  if (!(typeof isKoyomiruOwner === 'function' && isKoyomiruOwner())) return false;
+  var old = document.getElementById('koyomiKakomonOverlay'); if (old) old.remove();
+  var st = _koyomiKakomonUi = {
+    now: opt.now || null, mode: 'all', questions: null, byId: {}, records: [], loadError: '', queue: [], done: { o: 0, x: 0 },
+    flash: null, wrong: null, busy: false, color: _koyomiKakomonColor()
+  };
+  var ov = document.createElement('div');
+  ov.id = 'koyomiKakomonOverlay';
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', '過去問 一問一答');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:100005;background:#fff;display:flex;flex-direction:column;font-family:inherit;overflow:hidden;color:#333;';
+  document.body.appendChild(ov);
+  ov.addEventListener('click', function(e) { _koyomiKakomonClick(e, ov); });
+  try { document.removeEventListener('keydown', _koyomiKakomonKey); document.addEventListener('keydown', _koyomiKakomonKey); } catch (eK) {}
+  _koyomiKakomonPaint();
+  _koyomiKakomonLoad();
+  return true;
+}
+function _koyomiKakomonLoad() {
+  var st = _koyomiKakomonUi; if (!st) return Promise.resolve();
+  return koyomiStudyFlush().then(function() {
+    return Promise.all([window._koyomiKakomonApi.questions(), window._koyomiKakomonApi.records()]);
+  }).then(function(two) {
+    if (_koyomiKakomonUi !== st) return;
+    st.questions = two[0] || []; st.records = two[1] || []; st.loadError = '';
+    st.byId = {}; st.questions.forEach(function(q) { st.byId[q.id] = q; });
+    _koyomiKakomonRequeue(st);
+    _koyomiKakomonPaint(true);
+  }, function(e) {
+    if (_koyomiKakomonUi !== st) return;
+    st.questions = st.questions || []; st.loadError = String(e && e.message || e);
+    _koyomiKakomonPaint();
+  });
+}
+// サーバーの記録＋まだ送っていない記録
+function _koyomiKakomonAllRecords(st) {
+  var ids = {}, out = [];
+  (st.records || []).forEach(function(r) { if (r && !ids[r.id]) { ids[r.id] = 1; out.push(r); } });
+  koyomiStudyPending().forEach(function(r) { if (r && r.source === 'kakomon' && !ids[r.id]) out.push(r); });
+  return out;
+}
+function _koyomiKakomonStatsNow(st) { return koyomiKakomonStats(_koyomiKakomonAllRecords(st)); }
+function _koyomiKakomonRequeue(st) { st.queue = koyomiKakomonQueue(st.questions, _koyomiKakomonStatsNow(st), st.mode); st.done = { o: 0, x: 0 }; st.wrong = null; st.flash = null; }
+function _koyomiKakomonCurrent(st) { return st && st.queue.length ? st.byId[st.queue[0]] || null : null; }
+function _koyomiKakomonBar(share, col) {
+  if (!share) return '<div data-kk-bar style="height:34px;border-radius:999px;background:rgba(255,255,255,0.75);display:flex;align-items:center;justify-content:center;font-weight:800;color:' + col.accent + ';">はじめての問題</div>' +
+    '<div style="text-align:center;font-size:0.78em;margin-top:4px;opacity:0.85;">答えると、ここに自分の正解の割合が出ます</div>';
+  var xw = share.x, ow = share.o;
+  return '<div data-kk-bar style="display:flex;height:34px;border-radius:999px;overflow:hidden;font-weight:800;color:#fff;font-size:1.1em;background:rgba(255,255,255,0.6);">' +
+      (xw ? '<div style="width:' + xw + '%;background:#d4776f;display:flex;align-items:center;padding-left:12px;white-space:nowrap;">' + xw + '%</div>' : '') +
+      (ow ? '<div style="width:' + ow + '%;background:#4f9a6a;display:flex;align-items:center;justify-content:flex-end;padding-right:12px;white-space:nowrap;margin-left:auto;">' + ow + '%</div>' : '') + '</div>' +
+    '<div style="display:flex;justify-content:space-between;font-size:0.85em;font-weight:700;margin-top:4px;"><span>不正解</span><span data-kk-count>これまで ' + share.n + '回・前回 ' + (share.last === 'o' ? '○' : '×') + '</span><span>正解</span></div>';
+}
+function _koyomiKakomonPaint(entering) {
+  var st = _koyomiKakomonUi, ov = document.getElementById('koyomiKakomonOverlay'); if (!st || !ov) return;
+  var E = _koyomiKakomonEsc, col = st.color, big = window.innerWidth >= 760, w = big ? 520 : 400;
+  var stats = _koyomiKakomonStatsNow(st), weak = st.questions ? koyomiKakomonWeakCount(st.questions, stats) : 0;
+  var q = _koyomiKakomonCurrent(st);
+  var tabs = '<div style="display:flex;gap:6px;justify-content:center;margin-bottom:10px;">' +
+    [['all', '全部'], ['miss', 'まちがいだけ' + (st.questions ? '（' + weak + '）' : '')]].map(function(m) {
+      var on = st.mode === m[0];
+      return '<button type="button" data-kk-mode="' + m[0] + '" aria-pressed="' + on + '" style="min-height:34px;padding:4px 14px;border-radius:999px;cursor:pointer;font-family:inherit;font-weight:800;' +
+        (on ? 'border:none;background:' + col.accent + ';color:#fff;' : 'border:1px solid rgba(0,0,0,0.12);background:rgba(255,255,255,0.7);color:' + col.accent + ';') + '">' + m[1] + '</button>';
+    }).join('') + '</div>';
+  var top = '<div style="width:100%;max-width:' + w + 'px;background:rgba(255,255,255,0.6);border-radius:22px;padding:12px 16px 10px;color:' + col.accent + ';box-sizing:border-box;">' +
+    '<div style="text-align:center;font-weight:800;font-size:1.05em;margin-bottom:8px;">自分のこれまで</div>' +
+    (q ? _koyomiKakomonBar(koyomiKakomonShare(stats[q.id]), col) : '<div style="height:34px;"></div>') + '</div>';
+  var f = st.flash;
+  var flash = '<div data-kk-flashwrap style="min-height:40px;display:flex;align-items:center;justify-content:center;margin-top:8px;">' +
+    (f ? '<div data-kk-flash style="display:flex;align-items:center;gap:12px;padding:7px 16px;border-radius:999px;font-weight:800;background:#e6f4ea;color:#2f7a45;">' + E(f.text) +
+      '<button type="button" data-kk-undo style="border:none;background:none;color:inherit;opacity:0.75;text-decoration:underline;cursor:pointer;font-family:inherit;font-weight:700;">戻す</button></div>' : '') + '</div>';
+  var mid;
+  if (st.questions === null) mid = '<div style="flex:1;display:flex;align-items:center;color:' + col.accent + ';font-weight:700;">読み込んでいます…</div>';
+  else if (st.loadError && !st.questions.length) mid = '<div data-kk-loaderr style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#8a2a22;font-weight:700;">問題を読み込めませんでした<div style="font-size:0.85em;font-weight:400;margin-top:6px;">電波のよいところで、もう一度開いてください</div></div>';
+  else if (st.wrong) mid = _koyomiKakomonWrongHtml(st, w);
+  else if (!q) {
+    var tot = st.done.o + st.done.x;
+    mid = '<div data-kk-end style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:' + col.accent + ';">' +
+      '<div style="font-size:1.3em;font-weight:800;">' + (st.mode === 'miss' && !tot && !weak ? 'まちがえた問題は、ありません' : 'ここまで') + '</div>' +
+      (tot ? '<div style="margin-top:8px;font-weight:700;">今回 ' + tot + '問　○' + st.done.o + '　×' + st.done.x + '</div>' : '') +
+      (weak && st.mode !== 'miss' ? '<button type="button" data-kk-mode="miss" style="margin-top:18px;padding:10px 26px;border:none;border-radius:999px;background:' + col.accent + ';color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">まちがいだけ（' + weak + '問）</button>' : '') + '</div>';
+  } else {
+    var badge = q.law_status === 'fixed' ? '<span style="font-size:0.72em;padding:2px 8px;border-radius:999px;background:#fff1d6;color:#9a5b00;font-weight:800;">今の法律で答えを直した問題</span>' : '';
+    mid = '<div style="position:relative;flex:1;width:100%;max-width:' + w + 'px;display:flex;align-items:center;justify-content:center;margin-top:26px;min-height:0;">' +
+      '<button type="button" data-kk-ans="no" aria-label="誤り" style="position:absolute;left:-6px;top:50%;transform:translateY(-50%);border:none;background:none;color:' + col.accent + ';opacity:0.7;font-size:2.4em;cursor:pointer;z-index:3;">‹</button>' +
+      '<button type="button" data-kk-ans="yes" aria-label="正しい" style="position:absolute;right:-6px;top:50%;transform:translateY(-50%);border:none;background:none;color:' + col.accent + ';opacity:0.7;font-size:2.4em;cursor:pointer;z-index:3;">›</button>' +
+      '<div style="position:relative;width:calc(100% - 52px);height:' + (big ? 440 : 400) + 'px;max-height:100%;">' +
+        (st.queue.length > 1 ? '<div style="position:absolute;left:14px;right:14px;top:14px;bottom:-14px;background:rgba(255,255,255,0.55);border-radius:30px;"></div>' : '') +
+        '<div data-kk-card style="will-change:transform;transform-origin:50% 115%;position:relative;width:100%;height:100%;background:#fff;border-radius:30px;box-shadow:0 10px 30px rgba(0,0,0,0.15);padding:30px 20px 16px;box-sizing:border-box;display:flex;flex-direction:column;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab;transition:transform 0.25s ease;">' +
+          '<div style="position:absolute;left:50%;top:-22px;transform:translateX(-50%);background:' + col.accent + ';color:#fff;border:2px solid #fff;border-radius:999px;padding:6px 22px;font-weight:800;font-size:0.95em;white-space:nowrap;">残り <span data-kk-left style="font-size:1.3em;">' + st.queue.length + '</span> 問</div>' +
+          '<div data-kk-tag="yes" style="position:absolute;inset:0;border-radius:30px;background:rgba(102,160,214,0.92);color:#fff;display:flex;align-items:center;justify-content:flex-start;padding-left:9%;box-sizing:border-box;font-size:2.4em;font-weight:800;letter-spacing:.1em;opacity:0;pointer-events:none;z-index:2;">正しい</div>' +
+          '<div data-kk-tag="no" style="position:absolute;inset:0;border-radius:30px;background:rgba(187,147,192,0.92);color:#fff;display:flex;align-items:center;justify-content:flex-end;padding-right:9%;box-sizing:border-box;font-size:2.4em;font-weight:800;letter-spacing:.1em;opacity:0;pointer-events:none;z-index:2;">誤り</div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;"><span style="font-weight:800;font-size:1.15em;color:' + col.accent + ';">' + E(koyomiStudySubjectName(q.subject)) + '</span><span style="font-size:0.85em;color:#999;font-weight:700;">' + E(q.exam_ref || '') + '</span></div>' +
+          '<div style="margin-top:2px;font-size:0.8em;color:#999;font-weight:700;">' + E(q.chapter || '') + (q.no ? '　No.' + E(q.no) : '') + '</div>' + (badge ? '<div style="margin-top:6px;">' + badge + '</div>' : '') +
+          '<div data-kk-body style="margin-top:12px;flex:1;overflow-y:auto;font-size:1.12em;font-weight:700;line-height:1.7;color:#333;">' + E(q.body) + '</div>' +
+          '<div style="display:flex;justify-content:space-between;font-size:0.8em;font-weight:800;margin-top:8px;"><span style="color:#9a6fa0;">← 誤り</span><span style="color:#4a7fb5;">正しい →</span></div>' +
+        '</div>' +
+      '</div></div>';
+  }
+  ov.innerHTML = '<div style="position:relative;flex:1;display:flex;flex-direction:column;align-items:center;min-height:0;background:linear-gradient(160deg,' + col.from + ',' + col.to + ');border-radius:0 0 50% 50% / 0 0 ' + (big ? '60px 60px' : '36px 36px') + ';padding:calc(env(safe-area-inset-top, 0px) + 14px) 16px 24px;box-sizing:border-box;">' +
+      tabs + top + flash + mid + '</div>' +
+    '<div style="display:flex;justify-content:center;gap:56px;padding:14px 0 calc(env(safe-area-inset-bottom, 0px) + 18px);">' +
+      '<button type="button" data-kk-skip style="display:flex;flex-direction:column;align-items:center;border:none;background:none;cursor:pointer;color:#333;font-weight:800;font-size:0.85em;font-family:inherit;">' +
+        '<span style="width:60px;height:60px;border-radius:50%;box-shadow:0 4px 14px rgba(0,0,0,0.1);display:flex;align-items:center;justify-content:center;font-size:1.4em;margin-bottom:6px;">⏭</span>スキップ</button>' +
+      '<button type="button" data-kk-close style="display:flex;flex-direction:column;align-items:center;border:none;background:none;cursor:pointer;color:#333;font-weight:800;font-size:0.85em;font-family:inherit;">' +
+        '<span style="width:60px;height:60px;border-radius:50%;box-shadow:0 4px 14px rgba(0,0,0,0.1);display:flex;align-items:center;justify-content:center;font-size:1.4em;margin-bottom:6px;">✕</span>閉じる</button>' +
+    '</div>';
+  _koyomiKakomonBindCard(ov, entering);
+}
+// 不正解のとき：答えと解説を出す。押すと次へ
+function _koyomiKakomonWrongHtml(st, w) {
+  var E = _koyomiKakomonEsc, wr = st.wrong, q = st.byId[wr.qid] || {};
+  var note = q.law_note ? '<div data-kk-lawnote style="margin-top:10px;padding:8px 10px;border-radius:10px;background:#fff6e0;color:#7a5a1e;font-size:0.85em;"><b>' + (q.law_status === 'fixed' ? '今の法律で答えを直しました' : '改正メモ') + '</b>　' + E(q.law_note) + '</div>' : '';
+  return '<div style="flex:1;width:100%;max-width:' + w + 'px;display:flex;flex-direction:column;margin-top:12px;min-height:0;">' +
+    '<div data-kk-wrong style="flex:1;min-height:0;overflow-y:auto;background:#fff;border-radius:30px;box-shadow:0 10px 30px rgba(0,0,0,0.15);padding:20px;box-sizing:border-box;">' +
+      '<div style="display:flex;align-items:center;gap:10px;"><span style="font-size:2em;font-weight:900;color:#b3261e;">×</span><span style="font-weight:800;">正しくは「' + koyomiKakomonAnswerWord(q.answer) + '」</span>' +
+      '<button type="button" data-kk-undo style="margin-left:auto;border:none;background:none;color:#8a7f6a;text-decoration:underline;cursor:pointer;font-family:inherit;font-weight:700;">戻す</button></div>' +
+      '<div style="margin-top:8px;font-size:0.9em;color:#666;line-height:1.6;">' + E(q.body) + '</div>' +
+      (q.explanation ? '<div style="margin-top:10px;padding-top:10px;border-top:1px solid #eee;font-size:0.95em;line-height:1.7;"><b>解説</b>　' + E(q.explanation) + '</div>' : '') + note +
+    '</div>' +
+    '<button type="button" data-kk-next style="margin-top:12px;min-height:50px;border:none;border-radius:999px;background:' + st.color.accent + ';color:#fff;font-size:1.05em;font-weight:800;cursor:pointer;font-family:inherit;">次へ ›</button></div>';
+}
+function _koyomiKakomonBindCard(ov, entering) {
+  var st = _koyomiKakomonUi, card = ov.querySelector('[data-kk-card]'); if (!st || !card) return;
+  if (entering) {   // 後ろのカードの位置から、大きくなって前に出てくる
+    card.style.transition = 'none'; card.style.transform = 'translate3d(0, 14px, 0) scale(0.94)'; card.style.opacity = '0.6';
+    requestAnimationFrame(function() { requestAnimationFrame(function() {
+      card.style.transition = 'transform 0.28s cubic-bezier(0.2, 0.8, 0.3, 1), opacity 0.2s ease'; card.style.transform = ''; card.style.opacity = '';
+    }); });
+  }
+  var tags = { yes: card.querySelector('[data-kk-tag="yes"]'), no: card.querySelector('[data-kk-tag="no"]') };
+  var startX = null, startY = 0, dx = 0, dy = 0, lastX = 0, lastT = 0, vx = 0, raf = 0;
+  var paint = function() {
+    raf = 0;
+    card.style.transform = 'translate3d(' + dx + 'px,' + (dy * 0.2) + 'px,0) rotate(' + (dx * 0.06) + 'deg)';
+    var k = Math.min(1, Math.abs(dx) / (KOYOMI_SWIPE_THRESHOLD * 1.3));
+    tags.yes.style.opacity = dx > 0 ? (k * 0.95) : 0;
+    tags.no.style.opacity = dx < 0 ? (k * 0.95) : 0;
+  };
+  card.addEventListener('pointerdown', function(e) {
+    if (st.busy) return;
+    startX = e.clientX; startY = e.clientY; dx = 0; dy = 0; lastX = e.clientX; lastT = performance.now(); vx = 0;
+    card.style.transition = 'none'; card.style.cursor = 'grabbing';
+    try { card.setPointerCapture(e.pointerId); } catch (eP) {}
+  });
+  card.addEventListener('pointermove', function(e) {
+    if (startX === null) return;
+    dx = e.clientX - startX; dy = e.clientY - startY;
+    var now = performance.now(), dt = now - lastT;
+    if (dt > 0) vx = 0.8 * ((e.clientX - lastX) / dt) + 0.2 * vx;
+    lastX = e.clientX; lastT = now;
+    if (!raf) raf = requestAnimationFrame(paint);
+  });
+  var end = function() {
+    if (startX === null) return;
+    startX = null; card.style.cursor = 'grab';
+    if (performance.now() - lastT > 80) vx = 0;   // 止めてからはなしたら、速さは無し
+    var d = koyomiSwipeDecide(dx, vx);
+    if (d) _koyomiKakomonAnswer(d === 'yes');
+    else {   // 少し弾んで戻る
+      card.style.transition = 'transform 0.42s cubic-bezier(0.175, 0.885, 0.32, 1.275)'; card.style.transform = '';
+      tags.yes.style.opacity = 0; tags.no.style.opacity = 0;
+    }
+    dx = 0; dy = 0;
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+}
+// 答える（指・‹ ›・矢印キー・テストから呼ぶ）。choice は true（正しい）/ false（誤り）
+function _koyomiKakomonAnswer(choice) {
+  var st = _koyomiKakomonUi; if (!st || st.busy || st.wrong) return Promise.resolve(null);
+  var q = _koyomiKakomonCurrent(st); if (!q) return Promise.resolve(null);
+  var result = koyomiKakomonJudge(q, choice);
+  st.busy = true;
+  var ov = document.getElementById('koyomiKakomonOverlay'), card = ov && ov.querySelector('[data-kk-card]');
+  if (card) {   // 指の勢いのまま、画面の外へ飛んでいく
+    var tag = card.querySelector('[data-kk-tag="' + (choice ? 'yes' : 'no') + '"]'); if (tag) tag.style.opacity = 1;
+    card.style.transition = 'transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1)';
+    card.style.transform = 'translate3d(' + (choice ? 1 : -1) * (window.innerWidth + 200) + 'px, 40px, 0) rotate(' + (choice ? 28 : -28) + 'deg)';
+  }
+  return koyomiStudyRecord({ subject: q.subject, result: result, question: q.id, source: 'kakomon' }, st.now).then(function(res) {
+    st.busy = false;
+    if (_koyomiKakomonUi !== st) return res;
+    if (!res || !res.ok) { _koyomiStudyToast('記録できませんでした'); _koyomiKakomonPaint(); return res; }
+    if (!st.records.some(function(x) { return x.id === res.row.id; })) st.records.push(res.row);   // 送り待ちでも、この画面の数には入れる（あとで送れても二重にはならない）
+    st.queue.shift(); st.done[result]++;
+    if (result === 'o') {
+      var fl = st.flash = { text: '○ 正解', id: res.row.id, qid: q.id, result: 'o' };
+      setTimeout(function() {   // 帯だけ消す（カードは描き直さない。払っている途中の指を止めないため）
+        if (_koyomiKakomonUi !== st || st.flash !== fl) return;
+        st.flash = null;
+        var fw = document.querySelector('#koyomiKakomonOverlay [data-kk-flashwrap]'); if (fw) fw.innerHTML = '';
+      }, KOYOMI_STUDY_FLASH_MS);
+      _koyomiKakomonPaint(true);
+    } else {
+      st.flash = null; st.wrong = { qid: q.id, id: res.row.id };
+      _koyomiKakomonPaint();
+    }
+    return res;
+  }, function() { st.busy = false; _koyomiKakomonPaint(); return null; });
+}
+// 戻す：記録を消して、その問題を前に戻す
+function _koyomiKakomonUndo() {
+  var st = _koyomiKakomonUi; if (!st) return Promise.resolve(false);
+  var f = st.flash || (st.wrong ? { id: st.wrong.id, qid: st.wrong.qid, result: 'x' } : null); if (!f) return Promise.resolve(false);
+  st.flash = null; st.wrong = null;
+  return koyomiStudyUndo(f.id).then(function() {
+    if (_koyomiKakomonUi !== st) return true;
+    st.records = st.records.filter(function(x) { return x.id !== f.id; });
+    if (st.done[f.result] > 0) st.done[f.result]--;
+    st.queue = [f.qid].concat(st.queue.filter(function(id) { return id !== f.qid; }));
+    _koyomiKakomonPaint(true); return true;
+  }, function() { _koyomiStudyToast('戻せませんでした。通信のよいところで📒学習記録の「まとめ」から消してください'); _koyomiKakomonPaint(); return false; });
+}
+function _koyomiKakomonNext() { var st = _koyomiKakomonUi; if (!st || !st.wrong) return; st.wrong = null; _koyomiKakomonPaint(true); }
+function _koyomiKakomonClick(e, ov) {
+  var st = _koyomiKakomonUi; if (!st) return;
+  var t = e.target, at = function(a) { return t.closest ? t.closest('[' + a + ']') : null; }, el;
+  if (at('data-kk-close')) { _koyomiKakomonClose(); return; }
+  if ((el = at('data-kk-mode'))) { st.mode = el.getAttribute('data-kk-mode'); if (st.questions) _koyomiKakomonRequeue(st); _koyomiKakomonPaint(true); return; }
+  if (at('data-kk-undo')) { _koyomiKakomonUndo(); return; }
+  if (at('data-kk-next')) { _koyomiKakomonNext(); return; }
+  if ((el = at('data-kk-ans'))) { _koyomiKakomonAnswer(el.getAttribute('data-kk-ans') === 'yes'); return; }
+  if (at('data-kk-skip')) {
+    if (st.wrong) { _koyomiKakomonNext(); return; }
+    if (st.queue.length > 1) { st.queue.push(st.queue.shift()); st.flash = null; _koyomiKakomonPaint(true); }
+    return;
+  }
+}
+function _koyomiKakomonKey(e) {
+  var st = _koyomiKakomonUi;
+  if (!st || !document.getElementById('koyomiKakomonOverlay')) return;
+  var tg = e.target && e.target.tagName;
+  if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return;
+  if (e.key === 'Escape') { e.preventDefault(); _koyomiKakomonClose(); return; }
+  if (st.wrong) { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); _koyomiKakomonNext(); } return; }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); _koyomiKakomonAnswer(e.key === 'ArrowRight'); }
+}
+function _koyomiKakomonClose() {
+  try { document.removeEventListener('keydown', _koyomiKakomonKey); } catch (eK) {}
+  var ov = document.getElementById('koyomiKakomonOverlay'); if (ov) ov.remove();
+  _koyomiKakomonUi = null;
+  if (_koyomiStudyUi) { _koyomiStudyUi.recent = null; _koyomiStudyUi.rows = null; _koyomiStudyPaint(); _koyomiStudyLoad(); }   // 学習記録の数を、今の記録で出し直す
+}
+window.openKoyomiKakomon = openKoyomiKakomon;
+window.koyomiKakomonStats = koyomiKakomonStats;
+window.koyomiKakomonQueue = koyomiKakomonQueue;
+// ===== END v0.99.430 =====
 
 // v0.99.122【権威】2026-11-27「いちいち業をクリック面倒。🔍をクリックしたら出るようにしたら？」→ 🔍の最初の画面（検索）にも出す。きのうのまだの予定があるときだけ
 function koyomiFillMorningSlot(box, btnId, append) {
@@ -113552,6 +113902,160 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      }
      if (_e810) ng('ST-810: 例外', _e810.message);
      else _x810.length === 0 ? ok('ST-810: 📒払って記録→左に払った問題が次の日と3日後に先に出る→右で「取り返した！」→戻す・矢印キー・指の払い・まとめ画面まで動く') : ng('ST-810: 違う', _x810.join(','));
+     })();
+     });
+     // ===== ST-836: 📚資格試験の過去問 一問一答（v0.99.430） =====
+     // 【権威】2026-12-14「左右スワイプと、上部の答えバーで過去問の一問一答」「上部は自分の以前の答えバー」「正答したかどうかもデータとりたい」「間違えた問題だけ、復習」→ 帯は案1（自分の正解・不正解の割合）を「1で」。
+     // 問題は架空のもの（本物の問題文はこのファイルに書かない）。サーバーと端末の預け先は、テスト用の入れ物に差し替える
+     enqueueSmokeAsyncTest('ST-836', function() {
+     return (async function() {
+     var _x836 = [], _e836 = null, _w836 = function(ms) { return new Promise(function(r) { setTimeout(r, ms || 40); }); };
+     var _sv836 = { u: window._cloudUserId, a: window._koyomiruIsAdmin, f: window._koyomiruAdminFor, api: window._koyomiStudyApi, kk: window._koyomiKakomonApi,
+       ld: window._koyomiStudyStore.load, sv: window._koyomiStudyStore.save, st: JSON.stringify(allSettings.study || null) };
+     var _box836 = [], _srv836 = {}, _off836 = false;
+     var _live836 = function() { return Object.keys(_srv836).map(function(k) { return _srv836[k]; }).filter(function(r) { return !r.deleted_at; }); };
+     var _Q836 = [
+       { id: 'st_q1', subject: 'minpo', chapter: '第1章 テスト', no: 1, sort: 1, exam_ref: 'R1-1', body: 'テストの問1（正しい）', answer: true, explanation: '解説1', law_status: 'ok', law_note: null },
+       { id: 'st_q2', subject: 'minpo', chapter: '第1章 テスト', no: 2, sort: 2, exam_ref: 'R1-2', body: 'テストの問2（誤り）', answer: false, explanation: '解説2', law_status: 'check', law_note: 'テストの改正メモ' },
+       { id: 'st_q3', subject: 'minpo', chapter: '第1章 テスト', no: 3, sort: 3, exam_ref: 'R1-3', body: 'テストの問3（使えない）', answer: true, explanation: '', law_status: 'retired', law_note: 'x' },
+       { id: 'st_q4', subject: 'minpo', chapter: '第1章 テスト', no: 4, sort: 4, exam_ref: 'R1-4', body: new Array(80).join('とても長い問題文。'), answer: true, explanation: '', law_status: 'ok', law_note: null }
+     ];
+     try {
+       // ① 数える・まちがいだけ・出す順（純粋な関数）
+       var _r = function(id, q, res, t, src, del) { return { id: id, question: q, result: res, solved_at: '2026-12-1' + t + 'T01:00:00.000Z', source: src || 'kakomon', deleted_at: del || null }; };
+       var _s = koyomiKakomonStats([_r('a', 'st_q1', 'o', 2), _r('b', 'st_q1', 'x', 1), _r('c', 'st_q1', 'o', 3, 'manual'), _r('d', 'st_q1', 'x', 4, null, 'x'), _r('e', 'st_q2', 'x', 1)]);
+       if (!_s.st_q1 || _s.st_q1.n !== 2 || _s.st_q1.results.join('') !== 'xo' || _s.st_q2.x !== 1) _x836.push('stats');
+       var _sh = koyomiKakomonShare(_s.st_q1);
+       if (!_sh || _sh.o !== 50 || _sh.x !== 50 || _sh.n !== 2 || _sh.last !== 'o' || koyomiKakomonShare(null) !== null) _x836.push('share');
+       if (koyomiKakomonIsWeak({ n: 2, o: 2, x: 0, results: ['o', 'o'] }) || !koyomiKakomonIsWeak({ n: 2, o: 1, x: 1, results: ['x', 'o'] }) || koyomiKakomonIsWeak({ n: 3, o: 2, x: 1, results: ['x', 'o', 'o'] }) || !koyomiKakomonIsWeak({ n: 4, o: 2, x: 2, results: ['x', 'o', 'o', 'x'] })) _x836.push('weak');
+       var _qa = koyomiKakomonQueue(_Q836, { st_q1: { n: 3, o: 2, x: 1, results: ['x', 'o', 'o'] }, st_q2: { n: 1, o: 0, x: 1, results: ['x'] } }, 'all');
+       if (_qa.join(',') !== 'st_q4,st_q2,st_q1') _x836.push('order-all:' + _qa.join(','));
+       var _qm = koyomiKakomonQueue(_Q836, { st_q1: { n: 3, o: 2, x: 1, results: ['x', 'o', 'o'] }, st_q2: { n: 1, o: 0, x: 1, results: ['x'] }, st_q3: { n: 1, o: 0, x: 1, results: ['x'] } }, 'miss');
+       if (_qm.join(',') !== 'st_q2') _x836.push('order-miss:' + _qm.join(','));
+       if (koyomiKakomonJudge(_Q836[0], true) !== 'o' || koyomiKakomonJudge(_Q836[0], false) !== 'x' || koyomiKakomonJudge(_Q836[1], false) !== 'o') _x836.push('judge');
+       // 過去問の記録は「取り返す」「小テスト」に混ざらない。学習記録の行では「過去問」と出る
+       if (koyomiStudyRetryDue([{ id: 'k', subject: 'minpo', question: 'st_q1', study_date: '2026-12-12', solved_at: '2026-12-12T01:00:00.000Z', result: 'x', source: 'kakomon' }], '2026-12-13').length !== 0) _x836.push('retry-mixed');
+       if (koyomiStudyQuizPick([{ subject: 'minpo', question: 'st_q1', kind: 'normal', study_date: '2026-12-10', source: 'kakomon' }], [], '2026-12-09', 10).items.length !== 0) _x836.push('quiz-mixed');
+       if (koyomiStudyRowQuestionLabel({ source: 'kakomon', question: 'st_q1' }) !== '過去問' || koyomiStudyRowQuestionLabel({ source: 'manual', question: 'R5-1' }) !== 'R5-1') _x836.push('row-label');
+       if (!/過去問/.test(koyomiStudyCsv([{ id: 'k', subject: 'minpo', result: 'o', study_date: '2026-12-13', kind: 'normal', source: 'kakomon', question: 'st_q1', solved_at: '2026-12-13T01:00:00.000Z' }]))) _x836.push('csv');
+       // ② 画面：差し替え
+       window._koyomiStudyStore.load = function() { return _box836.slice(); };
+       window._koyomiStudyStore.save = function(l) { _box836 = l.slice(); };
+       window._koyomiStudyApi = {
+         insertMany: function(rows) { if (_off836) return Promise.reject(new Error('offline')); rows.forEach(function(r) { if (!_srv836[r.id]) _srv836[r.id] = JSON.parse(JSON.stringify(r)); }); return Promise.resolve(true); },
+         update: function(id, p) { if (!_srv836[id]) return Promise.reject(new Error('net')); Object.assign(_srv836[id], p); return Promise.resolve(true); },
+         select: function() { return Promise.resolve([]); }, selectBefore: function() { return Promise.resolve([]); }
+       };
+       window._koyomiKakomonApi = {
+         questions: function() { return Promise.resolve(_Q836.filter(function(q) { return q.law_status !== 'retired'; }).map(function(q) { return JSON.parse(JSON.stringify(q)); })); },
+         records: function() { return Promise.resolve(_live836().filter(function(r) { return r.source === 'kakomon'; }).map(function(r) { return JSON.parse(JSON.stringify(r)); })); }
+       };
+       window._cloudUserId = 'st836'; window._koyomiruAdminFor = 'st836'; window._koyomiruIsAdmin = true;
+       allSettings.study = { dayStartHour: 4, lastSubject: 'minpo' };
+       _srv836['p1'] = { id: 'p1', subject: 'minpo', result: 'x', question: 'st_q1', study_date: '2026-12-12', solved_at: '2026-12-12T01:00:00.000Z', kind: 'normal', source: 'kakomon' };
+       _srv836['p2'] = { id: 'p2', subject: 'minpo', result: 'o', question: 'st_q1', study_date: '2026-12-13', solved_at: '2026-12-13T01:00:00.000Z', kind: 'normal', source: 'kakomon' };
+       // 管理者でなければ開かない
+       window._koyomiruIsAdmin = false;
+       if (openKoyomiKakomon() !== false || document.getElementById('koyomiKakomonOverlay')) _x836.push('owner-only');
+       window._koyomiruIsAdmin = true;
+       openKoyomiKakomon({ now: new Date(2026, 11, 14, 10, 0).getTime() });
+       var _ov = document.getElementById('koyomiKakomonOverlay');
+       await _w836(80);
+       var _txt = function(sel) { var e = _ov && _ov.querySelector(sel); return e ? e.textContent : ''; };
+       // はじめての問題が先（st_q2, st_q4 は0回、st_q1 は2回）。使えない問題は出ない。帯は「はじめて」
+       if (!_ov || !/テストの問2/.test(_txt('[data-kk-card]')) || !/はじめて/.test(_txt('[data-kk-bar]')) || /テストの問3/.test(_ov.textContent)) _x836.push('first-card');
+       if (!/残り\s*3\s*問/.test(_txt('[data-kk-card]'))) _x836.push('left-count:' + _txt('[data-kk-left]'));
+       // ③ 左（誤り）に払う→正解（問2の答えは誤り）。○の記録が入り、帯が出て、戻すで消える
+       await _koyomiKakomonAnswer(false);
+       var _o1 = _live836().filter(function(r) { return r.question === 'st_q2'; });
+       if (_o1.length !== 1 || _o1[0].result !== 'o' || _o1[0].source !== 'kakomon' || !/正解/.test(_txt('[data-kk-flash]'))) _x836.push('correct');
+       if (!/テストの問4|とても長い/.test(_txt('[data-kk-card]'))) _x836.push('next-after-correct');
+       var _ub = _ov.querySelector('[data-kk-undo]'); if (_ub) _ub.click();
+       await _w836(60);
+       if (!_srv836[_o1[0] && _o1[0].id] || !_srv836[_o1[0].id].deleted_at || !/テストの問2/.test(_txt('[data-kk-card]')) || !/はじめて/.test(_txt('[data-kk-bar]'))) _x836.push('undo');
+       // ④ 右（正しい）に払う→不正解。答え・解説・改正メモが出て、次へ で進む
+       await _koyomiKakomonAnswer(true);
+       var _x1 = _live836().filter(function(r) { return r.question === 'st_q2'; });
+       if (_x1.length !== 1 || _x1[0].result !== 'x' || !_ov.querySelector('[data-kk-wrong]') || !/正しくは「誤り」/.test(_txt('[data-kk-wrong]')) || !/解説2/.test(_txt('[data-kk-wrong]')) || !/テストの改正メモ/.test(_txt('[data-kk-lawnote]'))) _x836.push('wrong');
+       var _n0 = _live836().length;
+       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));   // 答えを見ている間は払えない
+       await _w836(60);
+       if (_live836().length !== _n0 || !_ov.querySelector('[data-kk-wrong]')) _x836.push('locked-while-wrong');
+       var _nx = _ov.querySelector('[data-kk-next]'); if (_nx) _nx.click();
+       await _w836(40);
+       if (_ov.querySelector('[data-kk-wrong]') || !/とても長い/.test(_txt('[data-kk-card]'))) _x836.push('next');
+       // 長い問題文は、カードの中でだけ流れる（はみ出さない）
+       var _bd = _ov.querySelector('[data-kk-body]');
+       if (!_bd || !/auto|scroll/.test(_bd.style.overflowY)) _x836.push('long-body');
+       // ⑤ 指：少しだけ払うと戻り、影は払った量で濃くなる。大きく払うと答える
+       var _ptr = function(type, x) { var c = _ov.querySelector('[data-kk-card]'); var Ev = window.PointerEvent || MouseEvent; c.dispatchEvent(new Ev(type, { bubbles: true, clientX: x, clientY: 200, pointerId: 1 })); };
+       var _n1 = _live836().length;
+       _ptr('pointerdown', 200); await _w836(120); _ptr('pointermove', 240); await _w836(60);
+       var _op1 = Number(_ov.querySelector('[data-kk-tag="yes"]').style.opacity || 0);
+       _ptr('pointermove', 260); await _w836(60);
+       var _op2 = Number(_ov.querySelector('[data-kk-tag="yes"]').style.opacity || 0);
+       if (!(_op1 > 0 && _op2 > _op1) || Number(_ov.querySelector('[data-kk-tag="no"]').style.opacity || 0) !== 0) _x836.push('shadow:' + _op1 + '/' + _op2);
+       await _w836(150); _ptr('pointerup', 260); await _w836(260);
+       if (_live836().length !== _n1) _x836.push('small-swipe');
+       _ptr('pointerdown', 200); _ptr('pointermove', 260); await _w836(30); _ptr('pointermove', 330); await _w836(30); _ptr('pointerup', 330); await _w836(300);
+       var _r4 = _live836().filter(function(r) { return r.question === 'st_q4'; });
+       if (_r4.length !== 1 || _r4[0].result !== 'o') _x836.push('big-swipe');
+       // ⑥ 次は2回解いた st_q1。帯は過去の記録だけから（×1・○1 → 50%・前回○）
+       if (!/テストの問1/.test(_txt('[data-kk-card]')) || !/50%/.test(_txt('[data-kk-bar]')) || !/これまで\s*2回/.test(_txt('[data-kk-count]'))) _x836.push('bar-history:' + _txt('[data-kk-bar]'));
+       // ⑦ 電波がない：端末に預けて、帯にもすぐ入る。電波が戻ったら1件だけ送る
+       _off836 = true;
+       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+       await _w836(80);
+       if (_box836.length !== 1 || _box836[0].row.question !== 'st_q1' || _live836().filter(function(r) { return r.question === 'st_q1'; }).length !== 2) _x836.push('offline-box');
+       var _st = koyomiKakomonStats(_live836().concat(koyomiStudyPending('st836')));
+       if (!_st.st_q1 || _st.st_q1.n !== 3) _x836.push('offline-stats');
+       _off836 = false;
+       await koyomiStudyFlush(); await koyomiStudyFlush();
+       if (_box836.length !== 0 || _live836().filter(function(r) { return r.question === 'st_q1'; }).length !== 3) _x836.push('flush-once');
+       // ⑧ ここまで → まちがいだけ：st_q2（×）だけ。st_q1 は ×○○ なので卒業
+       if (!_ov.querySelector('[data-kk-end]')) _x836.push('end');
+       var _mm = _ov.querySelector('[data-kk-mode="miss"]'); if (_mm) _mm.click();
+       await _w836(40);
+       if (!/テストの問2/.test(_txt('[data-kk-card]')) || !/残り\s*1\s*問/.test(_txt('[data-kk-card]'))) _x836.push('miss-mode');
+       await _koyomiKakomonAnswer(false); await _koyomiKakomonAnswer(false);
+       // 1回正解しただけでは、まだまちがいだけに残る（×○）
+       _ov.querySelector('[data-kk-mode="all"]').click(); await _w836(20); _ov.querySelector('[data-kk-mode="miss"]').click(); await _w836(20);
+       if (!/テストの問2/.test(_txt('[data-kk-card]'))) _x836.push('one-right-stays');
+       await _koyomiKakomonAnswer(false);
+       _ov.querySelector('[data-kk-mode="all"]').click(); await _w836(20); _ov.querySelector('[data-kk-mode="miss"]').click(); await _w836(20);
+       if (!_ov.querySelector('[data-kk-end]') || !/ありません/.test(_txt('[data-kk-end]'))) _x836.push('graduate');
+       // ⑨ 読み込めないとき
+       _ov.querySelector('[data-kk-close]').click();
+       if (document.getElementById('koyomiKakomonOverlay') || _koyomiKakomonUi) _x836.push('close');
+       var _n2 = _live836().length;
+       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+       await _w836(40);
+       if (_live836().length !== _n2) _x836.push('closed-keys');
+       window._koyomiKakomonApi = { questions: function() { return Promise.reject(new Error('net')); }, records: function() { return Promise.resolve([]); } };
+       openKoyomiKakomon(); _ov = document.getElementById('koyomiKakomonOverlay'); await _w836(60);
+       if (!_ov || !_ov.querySelector('[data-kk-loaderr]')) _x836.push('load-error');
+       // ⑩ 📒学習記録から開ける
+       _koyomiKakomonClose();
+       window._koyomiKakomonApi = { questions: function() { return Promise.resolve([]); }, records: function() { return Promise.resolve([]); } };
+       openKoyomiStudy({ now: new Date(2026, 11, 14, 10, 0).getTime() }); await _w836(60);
+       var _sov = document.getElementById('koyomiStudyOverlay'), _kb = _sov && _sov.querySelector('[data-sr-kakomon]');
+       if (_kb) _kb.click();
+       await _w836(40);
+       if (!_kb || !document.getElementById('koyomiKakomonOverlay')) _x836.push('entry');
+       var _n3 = _live836().length;
+       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));   // 下の学習記録は動かない
+       await _w836(60);
+       if (_live836().length !== _n3) _x836.push('study-key-under');
+     } catch (e) { _e836 = e; }
+     finally {
+       try { _koyomiKakomonClose(); } catch (eK) {}
+       try { var _o836 = document.getElementById('koyomiStudyOverlay'); if (_o836) _koyomiStudyClose(_o836); _koyomiStudyUi = null; } catch (eO) {}
+       window._koyomiStudyApi = _sv836.api; window._koyomiKakomonApi = _sv836.kk; window._koyomiStudyStore.load = _sv836.ld; window._koyomiStudyStore.save = _sv836.sv;
+       window._cloudUserId = _sv836.u; window._koyomiruIsAdmin = _sv836.a; window._koyomiruAdminFor = _sv836.f;
+       var _st836 = JSON.parse(_sv836.st); if (_st836) allSettings.study = _st836; else delete allSettings.study;
+     }
+     if (_e836) ng('ST-836: 例外', _e836.message);
+     else _x836.length === 0 ? ok('ST-836: 📚過去問の一問一答。はじめての問題から出て、払って答え合わせ→○は記録して次へ・×は答えと解説と改正メモ→上の帯は自分の記録から→戻す・矢印・指の影・電波なし→まちがいだけ（2回続けて正解で卒業）まで動く') : ng('ST-836: 違う', _x836.join(','));
      })();
      });
      // ===== APAG LAUNCH SEQUENCE =====
