@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.431 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.432 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -270,7 +270,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.431';
+    const APP_VERSION = 'v0.99.432';
   const APP_LAST_UPDATED = '2026-12-14'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68457,6 +68457,96 @@ function koyomiKakomonAnswerWord(b) { return b ? '正しい' : '誤り'; }
 function koyomiStudyRowQuestionLabel(r) { return r && r.source === 'kakomon' ? '過去問' : (r && r.question) || ''; }
 
 // ---- 画面（画面いっぱい。暮らしの問いの払う画面と同じ形） ----
+// ---- v0.99.432: うさっぴーとつきっぴーの声かけ（コーチ） ----
+// 【権威】2026-12-14「うさっぴーファミリーは入れてみたい。楽しくやりたいから。先に入れたい」→ 案 →「2（毎問）」
+//   うさっぴー＝やさしく励ます、つきっぴー＝ときどき厳しめに冷静に。毎問ひとこと（下のボタンのあいだの小さな吹き出し。カードの邪魔をしない）
+//   出し入れは上のうさぎボタン（allSettings.study.kakomonCoach。どの端末でも同じ）
+var KOYOMI_KAKOMON_COACH = {
+  o: [['usa', '正解！いいね'], ['usa', 'さすが！その調子'], ['usa', 'ばっちり！'], ['usa', 'よく覚えてたね'], ['usa', '迷わず行けたね'], ['usa', 'うんうん、合ってる！'], ['usa', 'いいリズムだよ'], ['usa', 'その判断、正しいぴょん']],
+  oTsuki: [['tsuki', '理由まで言えたら満点だね'], ['tsuki', '根拠の条文、思い出せるかな'], ['tsuki', '落ち着いて読めてるね'], ['tsuki', 'この感じを、次も']],
+  x: [['usa', 'だいじょうぶ、ここで覚えよ'], ['usa', 'まちがえたところが、伸びるところ'], ['usa', '今ここで知れて、よかったね'], ['usa', '解説を読めば、次はきっと平気'], ['usa', 'おしい！ひっかけだったね'], ['usa', 'ドンマイ。次いこ']],
+  xTsuki: [['tsuki', 'どこで迷ったか、一言で言ってみよう'], ['tsuki', '条文の言葉を、もう一度見てみよう'], ['tsuki', 'ひっかけの形を覚えておこう']],
+  x3: [['usa', 'ここは手ごわいね。つまずくのは覚える直前だよ'], ['tsuki', '{n}回目。解説の大事な一行だけ覚えよう'], ['tsuki', '同じミスはここまで。次で決めよう']]
+};
+function _koyomiKakomonPickLine(pool, rnd, last) {
+  var list = pool.filter(function(l) { return l[1] !== last; }); if (!list.length) list = pool;
+  var l = list[Math.min(list.length - 1, Math.floor((rnd || Math.random)() * list.length))];
+  return { who: l[0], text: l[1] };
+}
+// どの場面で、誰が、何と言うか（純粋な関数）。ctx.kind：'o' 'x' 'open' 'goalset' 'miss' 'on'
+function koyomiKakomonCoachLine(ctx, rnd, last) {
+  ctx = ctx || {}; rnd = rnd || Math.random;
+  var L = function(who, text) { return { who: who, text: text }; };
+  if (ctx.kind === 'open') {
+    if (ctx.goalAsk) return L('usa', '今日は何問いく？いっしょにやろ');
+    if (ctx.first) return L('usa', 'はじめまして！いっしょにがんばろ');
+    return L('usa', 'おかえり。続きからだよ');
+  }
+  if (ctx.kind === 'goalset') return ctx.n > 0 ? L('usa', ctx.n + '問ね。となりで数えるよ') : L('usa', '決めずにいこ。気楽にね');
+  if (ctx.kind === 'miss') return L('tsuki', 'まちがいだけ。ここを越えれば強くなる');
+  if (ctx.kind === 'on') return L('usa', 'また、いっしょにやろ');
+  if (ctx.kind === 'o') {
+    if (ctx.goalReached) return L('usa', '目標達成！今日もよくがんばったね');
+    if (ctx.streak >= 10 && ctx.streak % 5 === 0) return L('tsuki', ctx.streak + '問連続。本物の力になってきた');
+    if (ctx.streak === 5) return L('usa', '5問連続！すごいすごい');
+    if (ctx.streak === 3) return L('usa', '3問連続！のってきたね');
+    if (ctx.revenge) return _koyomiKakomonPickLine([['usa', '前にまちがえた問題、取り返したね！'], ['usa', 'リベンジ成功！覚えてたね']], rnd, last);
+    if (ctx.goalLeft > 0 && ctx.goalLeft <= 3) return L('usa', 'あと' + ctx.goalLeft + '問で目標だよ');
+    return _koyomiKakomonPickLine(rnd() < 0.25 ? KOYOMI_KAKOMON_COACH.oTsuki : KOYOMI_KAKOMON_COACH.o, rnd, last);
+  }
+  if (ctx.kind === 'x') {
+    if (ctx.misses >= 3) { var l3 = _koyomiKakomonPickLine(KOYOMI_KAKOMON_COACH.x3, rnd, last); l3.text = l3.text.replace('{n}', ctx.misses); return l3; }
+    if (ctx.misses === 2) return L('tsuki', '2回目だね。前と同じところで迷ったかな');
+    if (ctx.prevStreak >= 3) return L('usa', ctx.prevStreak + '問連続、すごかったよ。ここから立て直そ');
+    if (ctx.sessX >= 4 && ctx.sessX > ctx.sessO) return L('usa', '今日はむずかしい日だね。1問ずつでいいよ');
+    return _koyomiKakomonPickLine(rnd() < 0.3 ? KOYOMI_KAKOMON_COACH.xTsuki : KOYOMI_KAKOMON_COACH.x, rnd, last);
+  }
+  return null;
+}
+// 終わりの振り返り（つきっぴーが数字、うさっぴーがねぎらい）
+function koyomiKakomonCoachReview(o, x, weakChapter) {
+  var tot = (o || 0) + (x || 0); if (!tot) return [];
+  var p = Math.round(o / tot * 100);
+  return [
+    { who: 'tsuki', text: '今回' + tot + '問、正解率' + p + '%。' + (weakChapter ? '「' + weakChapter + '」をもう一度見よう' : p >= 80 ? 'よくできたね' : 'まちがいだけで、もう一回いこう') },
+    { who: 'usa', text: p >= 80 ? 'おつかれさま！今日のきみ、さいこう' : 'おつかれさま。続けたぶんだけ、ちゃんと伸びてるよ' }
+  ];
+}
+// このときの苦手な章（2回以上まちがえた章のうち、いちばん多いもの）
+function koyomiKakomonWeakChapter(counts) {
+  var best = null, n = 1;
+  Object.keys(counts || {}).forEach(function(k) { if (counts[k] > n) { n = counts[k]; best = k; } });
+  return best;
+}
+function koyomiKakomonCoachOn() {
+  var s = (typeof allSettings !== 'undefined' && allSettings && allSettings.study) ? allSettings.study : null;
+  return !(s && s.kakomonCoach === false);
+}
+function koyomiKakomonSetCoach(on) {
+  if (typeof allSettings === 'undefined' || !allSettings) return;
+  if (!allSettings.study || typeof allSettings.study !== 'object') allSettings.study = {};
+  allSettings.study.kakomonCoach = !!on;
+  if (!window._isTesting && !window._smokeTestRunning && typeof saveAllSettings === 'function') saveAllSettings();
+}
+// 絵（ほかの画面と同じ、白い大福のうさっぴー・まんまるのつきっぴー）
+function koyomiKakomonCoachSvg(who, px) {
+  var O = '#5a3a3a';
+  if (who === 'tsuki') return '<svg width="' + px + '" height="' + px + '" viewBox="-12.5 -4.5 25 25" aria-hidden="true">' +
+    '<circle cx="0" cy="8" r="11.2" fill="#ffe89a" stroke="' + O + '" stroke-width="1"/><circle cx="-6" cy="4.6" r="1.6" fill="#f3d26c"/><circle cx="6.4" cy="12.6" r="2" fill="#f3d26c"/>' +
+    '<path d="M-5 8.6 Q-3.6 9.8 -2.2 8.6 M2.2 8.6 Q3.6 9.8 5 8.6" stroke="' + O + '" stroke-width="0.85" fill="none" stroke-linecap="round"/>' +
+    '<path d="M-1 11.4 Q0 12.2 1 11.4" stroke="' + O + '" stroke-width="0.75" fill="none" stroke-linecap="round"/>' +
+    '<ellipse cx="-6.4" cy="10.8" rx="1.6" ry="0.9" fill="#ffb07a" opacity=".55"/><ellipse cx="6.4" cy="10.8" rx="1.6" ry="0.9" fill="#ffb07a" opacity=".55"/></svg>';
+  return '<svg width="' + px + '" height="' + px + '" viewBox="-12.5 -26 25 25" aria-hidden="true">' +
+    '<path d="M-5.2 -11 C-7.4 -19 -6.6 -24.6 -4 -24.6 C-1.4 -24.6 -1.6 -17 -2 -11Z" fill="#fff" stroke="' + O + '" stroke-width="0.9"/>' +
+    '<path d="M2 -11 C2 -17 2.6 -24.2 5.2 -24 C7.8 -23.8 7 -17 5 -10.6Z" fill="#fff" stroke="' + O + '" stroke-width="0.9"/>' +
+    '<path d="M-4 -22 C-4.8 -19 -4.4 -15 -3.2 -12.4 M5 -21.4 C4.6 -18.6 3.8 -15.4 3 -12.6" stroke="#ffb3c6" stroke-width="1.4" fill="none" stroke-linecap="round"/>' +
+    '<path d="M-8.6 -5 C-8.6 -10.2 -5 -12.6 0 -12.6 C5 -12.6 8.6 -10.2 8.6 -5 C8.6 -2.4 5 -2 0 -2 C-5 -2 -8.6 -2.4 -8.6 -5Z" fill="#fffaf5" stroke="' + O + '" stroke-width="0.9"/>' +
+    '<ellipse cx="-2.8" cy="-7.4" rx="1.3" ry="1.6" fill="#3a2a2a"/><ellipse cx="2.8" cy="-7.4" rx="1.3" ry="1.6" fill="#3a2a2a"/><circle cx="-2.3" cy="-8.1" r="0.55" fill="#fff"/><circle cx="3.3" cy="-8.1" r="0.55" fill="#fff"/>' +
+    '<path d="M-0.9 -5.2 Q0 -4.2 0.9 -5.2" stroke="' + O + '" stroke-width="0.6" fill="none" stroke-linecap="round"/>' +
+    '<ellipse cx="-5.4" cy="-5.6" rx="1.4" ry="0.8" fill="#ff8fa8" opacity=".65"/><ellipse cx="5.4" cy="-5.6" rx="1.4" ry="0.8" fill="#ff8fa8" opacity=".65"/></svg>';
+}
+function koyomiKakomonCoachName(who) { return who === 'tsuki' ? 'つきっぴー' : 'うさっぴー'; }
+
 var _koyomiKakomonUi = null;
 function _koyomiKakomonEsc(s) { return _koyomiStudyEsc(s); }
 function _koyomiKakomonColor() {
@@ -68472,7 +68562,8 @@ function openKoyomiKakomon(opt) {
   var old = document.getElementById('koyomiKakomonOverlay'); if (old) old.remove();
   var st = _koyomiKakomonUi = {
     now: opt.now || null, mode: 'all', questions: null, byId: {}, records: [], loadError: '', queue: [], done: { o: 0, x: 0 },
-    flash: null, wrong: null, explain: null, list: false, startId: null, streak: 0, stamp: null, goalAsk: false, busy: false, color: _koyomiKakomonColor()
+    flash: null, wrong: null, explain: null, list: false, startId: null, streak: 0, stamp: null, goalAsk: false, busy: false, color: _koyomiKakomonColor(),
+    coach: null, coachLast: '', coachSeq: 0, sessX: {}
   };
   var ov = document.createElement('div');
   ov.id = 'koyomiKakomonOverlay';
@@ -68495,6 +68586,7 @@ function _koyomiKakomonLoad() {
     st.byId = {}; st.questions.forEach(function(q) { st.byId[q.id] = q; });
     st.goalAsk = !koyomiKakomonGoalFor(_koyomiKakomonToday(st)) && st.questions.length > 0;
     _koyomiKakomonRequeue(st);
+    if (st.questions.length) _koyomiKakomonCoachSay(st, { kind: 'open', goalAsk: st.goalAsk, first: !_koyomiKakomonAllRecords(st).length });
     _koyomiKakomonPaint(true);
   }, function(e) {
     if (_koyomiKakomonUi !== st) return;
@@ -68512,7 +68604,22 @@ function _koyomiKakomonAllRecords(st) {
 function _koyomiKakomonStatsNow(st) { return koyomiKakomonStats(_koyomiKakomonAllRecords(st)); }
 function _koyomiKakomonRequeue(st) {
   st.queue = st.mode === 'miss' ? koyomiKakomonQueue(st.questions, _koyomiKakomonStatsNow(st), 'miss') : koyomiKakomonResume(st.questions, _koyomiKakomonAllRecords(st), st.startId);
-  st.startId = null; st.done = { o: 0, x: 0 }; st.wrong = null; st.flash = null; st.explain = null;
+  st.startId = null; st.done = { o: 0, x: 0 }; st.sessX = {}; st.wrong = null; st.flash = null; st.explain = null;
+}
+// 声かけを決める（出さない設定なら何もしない）
+function _koyomiKakomonCoachSay(st, ctx) {
+  if (!koyomiKakomonCoachOn()) { st.coach = null; return null; }
+  var l = koyomiKakomonCoachLine(ctx, Math.random, st.coachLast);
+  if (l) { st.coachLast = l.text; l.seq = ++st.coachSeq; }
+  st.coach = l; return l;
+}
+function _koyomiKakomonCoachHtml(l, big) {
+  var E = _koyomiKakomonEsc;
+  return '<div data-kk-coach data-kk-who="' + l.who + '" aria-live="polite" style="flex:0 1 ' + (big ? 320 : 250) + 'px;min-width:0;display:flex;align-items:center;gap:6px;animation:kkCoachIn 0.35s ease-out,kkCoachRest 0.6s ease 4s forwards;">' +
+    '<span style="flex:none;line-height:0;">' + koyomiKakomonCoachSvg(l.who, 38) + '</span>' +
+    '<span style="position:relative;flex:1;min-width:0;background:#fff;border-radius:14px;padding:5px 10px;box-shadow:0 3px 10px rgba(0,0,0,0.08);text-align:left;">' +
+      '<span style="display:block;font-size:0.68em;font-weight:800;color:' + (l.who === 'tsuki' ? '#b08a1e' : '#d1708a') + ';">' + koyomiKakomonCoachName(l.who) + '</span>' +
+      '<span data-kk-coachtext style="display:block;font-size:0.82em;font-weight:800;line-height:1.4;color:#444;">' + E(l.text) + '</span></span></div>';
 }
 function _koyomiKakomonToday(st) { return koyomiStudyDateFor(st && st.now ? st.now : Date.now()); }
 function _koyomiKakomonTodayNow(st) { return koyomiKakomonTodayCount(_koyomiKakomonAllRecords(st), _koyomiKakomonToday(st)); }
@@ -68577,7 +68684,9 @@ function _koyomiKakomonPaint(entering) {
         (on ? 'border:none;background:' + col.accent + ';color:#fff;' : 'border:1px solid rgba(0,0,0,0.12);background:rgba(255,255,255,0.7);color:' + col.accent + ';') + '">' + m[1] + '</button>';
     }).join('') + '</div>';
   var top = '<div style="width:100%;max-width:' + w + 'px;background:rgba(255,255,255,0.6);border-radius:22px;padding:12px 16px 10px;color:' + col.accent + ';box-sizing:border-box;">' +
-    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><span style="font-weight:800;font-size:1.05em;">自分のこれまで</span>' + (st.questions && st.questions.length ? _koyomiKakomonGoalHtml(st) : '') + '</div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><span style="font-weight:800;font-size:1.05em;">自分のこれまで</span>' +
+      '<span style="display:flex;align-items:center;gap:6px;">' + '<button type="button" data-kk-coachtoggle aria-pressed="' + koyomiKakomonCoachOn() + '" aria-label="うさっぴーたちの声かけ ' + (koyomiKakomonCoachOn() ? 'オン' : 'オフ') + '" title="声かけ" style="border:none;background:rgba(255,255,255,0.8);border-radius:999px;padding:1px 6px;line-height:0;cursor:pointer;' + (koyomiKakomonCoachOn() ? '' : 'opacity:0.4;filter:grayscale(1);') + '">' + koyomiKakomonCoachSvg('usa', 26) + '</button>' +
+      (st.questions && st.questions.length ? _koyomiKakomonGoalHtml(st) : '') + '</span></div>' +
     (q ? _koyomiKakomonBar(koyomiKakomonShare(stats[q.id]), col) : '<div style="height:34px;"></div>') + '</div>';
   var f = st.flash;
   var flash = '<div data-kk-flashwrap style="min-height:40px;display:flex;align-items:center;justify-content:center;margin-top:8px;">' +
@@ -68596,6 +68705,9 @@ function _koyomiKakomonPaint(entering) {
     mid = '<div data-kk-end style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:' + col.accent + ';">' +
       '<div style="font-size:1.3em;font-weight:800;">' + (st.mode === 'miss' && !tot && !weak ? 'まちがえた問題は、ありません' : 'ここまで') + '</div>' +
       (tot ? '<div style="margin-top:8px;font-weight:700;">今回 ' + tot + '問　○' + st.done.o + '　×' + st.done.x + '</div>' : '') +
+      (tot && koyomiKakomonCoachOn() ? '<div data-kk-review style="margin-top:14px;display:flex;flex-direction:column;gap:8px;width:100%;max-width:' + w + 'px;">' + koyomiKakomonCoachReview(st.done.o, st.done.x, koyomiKakomonWeakChapter(st.sessX)).map(function(l) {
+        return '<div style="display:flex;align-items:center;gap:8px;text-align:left;"><span style="flex:none;line-height:0;">' + koyomiKakomonCoachSvg(l.who, 44) + '</span><span style="flex:1;background:#fff;border-radius:16px;padding:8px 12px;box-shadow:0 3px 10px rgba(0,0,0,0.08);"><span style="display:block;font-size:0.72em;font-weight:800;color:' + (l.who === 'tsuki' ? '#b08a1e' : '#d1708a') + ';">' + koyomiKakomonCoachName(l.who) + '</span><span style="display:block;font-weight:800;color:#444;line-height:1.5;">' + E(l.text) + '</span></span></div>';
+      }).join('') + '</div>' : '') +
       (st.mode !== 'miss' && st.questions && st.questions.length ? '<button type="button" data-kk-restart style="margin-top:14px;padding:8px 22px;border:1px solid rgba(0,0,0,0.12);border-radius:999px;background:rgba(255,255,255,0.8);color:' + col.accent + ';font-weight:800;cursor:pointer;font-family:inherit;">もう一周（最初から）</button>' : '') +
       (weak && st.mode !== 'miss' ? '<button type="button" data-kk-mode="miss" style="margin-top:18px;padding:10px 26px;border:none;border-radius:999px;background:' + col.accent + ';color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">まちがいだけ（' + weak + '問）</button>' : '') + '</div>';
   } else {
@@ -68616,18 +68728,20 @@ function _koyomiKakomonPaint(entering) {
         '</div>' +
       '</div></div>';
   }
+  var coachLine = (koyomiKakomonCoachOn() && st.coach && !st.list && (q || st.wrong || st.explain) && st.questions && st.questions.length) ? st.coach : null;   // 終わりの画面は、まん中で振り返る
   var stamp = '';
   if (st.stamp) {
     stamp = '<div data-kk-stamp aria-hidden="true" style="position:absolute;left:50%;top:46%;width:180px;height:180px;margin:-90px 0 0 -90px;border-radius:50%;border:16px solid rgba(47,154,85,0.9);box-sizing:border-box;pointer-events:none;z-index:6;animation:kkStamp 0.7s ease-out forwards;"></div>' +
       (st.stamp.goal ? '<div data-kk-goaldone style="position:absolute;left:0;right:0;top:46%;text-align:center;font-weight:900;font-size:1.6em;color:#2f7a45;text-shadow:0 2px 0 #fff;pointer-events:none;z-index:7;animation:kkPop 0.5s cubic-bezier(0.2,1.6,0.4,1);">今日の目標 達成！</div>' : '');
     st.stamp = null;
   }
-  ov.innerHTML = '<style>@keyframes kkPop{0%{transform:scale(0.6);opacity:0}100%{transform:scale(1);opacity:1}}@keyframes kkStamp{0%{transform:scale(0.4);opacity:0}35%{transform:scale(1.08);opacity:1}70%{transform:scale(1);opacity:1}100%{transform:scale(1.15);opacity:0}}</style>' + stamp +
+  ov.innerHTML = '<style>@keyframes kkPop{0%{transform:scale(0.6);opacity:0}100%{transform:scale(1);opacity:1}}@keyframes kkStamp{0%{transform:scale(0.4);opacity:0}35%{transform:scale(1.08);opacity:1}70%{transform:scale(1);opacity:1}100%{transform:scale(1.15);opacity:0}}@keyframes kkCoachIn{0%{transform:translateY(8px);opacity:0}100%{transform:none;opacity:1}}@keyframes kkCoachRest{to{opacity:0.7}}</style>' + stamp +
     '<div style="position:relative;flex:1;display:flex;flex-direction:column;align-items:center;min-height:0;background:linear-gradient(160deg,' + col.from + ',' + col.to + ');border-radius:0 0 50% 50% / 0 0 ' + (big ? '60px 60px' : '36px 36px') + ';padding:calc(env(safe-area-inset-top, 0px) + 14px) 16px 24px;box-sizing:border-box;">' +
       tabs + top + flash + mid + '</div>' +
-    '<div style="display:flex;justify-content:center;gap:56px;padding:14px 0 calc(env(safe-area-inset-bottom, 0px) + 18px);">' +
+    '<div style="display:flex;justify-content:center;align-items:center;gap:' + (coachLine ? '8px' : '56px') + ';padding:14px 8px calc(env(safe-area-inset-bottom, 0px) + 18px);">' +
       '<button type="button" data-kk-skip style="display:flex;flex-direction:column;align-items:center;border:none;background:none;cursor:pointer;color:#333;font-weight:800;font-size:0.85em;font-family:inherit;">' +
         '<span style="width:60px;height:60px;border-radius:50%;box-shadow:0 4px 14px rgba(0,0,0,0.1);display:flex;align-items:center;justify-content:center;font-size:1.4em;margin-bottom:6px;">⏭</span>スキップ</button>' +
+      (coachLine ? _koyomiKakomonCoachHtml(coachLine, big) : '') +
       '<button type="button" data-kk-close style="display:flex;flex-direction:column;align-items:center;border:none;background:none;cursor:pointer;color:#333;font-weight:800;font-size:0.85em;font-family:inherit;">' +
         '<span style="width:60px;height:60px;border-radius:50%;box-shadow:0 4px 14px rgba(0,0,0,0.1);display:flex;align-items:center;justify-content:center;font-size:1.4em;margin-bottom:6px;">✕</span>閉じる</button>' +
     '</div>';
@@ -68712,6 +68826,10 @@ function _koyomiKakomonAnswer(choice) {
     st.queue.shift(); st.done[result]++;
     st.goalAsk = false;   // 選ばずに答えはじめたら、今日はもう聞かない（上の数は出る）
     var goal = koyomiKakomonGoalFor(_koyomiKakomonToday(st)), cnt = _koyomiKakomonTodayNow(st), reached = !!(goal && goal.n && cnt === goal.n);
+    var sq = _koyomiKakomonStatsNow(st)[q.id] || { x: 0, results: [] }, before = sq.results.length >= 2 ? sq.results[sq.results.length - 2] : null;
+    if (result === 'x') st.sessX[q.chapter || ''] = (st.sessX[q.chapter || ''] || 0) + 1;
+    _koyomiKakomonCoachSay(st, { kind: result, streak: result === 'o' ? st.streak + 1 : 0, prevStreak: st.streak, misses: sq.x, revenge: result === 'o' && before === 'x',
+      goalReached: reached, goalLeft: (goal && goal.n) ? goal.n - cnt : 0, sessO: st.done.o, sessX: st.done.x });
     if (result === 'o') {
       st.streak++;
       var fl = st.flash = { text: '正解！', sub: st.streak >= 2 ? st.streak + '問連続' : '', id: res.row.id, qid: q.id, result: 'o', prevStreak: st.streak - 1 };
@@ -68723,7 +68841,7 @@ function _koyomiKakomonAnswer(choice) {
       }, KOYOMI_KAKOMON_FLASH_MS);
       _koyomiKakomonPaint(true);
     } else {
-      st.flash = null; st.wrong = { qid: q.id, id: res.row.id, prevStreak: st.streak }; st.streak = 0;
+      st.flash = null; st.wrong = { qid: q.id, id: res.row.id, prevStreak: st.streak, chapter: q.chapter || '' }; st.streak = 0;
       if (reached) st.stamp = { goal: true };
       _koyomiKakomonPaint();
     }
@@ -68735,7 +68853,8 @@ function _koyomiKakomonUndo() {
   var st = _koyomiKakomonUi; if (!st) return Promise.resolve(false);
   var f = st.flash || (st.wrong ? { id: st.wrong.id, qid: st.wrong.qid, result: 'x', prevStreak: st.wrong.prevStreak } : null) || (st.explain ? { id: st.explain.id, qid: st.explain.qid, result: 'o', prevStreak: st.explain.prevStreak } : null);
   if (!f) return Promise.resolve(false);
-  st.flash = null; st.wrong = null; st.explain = null;
+  if (st.wrong && st.sessX[st.wrong.chapter] > 0) st.sessX[st.wrong.chapter]--;
+  st.flash = null; st.wrong = null; st.explain = null; st.coach = null;
   if (typeof f.prevStreak === 'number') st.streak = f.prevStreak;
   return koyomiStudyUndo(f.id).then(function() {
     if (_koyomiKakomonUi !== st) return true;
@@ -68756,8 +68875,9 @@ function _koyomiKakomonClick(e, ov) {
   var st = _koyomiKakomonUi; if (!st) return;
   var t = e.target, at = function(a) { return t.closest ? t.closest('[' + a + ']') : null; }, el;
   if (at('data-kk-close')) { _koyomiKakomonClose(); return; }
-  if ((el = at('data-kk-mode'))) { st.list = false; st.mode = el.getAttribute('data-kk-mode'); if (st.questions) _koyomiKakomonRequeue(st); _koyomiKakomonPaint(true); return; }
-  if ((el = at('data-kk-goalset'))) { koyomiKakomonSetGoal(_koyomiKakomonToday(st), Number(el.getAttribute('data-kk-goalset'))); st.goalAsk = false; _koyomiKakomonPaint(); return; }
+  if (at('data-kk-coachtoggle')) { var on = !koyomiKakomonCoachOn(); koyomiKakomonSetCoach(on); if (on) _koyomiKakomonCoachSay(st, { kind: 'on' }); else st.coach = null; _koyomiKakomonPaint(); return; }
+  if ((el = at('data-kk-mode'))) { st.list = false; st.mode = el.getAttribute('data-kk-mode'); if (st.questions) _koyomiKakomonRequeue(st); if (st.mode === 'miss' && st.queue.length) _koyomiKakomonCoachSay(st, { kind: 'miss' }); _koyomiKakomonPaint(true); return; }
+  if ((el = at('data-kk-goalset'))) { var gn = Number(el.getAttribute('data-kk-goalset')); koyomiKakomonSetGoal(_koyomiKakomonToday(st), gn); st.goalAsk = false; _koyomiKakomonCoachSay(st, { kind: 'goalset', n: gn }); _koyomiKakomonPaint(); return; }
   if (at('data-kk-goal')) { st.goalAsk = true; _koyomiKakomonPaint(); return; }
   if (at('data-kk-list')) { st.list = !st.list; st.flash = null; _koyomiKakomonPaint(); return; }
   if ((el = at('data-kk-from'))) { st.list = false; st.mode = 'all'; st.startId = el.getAttribute('data-kk-from'); _koyomiKakomonRequeue(st); _koyomiKakomonPaint(true); return; }
@@ -68793,6 +68913,7 @@ window.openKoyomiKakomon = openKoyomiKakomon;
 window.koyomiKakomonStats = koyomiKakomonStats;
 window.koyomiKakomonQueue = koyomiKakomonQueue;
 window.koyomiKakomonResume = koyomiKakomonResume;
+window.koyomiKakomonCoachLine = koyomiKakomonCoachLine;
 // ===== END v0.99.430 =====
 
 // v0.99.122【権威】2026-11-27「いちいち業をクリック面倒。🔍をクリックしたら出るようにしたら？」→ 🔍の最初の画面（検索）にも出す。きのうのまだの予定があるときだけ
@@ -114294,6 +114415,92 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      }
      if (_e) ng('ST-837: 例外', _e.message);
      else _x.length === 0 ? ok('ST-837: 📚過去問。続きから開き、今日の目標をチップで決めて「あと何問」が減る→正解は大きく出て解説も見られる→取り消す→一覧から好きな問題で始められる') : ng('ST-837: 違う', _x.join(','));
+     })();
+     });
+     // ===== ST-838: 📚過去問 うさっぴーとつきっぴーの声かけ（v0.99.432） =====
+     // 【権威】2026-12-14「うさっぴーファミリーは入れてみたい。楽しくやりたいから」→「2（毎問）」。出し入れできる・基本やさしく時に厳しく・結果を一緒に振り返る
+     // 問題は架空のもの（本物の問題文はこのファイルに書かない）
+     enqueueSmokeAsyncTest('ST-838', function() {
+     return (async function() {
+     var _x = [], _e = null, _w = function(ms) { return new Promise(function(r) { setTimeout(r, ms || 40); }); };
+     var _sv = { u: window._cloudUserId, a: window._koyomiruIsAdmin, f: window._koyomiruAdminFor, api: window._koyomiStudyApi, kk: window._koyomiKakomonApi,
+       ld: window._koyomiStudyStore.load, sv: window._koyomiStudyStore.save, st: JSON.stringify(allSettings.study || null) };
+     var _box = [], _srv = {};
+     var _live = function() { return Object.keys(_srv).map(function(k) { return _srv[k]; }).filter(function(r) { return !r.deleted_at; }); };
+     var _Q = [
+       { id: 'st8_q1', book: 'テストの本', subject: 'minpo', chapter: '第1章 テスト', no: 1, sort: 1, exam_ref: 'R1-1', body: 'テストの問1（正しい）', answer: true, explanation: '解説1', law_status: 'ok', law_note: null },
+       { id: 'st8_q2', book: 'テストの本', subject: 'minpo', chapter: '第1章 テスト', no: 2, sort: 2, exam_ref: 'R1-2', body: 'テストの問2（誤り）', answer: false, explanation: '解説2', law_status: 'ok', law_note: null }
+     ];
+     try {
+       // ① 場面ごとの一言（純粋な関数）
+       var _C = koyomiKakomonCoachLine, _r0 = function() { return 0; }, _r9 = function() { return 0.9; };
+       if (!/何問いく/.test(_C({ kind: 'open', goalAsk: true }).text)) _x.push('open-ask');
+       if (!/10問ね/.test(_C({ kind: 'goalset', n: 10 }).text) || !/決めずに/.test(_C({ kind: 'goalset', n: 0 }).text)) _x.push('goalset');
+       if (!/3問連続/.test(_C({ kind: 'o', streak: 3 }).text)) _x.push('streak3');
+       var _g = _C({ kind: 'o', streak: 3, goalReached: true }); if (_g.who !== 'usa' || !/目標達成/.test(_g.text)) _x.push('goal');
+       var _t = _C({ kind: 'o', streak: 15 }); if (_t.who !== 'tsuki' || !/15問連続/.test(_t.text)) _x.push('streak15');
+       if (!/取り返|リベンジ/.test(_C({ kind: 'o', streak: 1, revenge: true }, _r9).text)) _x.push('revenge');
+       if (!/あと2問/.test(_C({ kind: 'o', streak: 1, goalLeft: 2 }, _r9).text)) _x.push('goal-left');
+       if (_C({ kind: 'o', streak: 1 }, _r9).who !== 'usa' || _C({ kind: 'o', streak: 1 }, _r0).who !== 'tsuki') _x.push('o-pools');
+       var _x3 = _C({ kind: 'x', misses: 4 }, _r9); if (/\{n\}/.test(_x3.text) || (_x3.who === 'tsuki' && /回目/.test(_x3.text) && !/4回目/.test(_x3.text))) _x.push('x3');
+       if (_C({ kind: 'x', misses: 2 }).who !== 'tsuki') _x.push('x2');
+       if (!/4問連続、すごかった/.test(_C({ kind: 'x', misses: 1, prevStreak: 4 }).text)) _x.push('x-broken');
+       if (!/むずかしい日/.test(_C({ kind: 'x', misses: 1, sessX: 5, sessO: 2 }).text)) _x.push('x-hard');
+       var _a = _C({ kind: 'o', streak: 1 }, _r9, null), _b = _C({ kind: 'o', streak: 1 }, _r9, _a.text); if (_a.text === _b.text) _x.push('no-repeat');
+       var _rv = koyomiKakomonCoachReview(8, 2, null); if (_rv.length !== 2 || !/80%/.test(_rv[0].text) || _rv[0].who !== 'tsuki') _x.push('review');
+       if (!/「第3章」/.test(koyomiKakomonCoachReview(1, 3, '第3章')[0].text) || koyomiKakomonCoachReview(0, 0).length) _x.push('review-weak');
+       if (koyomiKakomonWeakChapter({ A: 1, B: 3, C: 2 }) !== 'B' || koyomiKakomonWeakChapter({ A: 1 }) !== null) _x.push('weak-chapter');
+       // ② 画面
+       window._koyomiStudyStore.load = function() { return _box.slice(); };
+       window._koyomiStudyStore.save = function(l) { _box = l.slice(); };
+       window._koyomiStudyApi = {
+         insertMany: function(rows) { rows.forEach(function(r) { if (!_srv[r.id]) _srv[r.id] = JSON.parse(JSON.stringify(r)); }); return Promise.resolve(true); },
+         update: function(id, p) { if (!_srv[id]) return Promise.reject(new Error('net')); Object.assign(_srv[id], p); return Promise.resolve(true); },
+         select: function() { return Promise.resolve([]); }, selectBefore: function() { return Promise.resolve([]); }
+       };
+       window._koyomiKakomonApi = {
+         questions: function() { return Promise.resolve(_Q.map(function(q) { return JSON.parse(JSON.stringify(q)); })); },
+         records: function() { return Promise.resolve(_live().filter(function(r) { return r.source === 'kakomon'; }).map(function(r) { return JSON.parse(JSON.stringify(r)); })); }
+       };
+       window._cloudUserId = 'st838'; window._koyomiruAdminFor = 'st838'; window._koyomiruIsAdmin = true;
+       allSettings.study = { dayStartHour: 4, lastSubject: 'minpo' };
+       var _now = new Date(2026, 11, 14, 10, 0).getTime();
+       openKoyomiKakomon({ now: _now });
+       var _ov = document.getElementById('koyomiKakomonOverlay');
+       await _w(80);
+       var _txt = function(sel) { var e = _ov && _ov.querySelector(sel); return e ? e.textContent : ''; };
+       if (!/何問いく/.test(_txt('[data-kk-coach]')) || !/うさっぴー/.test(_txt('[data-kk-coach]'))) _x.push('ui-open');
+       _ov.querySelector('[data-kk-goalset="5"]').click(); await _w(20);
+       if (!/5問ね/.test(_txt('[data-kk-coach]'))) _x.push('ui-goalset');
+       // 正解でも不正解でも、毎問ひとこと
+       await _koyomiKakomonAnswer(true);
+       var _c1 = _ov.querySelector('[data-kk-coach]');
+       if (!_c1 || !_txt('[data-kk-coachtext]') || !_ov.querySelector('[data-kk-card]')) _x.push('ui-correct');
+       await _koyomiKakomonAnswer(true);   // 問2 は「誤り」が正解 → 不正解
+       if (!_ov.querySelector('[data-kk-wrong]') || !_ov.querySelector('[data-kk-coach]')) _x.push('ui-wrong');
+       // 取り消すと、ひとことも消える
+       _ov.querySelector('[data-kk-wrong] [data-kk-undo]').click(); await _w(60);
+       if (_ov.querySelector('[data-kk-coach]')) _x.push('ui-undo');
+       // 出し入れ：オフで消える（設定に残る）→ オンで戻る
+       _ov.querySelector('[data-kk-coachtoggle]').click(); await _w(20);
+       if (allSettings.study.kakomonCoach !== false || _ov.querySelector('[data-kk-coach]') || _ov.querySelector('[data-kk-coachtoggle]').getAttribute('aria-pressed') !== 'false') _x.push('ui-off');
+       await _koyomiKakomonAnswer(true); _ov.querySelector('[data-kk-next]').click(); await _w(20);
+       if (_ov.querySelector('[data-kk-coach]') || _ov.querySelector('[data-kk-review]')) _x.push('ui-off-silent');
+       _ov.querySelector('[data-kk-coachtoggle]').click(); await _w(20);
+       if (allSettings.study.kakomonCoach !== true || _ov.querySelector('[data-kk-coachtoggle]').getAttribute('aria-pressed') !== 'true') _x.push('ui-on');
+       // 終わり：まん中で、つきっぴーとうさっぴーが振り返る（下の吹き出しは出さない）
+       var _rvw = _ov.querySelector('[data-kk-review]');
+       if (!_ov.querySelector('[data-kk-end]') || !_rvw || !/正解率50%/.test(_rvw.textContent) || !/つきっぴー/.test(_rvw.textContent) || _ov.querySelector('[data-kk-coach]')) _x.push('ui-review');
+       if (/戻す/.test(_ov.textContent)) _x.push('no-modosu');
+     } catch (e) { _e = e; }
+     finally {
+       try { _koyomiKakomonClose(); } catch (eK) {}
+       window._koyomiStudyApi = _sv.api; window._koyomiKakomonApi = _sv.kk; window._koyomiStudyStore.load = _sv.ld; window._koyomiStudyStore.save = _sv.sv;
+       window._cloudUserId = _sv.u; window._koyomiruIsAdmin = _sv.a; window._koyomiruAdminFor = _sv.f;
+       var _st = JSON.parse(_sv.st); if (_st) allSettings.study = _st; else delete allSettings.study;
+     }
+     if (_e) ng('ST-838: 例外', _e.message);
+     else _x.length === 0 ? ok('ST-838: 📚過去問。うさっぴー（やさしく）とつきっぴー（ときどき厳しめ）が毎問ひとこと。上のうさぎで出し入れでき、終わりに一緒に振り返る') : ng('ST-838: 違う', _x.join(','));
      })();
      });
      // ===== APAG LAUNCH SEQUENCE =====
