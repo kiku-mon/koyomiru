@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.478 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.479 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.478';
+    const APP_VERSION = 'v0.99.479';
   const APP_LAST_UPDATED = '2026-12-15'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68311,6 +68311,12 @@ var KOYOMI_KAKOMON_TABLE = 'koyomiru_kakomon';
 var KOYOMI_KAKOMON_COLS = 'id,book,subject,chapter,no,sort,exam_ref,body,answer,explanation,law_status,law_note';
 var KOYOMI_KAKOMON_GRADUATE = 2;   // 何回続けて正解したら、まちがいだけから卒業か
 var _koyomiKakomonApi = {
+  // v0.99.479: みんなの正答率（公開の問題集だけ）。問題ごとの合計（人数と正解の数）だけが届く。10人未満の問題はサーバーが返さない。届かなくても一問一答はそのまま使える
+  crowd: function(deck) {
+    if (!KOYOMI_KAKOMON_DECKS[koyomiKakomonDeck(deck)] || !KOYOMI_KAKOMON_DECKS[koyomiKakomonDeck(deck)].open) return Promise.resolve([]);
+    if (_koyomiStudyGuard() || !window.supabaseClient || !window.supabaseClient.rpc) return Promise.resolve([]);
+    return window.supabaseClient.rpc('koyomiru_kakomon_crowd', { p_deck: deck }).then(function(r) { return (r && !r.error && r.data) || []; }, function() { return []; });
+  },
   // 問題（使えない問題は除く）。1000件ずつ読む
   questions: function(deck) {
     var g = _koyomiStudyGuard(); if (g) return g;
@@ -69671,10 +69677,12 @@ function openKoyomiKakomon(opt) {
 function _koyomiKakomonLoad() {
   var st = _koyomiKakomonUi; if (!st) return Promise.resolve();
   return koyomiStudyFlush().then(function() {
-    return Promise.all([window._koyomiKakomonApi.questions(st.deck), window._koyomiKakomonApi.records()]);
+    var crowd = window._koyomiKakomonApi.crowd ? window._koyomiKakomonApi.crowd(st.deck).then(null, function() { return []; }) : Promise.resolve([]);
+    return Promise.all([window._koyomiKakomonApi.questions(st.deck), window._koyomiKakomonApi.records(), crowd]);
   }).then(function(two) {
     if (_koyomiKakomonUi !== st) return;
     st.questions = two[0] || []; st.records = two[1] || []; st.loadError = '';
+    st.crowd = {}; (two[2] || []).forEach(function(c) { if (c && c.question) st.crowd[c.question] = c; });   // v0.99.479
     st.byId = {}; st.questions.forEach(function(q) { st.byId[q.id] = q; });
     st.egg = st.questions.length ? koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st)) : null; st.eggSulk = koyomiKakomonEggSulky(st.egg);
     st.goalAsk = !koyomiKakomonGoalFor(_koyomiKakomonToday(st)) && st.questions.length > 0;
@@ -69759,14 +69767,50 @@ function _koyomiKakomonListHtml(st, w) {
     }).join('') + '</div>';
 }
 function _koyomiKakomonCurrent(st) { return st && st.queue.length ? st.byId[st.queue[0]] || null : null; }
-function _koyomiKakomonBar(share, col) {
-  // v0.99.478: 【権威】2026-12-15「後悔した。バーは上に出したい」→ 帯はカードのすぐ上に、カードと同じ幅で（v0.99.476の形）。いつも出す（たためない）
-  if (!share) return '<div data-kk-bar><div data-kk-line style="height:28px;border-radius:999px;background:rgba(255,255,255,0.75);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:0.9em;color:' + col.accent + ';">はじめての問題</div></div>';
-  var xw = share.x, ow = share.o;
-  return '<div data-kk-bar><div data-kk-line style="display:flex;height:28px;border-radius:999px;overflow:hidden;font-weight:800;color:#fff;font-size:0.95em;background:rgba(255,255,255,0.6);">' +
-      (xw ? '<div style="width:' + xw + '%;background:#d4776f;display:flex;align-items:center;padding-left:12px;white-space:nowrap;">' + xw + '%</div>' : '') +
-      (ow ? '<div style="width:' + ow + '%;background:#4f9a6a;display:flex;align-items:center;justify-content:flex-end;padding-right:12px;white-space:nowrap;margin-left:auto;">' + ow + '%</div>' : '') + '</div>' +
-    '<div style="display:flex;justify-content:center;font-size:0.78em;font-weight:700;margin-top:3px;white-space:nowrap;"><span data-kk-count>これまで ' + share.n + '回・前回 ' + (share.last === 'o' ? '正解' : 'まちがい') + '・正解 ' + ow + '%</span></div></div>';
+// v0.99.479: 【権威】2026-12-15「全員から、パーセンテージをこよみるからはとれるから、すうじでかたらないといけない」「ではやろう」
+//   みんなの正答率：公開の問題集だけ。問題ごとに各人の最初の1回で数える（サーバー側）。答えた人が10人未満なら出さない。答える前（はじめての問題）は出さない
+var KOYOMI_KAKOMON_CROWD_MIN = 10;
+function koyomiKakomonCrowdOf(st, qid) {
+  if (!st || !st.crowd || !qid || !KOYOMI_KAKOMON_DECKS[koyomiKakomonDeck(st.deck)].open) return null;
+  var c = st.crowd[qid], n = c ? Number(c.n) : 0, o = c ? Number(c.o) : 0;
+  if (!(n >= KOYOMI_KAKOMON_CROWD_MIN) || !(o >= 0) || o > n) return null;
+  return { n: n, pct: Math.round(o * 100 / n) };
+}
+// v0.99.479: 【権威】2026-12-15「今までの自分バーも残して、併記したい。さらに、どちらか1本のバーだけ表示もできるようにしたい」「みんなバー、と自分バーはいいネーミングだね」
+//   表示は allSettings.study.kakomonBars：'both'（最初）／'mine'（自分バーだけ）／'crowd'（みんなバーだけ）。みんなバーが出ない問題では、自分バーを出す（帯が1本もない画面にしない）
+var KOYOMI_KAKOMON_BARS = [['both', '両方'], ['mine', '自分バー'], ['crowd', 'みんなバー']];
+function koyomiKakomonBarsMode() {
+  var s = (typeof allSettings !== 'undefined' && allSettings && allSettings.study) ? allSettings.study : null, m = s && s.kakomonBars;
+  return (m === 'mine' || m === 'crowd') ? m : 'both';
+}
+function koyomiKakomonSetBarsMode(m) {
+  if (typeof allSettings === 'undefined' || !allSettings) return;
+  if (!allSettings.study || typeof allSettings.study !== 'object') allSettings.study = {};
+  allSettings.study.kakomonBars = (m === 'mine' || m === 'crowd') ? m : 'both';
+  if (!window._isTesting && !window._smokeTestRunning && typeof saveAllSettings === 'function') saveAllSettings();
+}
+function _koyomiKakomonLine(attr, h, xw, ow) {
+  return '<div ' + attr + ' style="display:flex;height:' + h + 'px;border-radius:999px;overflow:hidden;font-weight:800;color:#fff;font-size:' + (h >= 28 ? 0.95 : 0.85) + 'em;background:rgba(255,255,255,0.6);">' +
+    (xw ? '<div style="width:' + xw + '%;background:#d4776f;display:flex;align-items:center;padding-left:12px;white-space:nowrap;">' + xw + '%</div>' : '') +
+    (ow ? '<div style="width:' + ow + '%;background:#4f9a6a;display:flex;align-items:center;justify-content:flex-end;padding-right:12px;white-space:nowrap;margin-left:auto;">' + ow + '%</div>' : '') + '</div>';
+}
+function _koyomiKakomonBar(share, col, crowd, mode) {
+  // v0.99.478: 【権威】2026-12-15「後悔した。バーは上に出したい」→ 帯はカードのすぐ上に、カードと同じ幅で。いつも出す（たためない）
+  mode = mode || 'both';
+  var cap = 'display:flex;justify-content:center;flex-wrap:wrap;gap:0 6px;font-size:0.78em;font-weight:700;margin-top:3px;';
+  var showCrowd = !!(crowd && mode !== 'mine'), showMine = !showCrowd || mode !== 'crowd';
+  var out = '';
+  if (showMine) {
+    if (!share) out += '<div data-kk-bar><div data-kk-line style="height:28px;border-radius:999px;background:rgba(255,255,255,0.75);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:0.9em;color:' + col.accent + ';">はじめての問題</div></div>';
+    else out += '<div data-kk-bar>' + _koyomiKakomonLine('data-kk-line', 28, share.x, share.o) +
+      '<div style="' + cap + '"><span data-kk-barname style="opacity:0.75;">自分バー</span><span data-kk-count style="white-space:nowrap;">これまで ' + share.n + '回・前回 ' + (share.last === 'o' ? '正解' : 'まちがい') + '・正解 ' + share.o + '%</span></div></div>';
+  }
+  if (showCrowd) {   // みんなの正答率：各人の最初の1回。人数を必ず付ける。良し悪しの言葉は付けない
+    var cx = 100 - crowd.pct;
+    out += '<div data-kk-crowdbar style="' + (showMine ? 'margin-top:6px;' : '') + '">' + _koyomiKakomonLine('data-kk-crowdline', 22, cx, crowd.pct) +
+      '<div style="' + cap + '"><span data-kk-barname style="opacity:0.75;">みんなバー</span><span data-kk-crowd style="white-space:nowrap;">正答率 ' + crowd.pct + '%（' + crowd.n + '人）</span></div></div>';
+  }
+  return out;
 }
 // 「自分のこれまで」の札と、押すと開く帯（v0.99.458・v0.99.459：正解の帯が消えたあとにも使う）
 function _koyomiKakomonRecHtml(st, q, stats) {
@@ -69775,7 +69819,7 @@ function _koyomiKakomonRecHtml(st, q, stats) {
   var col = st.color, w = window.innerWidth >= 760 ? 520 : 400, share = koyomiKakomonShare((stats || {})[q.id]);
   return {
     rec: '',
-    panel: '<div data-kk-recpanel style="width:100%;max-width:' + w + 'px;margin-top:10px;color:' + col.accent + ';">' + _koyomiKakomonBar(share, col) + '</div>'   // v0.99.474: 【権威】2026-12-15「上部のバーはいつも出しておきたい。売りの一つだし」「はじめから、ばーをだせ」→ 正解率の帯は、たたまず最初から出す
+    panel: '<div data-kk-recpanel style="width:100%;max-width:' + w + 'px;margin-top:10px;color:' + col.accent + ';">' + _koyomiKakomonBar(share, col, share ? koyomiKakomonCrowdOf(st, q.id) : null, koyomiKakomonBarsMode()) + '</div>'   // v0.99.474: 【権威】2026-12-15「上部のバーはいつも出しておきたい。売りの一つだし」「はじめから、ばーをだせ」→ 正解率の帯は、たたまず最初から出す
   };
 }
 // ===== v0.99.472: 📚一問一答の記録を「シート用に書き出す」（ログインした人みんな・自分の記録だけ） =====
@@ -69853,7 +69897,11 @@ function _koyomiKakomonPaint(entering) {
     }).join('') + '</div>';
   var sheet = '<div data-kk-sheetbg style="position:absolute;inset:0;background:rgba(20,30,50,0.28);z-index:30;' + (st.menu ? '' : 'display:none;') + '"></div>' +
     '<div data-kk-sheet role="dialog" aria-label="メニュー" style="position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:' + (big ? 520 : 4000) + 'px;z-index:31;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,0.15);padding:10px 16px calc(env(safe-area-inset-bottom, 0px) + 18px);box-sizing:border-box;' + (st.menu ? 'animation:kkSheetIn 0.22s ease-out;' : 'display:none;') + '">' +
-      '<div style="width:40px;height:4px;border-radius:2px;background:#d8dde6;margin:0 auto 12px;"></div>' + tabs + _koyomiKakomonSheetRowHtml(st) + '</div>';   // v0.99.472: シート用に書き出す
+      '<div style="width:40px;height:4px;border-radius:2px;background:#d8dde6;margin:0 auto 12px;"></div>' + tabs + (function() {   // v0.99.479: バーの表示（両方／自分バー／みんなバー）
+        var bm = koyomiKakomonBarsMode();
+        return '<div data-kk-barsrow style="margin-top:12px;"><div style="font-size:0.82em;font-weight:800;color:' + col.accent + ';margin:0 4px 6px;">バーの表示</div><div role="group" aria-label="バーの表示" style="display:flex;gap:6px;">' +
+          KOYOMI_KAKOMON_BARS.map(function(b) { var on = bm === b[0]; return '<button type="button" data-kk-bars="' + b[0] + '" aria-pressed="' + on + '" style="flex:1;min-height:42px;padding:6px 4px;border-radius:12px;cursor:pointer;font-family:inherit;font-weight:800;font-size:0.92em;' + (on ? 'border:none;background:' + col.accent + ';color:#fff;' : 'border:1px solid rgba(0,0,0,0.1);background:#f7f9fd;color:' + col.accent + ';') + '">' + b[1] + '</button>'; }).join('') + '</div></div>';
+      })() + _koyomiKakomonSheetRowHtml(st) + '</div>';   // v0.99.472: シート用に書き出す
   var top = '<div data-kk-topbar style="width:100%;max-width:' + w + 'px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:' + col.accent + ';box-sizing:border-box;">' +
     '<button type="button" data-kk-menu aria-expanded="' + !!st.menu + '" aria-label="メニュー（全部・まちがいだけ・一覧・地図）" style="display:flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px 4px 10px;border-radius:999px;border:1px solid rgba(0,0,0,0.12);background:rgba(255,255,255,0.8);color:' + col.accent + ';font-family:inherit;font-weight:800;font-size:0.92em;cursor:pointer;white-space:nowrap;line-height:1;">' + KOYOMI_KAKOMON_MENU_SVG + '<span data-kk-menulabel>' + modeName + '</span></button>' +
     (KOYOMI_KAKOMON_DECKS[koyomiKakomonDeck(st.deck)].name ? '<span data-kk-deckname style="font-weight:800;font-size:0.85em;white-space:nowrap;">' + E(KOYOMI_KAKOMON_DECKS[koyomiKakomonDeck(st.deck)].icon || '') + ' ' + E(KOYOMI_KAKOMON_DECKS[koyomiKakomonDeck(st.deck)].name) + '</span>' : '') +   // v0.99.470: どの一問一答か
@@ -69935,6 +69983,7 @@ function _koyomiKakomonWrongHtml(st, w, right) {
       '<button type="button" data-kk-undo style="margin-left:auto;border:none;background:none;color:#8a7f6a;cursor:pointer;font-family:inherit;font-weight:700;font-size:0.85em;">取り消す</button>' +
       '<div data-kk-verdictfade style="position:absolute;left:0;right:0;bottom:-14px;height:14px;background:linear-gradient(#fff,rgba(255,255,255,0));pointer-events:none;"></div></div>' +   // v0.99.456: 下へ読み進めた字が、ここで半分に切れて「くずれた字」に見えないように
       '<div style="margin-top:10px;font-size:1.05em;font-weight:700;line-height:1.7;color:#333;">' + E(q.body) + '</div>' +
+      (function() { var c = koyomiKakomonBarsMode() === 'mine' ? null : koyomiKakomonCrowdOf(st, wr.qid); return c ? '<div data-kk-crowdafter style="margin-top:6px;font-size:0.8em;font-weight:700;color:#888;">みんなバー：正答率 ' + c.pct + '%（' + c.n + '人）</div>' : ''; })() +   // v0.99.479: 答えたあとに
       (q.explanation ? '<div data-kk-expl style="margin-top:14px;padding-top:12px;border-top:2px solid #eee;"><div data-kk-expllabel style="display:inline-block;font-weight:800;font-size:0.85em;line-height:1.4;color:' + st.color.accent + ';background:rgba(0,0,0,0.05);border-radius:999px;padding:2px 10px;margin-bottom:6px;">解説</div><div style="font-size:1.05em;font-weight:700;line-height:1.75;color:#333;">' + E(q.explanation) + '</div></div>' : '') + note +
     '</div>' +
     '<button type="button" data-kk-next style="margin-top:12px;min-height:50px;border:none;border-radius:999px;background:' + st.color.accent + ';color:#fff;font-size:1.05em;font-weight:800;cursor:pointer;font-family:inherit;">次へ ›</button></div>';
@@ -70086,6 +70135,7 @@ function _koyomiKakomonClick(e, ov) {
   if (at('data-kk-sheetgo')) { _koyomiKakomonSheetGo(st); return; }   // v0.99.472: シートは開いたまま（コピーできないときは、ここに選べる欄を出す）
   if (at('data-kk-sheetfb')) return;   // 選んでコピーする欄を押しても、シートは閉じない
   if (at('data-kk-sheet')) st.menu = false;   // シートの中で選んだら閉じて、そのまま下の処理へ
+  if ((el = at('data-kk-bars'))) { koyomiKakomonSetBarsMode(el.getAttribute('data-kk-bars')); _koyomiKakomonPaint(); return; }   // v0.99.479
   if (at('data-kk-voicetoggle')) { var von = !koyomiKakomonVoiceOn(); koyomiKakomonSetVoice(von); st.voiceKey = null; if (!von) koyomiKakomonVoiceStop(); _koyomiKakomonPaint(); return; }
   if (at('data-kk-coachtoggle')) { var on = !koyomiKakomonCoachOn(); koyomiKakomonSetCoach(on); if (on) _koyomiKakomonCoachSay(st, { kind: 'on' }); else st.coach = null; _koyomiKakomonPaint(); return; }
   if ((el = at('data-kk-boardgo'))) { st.board = false; st.list = false; st.mode = 'all'; st.startId = el.getAttribute('data-kk-boardgo'); _koyomiKakomonRequeue(st); _koyomiKakomonPaint(true); return; }
@@ -116654,6 +116704,90 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      }
      if (_e) ng('ST-842: 例外', _e.message);
      else _x.length === 0 ? ok('ST-842: ナビの📚は「どれを解く？」でITパスポートとFP2級を選べ、FP2級を選ぶとFP2級の問題だけが出る。ログインしていないと開かない') : ng('ST-842: 違う', _x.join(', '));
+     })();
+     });
+     // ===== ST-846: 📚一問一答「みんなバー」と「自分バー」（v0.99.479） =====
+     // 【権威】2026-12-15「すうじでかたらないといけない」「ではやろう」→ 公開の問題集だけ、答えたことのある問題・答えたあとだけ、10人以上のときだけ、人数を付けて出す。問題は架空のもの
+     enqueueSmokeAsyncTest('ST-846', function() {
+     return (async function() {
+     var _x = [], _e = null, _w = function(ms) { return new Promise(function(r) { setTimeout(r, ms || 40); }); };
+     var _sv = { u: window._cloudUserId, kk: window._koyomiKakomonApi };
+     var _Q = [{ id: 'st846_q1', subject: 'fp2_life', chapter: 'テスト', no: 1, sort: 1, exam_ref: 'こよみるオリジナル', body: 'テストのみんな問1', answer: true, explanation: '解説1', law_status: 'ok', law_note: null },
+               { id: 'st846_q2', subject: 'fp2_life', chapter: 'テスト', no: 2, sort: 2, exam_ref: 'こよみるオリジナル', body: 'テストのみんな問2', answer: true, explanation: '解説2', law_status: 'ok', law_note: null }];
+     var _crowd = [{ question: 'st846_q1', n: 230, o: 143 }, { question: 'st846_q2', n: 9, o: 9 }];
+     var _R = [{ id: 'st846_r1', question: 'st846_q1', result: 'o', solved_at: '2026-12-14T01:00:00Z', study_date: '2026-12-14', subject: 'fp2_life', source: 'kakomon' },
+               { id: 'st846_r2', question: 'st846_q1', result: 'x', solved_at: '2026-12-14T02:00:00Z', study_date: '2026-12-14', subject: 'fp2_life', source: 'kakomon' },
+               { id: 'st846_r3', question: 'st846_q2', result: 'o', solved_at: '2026-12-14T03:00:00Z', study_date: '2026-12-14', subject: 'fp2_life', source: 'kakomon' }];
+     var _asked = [];
+     try {
+       // ① 数え方の目安（届いた合計から）：10人未満・おかしな数は出さない。公開でない問題集には出さない
+       var _C = function(deck, c) { return koyomiKakomonCrowdOf({ deck: deck, crowd: { q: c } }, 'q'); };
+       var _c1 = _C('fp2', { n: 230, o: 143 }); if (!_c1 || _c1.pct !== 62 || _c1.n !== 230) _x.push('pct');
+       if (_C('fp2', { n: 9, o: 5 }) || _C('fp2', { n: 10, o: 11 }) || _C('fp2', null) || !_C('fp2', { n: 10, o: 0 })) _x.push('min');
+       if (_C('shiho', { n: 300, o: 200 })) _x.push('closed-deck');
+       window._cloudUserId = 'st846-user';
+       window._koyomiKakomonApi = {
+         questions: function() { return Promise.resolve(JSON.parse(JSON.stringify(_Q))); },
+         records: function() { return Promise.resolve(JSON.parse(JSON.stringify(_R))); },
+         crowd: function(deck) { _asked.push(deck); return Promise.resolve(JSON.parse(JSON.stringify(_crowd))); }
+       };
+       openKoyomiKakomon({ deck: 'fp2', startId: 'st846_q1' }); await _w(80);
+       var _ov = document.getElementById('koyomiKakomonOverlay');
+       if (_asked.join(',') !== 'fp2') _x.push('asked:' + _asked.join(','));
+       // ② 答えたことのある問題：自分バーの下にみんなバー（最初は「両方」）。人数を必ず付ける
+       var _bm0 = allSettings.study && allSettings.study.kakomonBars; if (allSettings.study) delete allSettings.study.kakomonBars;
+       if (koyomiKakomonBarsMode() !== 'both') _x.push('default');
+       _koyomiKakomonUi.queue = ['st846_q1', 'st846_q2']; _koyomiKakomonPaint(); await _w(20);
+       var _t = function(sel) { var el = _ov.querySelector(sel); return el ? el.textContent : ''; };
+       var _rp = function() { return _ov.querySelector('[data-kk-recpanel]'); };
+       var _mine = function() { return !!(_rp() && _rp().querySelector('[data-kk-bar]')); }, _crw = function() { return !!(_rp() && _rp().querySelector('[data-kk-crowdbar]')); };
+       if (!_mine() || !_crw() || _rp().querySelector('[data-kk-crowdmark]')) _x.push('both');
+       if (!(_rp().querySelector('[data-kk-bar]').compareDocumentPosition(_rp().querySelector('[data-kk-crowdbar]')) & 4)) _x.push('order');
+       if (!/自分バー/.test(_t('[data-kk-bar]')) || !/正解 50%/.test(_t('[data-kk-count]')) || !/みんなバー/.test(_t('[data-kk-crowdbar]')) || !/正答率 62%（230人）/.test(_t('[data-kk-crowd]'))) _x.push('words:' + _t('[data-kk-recpanel]'));
+       if (!/62%/.test(_t('[data-kk-crowdline]')) || !/38%/.test(_t('[data-kk-crowdline]'))) _x.push('crowdline');
+       if (/低い|高い|すごい|がんば|残念/.test(_t('[data-kk-recpanel]'))) _x.push('judge');
+       // ③ ☰「バーの表示」で1本だけにできる（allSettings に残る）
+       _ov.querySelector('[data-kk-menu]').click(); await _w(20);
+       var _bb = _ov.querySelectorAll('[data-kk-sheet] [data-kk-bars]');
+       if (_bb.length !== 3 || !/両方/.test(_bb[0].textContent) || !/自分バー/.test(_bb[1].textContent) || !/みんなバー/.test(_bb[2].textContent) || _bb[0].getAttribute('aria-pressed') !== 'true') _x.push('sheet-row');
+       _ov.querySelector('[data-kk-bars="mine"]').click(); await _w(20);
+       if (allSettings.study.kakomonBars !== 'mine' || !_mine() || _crw()) _x.push('mine');
+       _ov.querySelector('[data-kk-menu]').click(); await _w(20); _ov.querySelector('[data-kk-bars="crowd"]').click(); await _w(20);
+       if (allSettings.study.kakomonBars !== 'crowd' || _mine() || !_crw() || _rp().querySelector('[data-kk-crowdbar]').getAttribute('style').indexOf('margin-top') >= 0) _x.push('crowd-only');
+       // ④ 10人未満の問題：みんなバーは出さず、詰める（「みんなだけ」でも自分バーは残す）
+       _koyomiKakomonUi.queue = ['st846_q2', 'st846_q1']; _koyomiKakomonPaint(); await _w(20);
+       if (_crw() || !_mine() || /みんな/.test(_t('[data-kk-recpanel]')) || !/正解 100%/.test(_t('[data-kk-count]'))) _x.push('few');
+       koyomiKakomonSetBarsMode('both');
+       _koyomiKakomonPaint(); await _w(20);
+       if (_crw() || _rp().children.length !== 1) _x.push('few-both');
+       // ⑤ はじめての問題（答える前）には出さない
+       _koyomiKakomonUi.records = []; _koyomiKakomonUi.queue = ['st846_q1']; _koyomiKakomonPaint(); await _w(20);
+       if (_crw() || /みんな/.test(_t('[data-kk-recpanel]')) || !/はじめて/.test(_t('[data-kk-recpanel]'))) _x.push('before-answer');
+       // ⑥ 答えたあと（まちがい・解説の画面）に出す。「自分バーだけ」のときは出さない
+       _koyomiKakomonUi.wrong = { qid: 'st846_q1' }; _koyomiKakomonPaint(); await _w(20);
+       if (!/みんなバー：正答率 62%（230人）/.test(_t('[data-kk-crowdafter]'))) _x.push('after');
+       koyomiKakomonSetBarsMode('mine'); _koyomiKakomonPaint(); await _w(20);
+       if (_ov.querySelector('[data-kk-crowdafter]')) _x.push('after-mine');
+       koyomiKakomonSetBarsMode('both');
+       _koyomiKakomonUi.wrong = { qid: 'st846_q2' }; _koyomiKakomonPaint(); await _w(20);
+       if (_ov.querySelector('[data-kk-crowdafter]')) _x.push('after-few');
+       _koyomiKakomonUi.wrong = null;
+       if (_bm0) allSettings.study.kakomonBars = _bm0; else delete allSettings.study.kakomonBars;
+       // ⑦ 届かなくても、一問一答はそのまま開く
+       _koyomiKakomonClose();
+       window._koyomiKakomonApi.crowd = function() { return Promise.reject(new Error('net')); };
+       openKoyomiKakomon({ deck: 'fp2' }); await _w(80);
+       _ov = document.getElementById('koyomiKakomonOverlay');
+       if (!_ov || !/テストのみんな問/.test(_t('[data-kk-card]')) || _ov.querySelector('[data-kk-crowdbar]')) _x.push('crowd-fail');
+       // ⑧ 個人の記録は使わない：みんなの数は届いた合計だけ（問題文・名前は送らない）
+       if (!/supabaseClient\.rpc\('koyomiru_kakomon_crowd', \{ p_deck: deck \}\)/.test(String(_sv.kk && _sv.kk.crowd))) _x.push('rpc');
+     } catch (e) { _e = e; }
+     finally {
+       try { _koyomiKakomonClose(); } catch (eK) {}
+       window._koyomiKakomonApi = _sv.kk; window._cloudUserId = _sv.u;
+     }
+     if (_e) ng('ST-846: 例外', _e.message);
+     else _x.length === 0 ? ok('ST-846: 📚一問一答の「みんなバー」は公開の問題集だけ。自分バーの下に人数付きで出し、☰で両方／自分バー／みんなバーを選べる。10人未満・答える前は出さず詰める') : ng('ST-846: みんなの正答率', _x.join(' / '));
      })();
      });
      // ===== ST-843: 📒学習記録の「シート用に書き出す」（v0.99.471） =====
