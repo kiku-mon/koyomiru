@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.492 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.493 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.492';
+    const APP_VERSION = 'v0.99.493';
   const APP_LAST_UPDATED = '2026-12-15'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -50867,7 +50867,8 @@ function renderDashboardView() {
     const _ivSet = allSettings && allSettings.ui && allSettings.ui.initialView;
     const startView = (_ivSet && _safeViews.indexOf(_ivSet) !== -1) ? _ivSet : 'monthly';   // v0.99.364: 決まっていないときも月間
     switchView(startView);
-    try { setTimeout(function() { window._koyomiRideTrackOn = true; }, 0); } catch (eRt) {}   // v0.99.491: 起動時のビューへの切り替えは「前回の画面」に数えない
+    try { setTimeout(function() { window._koyomiRideTrackOn = true; }, 0); } catch (eRt) {}
+    try { if (sessionStorage.getItem('koyomiGardenReopen')) { sessionStorage.removeItem('koyomiGardenReopen'); setTimeout(function() { switchView('garden'); }, 0); } } catch (eGr) {}   // v0.99.493: 「庭を読み込み直す」のあとは庭へ   // v0.99.491: 起動時のビューへの切り替えは「前回の画面」に数えない
     // setTimeout 200：全スクリプトブロック定義完了＋初期化処理完了後に実行
     // renderUnivCourseListはL35000以降の別スクリプトで定義されるため、
     // 同期的呼び出しは未定義になる。200msで確実に定義済み状態になる。
@@ -65418,6 +65419,11 @@ function _buildGardenScene(THREE_MOD, OrbitControls, SkyAddon, LensflareMod, Wat
   renderer.toneMappingExposure = 0.9;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
+  // v0.99.493: 【権威】2026-12-15「白展開しちゃってる。バグ。」→ 3Dの絵が止まったら、白いままにせず、理由と「読み込み直す」を出す
+  try {
+    renderer.domElement.addEventListener('webglcontextlost', function(e) { try { e.preventDefault(); } catch (eP) {} koyomiGardenStalled('lost'); }, false);
+    renderer.domElement.addEventListener('webglcontextrestored', function() { koyomiGardenStalled(''); }, false);
+  } catch (eCl) {}
 
   var controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -65955,7 +65961,8 @@ function _buildGardenScene(THREE_MOD, OrbitControls, SkyAddon, LensflareMod, Wat
     if (camera.position.y < 0.6) {
       camera.position.y = 0.6;
     }
-    renderer.render(scene, camera);
+    try { renderer.render(scene, camera); if (window._koyomiGardenStall === 'render') koyomiGardenStalled(''); }
+    catch (eRen) { koyomiGardenStalled('render', eRen); }   // v0.99.493: 描けなかったら、理由を出す（白いままにしない）
   }
   // ===== 鯉（池を泳ぐ） =====
   var koiList = [];
@@ -70585,6 +70592,25 @@ function koyomiGardenDinoSnack() {
   return true;
 }
 window.koyomiGardenDinoSnack = koyomiGardenDinoSnack;
+// v0.99.493: 庭の3Dの絵が止まったとき（端末の画面の部品が足りなくなった・描くのに失敗した）の知らせ。kind が空なら消す
+function koyomiGardenStalled(kind, err) {
+  var host = document.getElementById('gardenView'), el = document.getElementById('gardenStallNote');
+  if (!kind) { window._koyomiGardenStall = ''; if (el) el.remove(); return null; }
+  if (window._koyomiGardenStall === kind && el) return el;
+  window._koyomiGardenStall = kind;
+  try { console.warn('[庭] 3Dが止まりました', kind, err && err.message); } catch (eW) {}
+  if (!host) return null;
+  if (!el) { el = document.createElement('div'); el.id = 'gardenStallNote'; host.appendChild(el); }
+  el.setAttribute('role', 'alert');
+  el.setAttribute('style', 'position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:30;width:min(320px,86%);box-sizing:border-box;background:rgba(20,30,25,0.88);color:#f3ead9;border-radius:14px;padding:14px 16px;text-align:center;font-size:14px;line-height:1.6;');
+  var why = kind === 'lost' ? '端末の画面を描く力が足りなくなったようです' : ('描くときにつまずきました：' + String((err && err.message) || '').slice(0, 80));
+  el.innerHTML = '<div style="font-weight:700;">庭の3Dの表示が止まりました</div><div data-gs-why style="font-size:12px;opacity:0.8;margin:4px 0 10px;"></div>' +
+    '<button type="button" data-gs-reload style="border:1px solid rgba(243,234,217,0.5);background:rgba(120,180,120,0.55);color:#fff;border-radius:999px;padding:6px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;">庭を読み込み直す</button>';
+  el.querySelector('[data-gs-why]').textContent = why;
+  el.querySelector('[data-gs-reload]').onclick = function() { try { sessionStorage.setItem('koyomiGardenReopen', '1'); } catch (eS) {} location.reload(); };
+  return el;
+}
+window.koyomiGardenStalled = koyomiGardenStalled;
 // 歩き方（純粋な関数）：ゆっくり左右に行き来し、少し奥行きも。歩いている間だけ小さく弾む。dir は x の進む向き
 function koyomiGardenDinoStep(u, t) {
   var a = t * 0.07 * u.sp + u.ph, x = u.hx + Math.sin(a) * 3.2, z = u.hz + Math.sin(a * 0.6 + u.ph) * 1.2, v = Math.cos(a);
@@ -70680,12 +70706,13 @@ function koyomiGardenDinoPlace() {
         if (u.zzz) u.zzz.visible = night && !awake;
         if (night) {   // 小屋の前で丸まって寝る（起きているあいだは、もぐもぐと小さく弾む）
           var bob = awake ? Math.abs(Math.sin(t * 9 + i)) * 0.12 : Math.sin(t * 1.3 + i) * 0.03;
-          sp.material.rotation = awake ? 0 : 0.45; sp.scale.set(u.s, u.s * (awake ? 1 : 0.62), 1);
+          var pose = awake ? 'up' : 'curl';
+          if (u.pose !== pose) { u.pose = pose; sp.material.rotation = awake ? 0 : 0.45; sp.scale.set(u.s, u.s * (awake ? 1 : 0.62), 1); }
           sp.position.set(u.bed[0], u.s * (awake ? 0.5 : 0.3) + bob, u.bed[1]);
           if (u.zzz) u.zzz.position.set(u.bed[0] + u.s * 0.35, u.s * 0.62 + 0.4 + Math.sin(t * 1.1 + i) * 0.15, u.bed[1]);
           return;
         }
-        if (sp.material.rotation) { sp.material.rotation = 0; sp.scale.set(u.s, u.s, 1); }
+        if (u.pose) { u.pose = ''; sp.material.rotation = 0; sp.scale.set(u.s, u.s, 1); }
         var q = koyomiGardenDinoStep(sp.userData.walk, t); sp.position.set(q.x, q.y, q.z);
         var d = q.dir * (right.x >= 0 ? 1 : -1);   // 画面の右へ進むときは右を向く（絵は左向き）
         if (d !== sp.userData.dir) { sp.userData.dir = d; sp.userData.tex.repeat.x = d > 0 ? -1 : 1; sp.userData.tex.offset.x = d > 0 ? 1 : 0; }
@@ -110761,10 +110788,20 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _G.dinoWakeUntil = 0; _G.dinoTick(5);
        if (_G.dinoTalk.visible !== false || dinos.some(function(d) { return d.userData.zzz.visible !== true; })) _x.push('snack-back');
        _G.dinoNight = false; if (koyomiGardenDinoSnack()) _x.push('snack-day');
+       // ⑥ v0.99.493：3Dの絵が止まったら、白いままにせず、理由と「庭を読み込み直す」を出す。戻ったら消す
+       var _gvw = document.getElementById('gardenView'), _gvMade = false;
+       if (!_gvw) { _gvw = document.createElement('div'); _gvw.id = 'gardenView'; document.body.appendChild(_gvw); _gvMade = true; }
+       var _sn6 = koyomiGardenStalled('lost');
+       if (!_sn6 || !_sn6.querySelector('[data-gs-reload]') || !/庭の3Dの表示が止まりました/.test(_sn6.textContent) || !/描く力が足りなく/.test(_sn6.textContent)) _x.push('stall-show');
+       koyomiGardenStalled('render', new Error('テストのつまずき'));
+       if (!/テストのつまずき/.test((document.getElementById('gardenStallNote') || {}).textContent || '') || document.querySelectorAll('#gardenStallNote').length !== 1) _x.push('stall-render');
+       koyomiGardenStalled('');
+       if (document.getElementById('gardenStallNote') || window._koyomiGardenStall) _x.push('stall-hide');
+       if (_gvMade) _gvw.remove();
      } catch (e) { _e = e; }
      finally { if (_gc) HTMLCanvasElement.prototype.getContext = _gc; window._koyomiGardenScene = _sv.G; _koyomiGardenRanch.egg = _sv.egg; }
      if (_e) ng('ST-849: 例外', _e.message);
-     else _x.length === 0 ? ok('ST-849: 🦕恐竜は1匹ずつ（池に来ている子は牧場にいない）、夜は小屋の前で寝て、夜のえさで少し起きる。庭の牧場の恐竜は、すける草地より後に描き奥行きも書くので、カメラを回しても消えない。遠ざけても霧に溶けない。下の説明は丸いボタンにかからず、上の札は1行') : ng('ST-849: 牧場の恐竜', _x.join(' / '));
+     else _x.length === 0 ? ok('ST-849: 🦕庭の3Dが止まったら理由と読み込み直しを出す。恐竜は1匹ずつ（池に来ている子は牧場にいない）、夜は小屋の前で寝て、夜のえさで少し起きる。庭の牧場の恐竜は、すける草地より後に描き奥行きも書くので、カメラを回しても消えない。遠ざけても霧に溶けない。下の説明は丸いボタンにかからず、上の札は1行') : ng('ST-849: 牧場の恐竜', _x.join(' / '));
      })();
      });
 
