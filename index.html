@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.470 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.471 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.470';
+    const APP_VERSION = 'v0.99.471';
   const APP_LAST_UPDATED = '2026-12-15'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -67871,6 +67871,99 @@ function koyomiStudyDownloadCsv(rows, from, to) {
   return { name: name, text: text };
 }
 
+// ===== v0.99.471: 📋 シート用に書き出す（本人だけ） =====
+// 【権威】2026-12-15 きくモンさん「1」（記録シートの週のまとめが止まらないよう、学習記録に「シート用に書き出す」ボタンを付ける）
+//   ・記録の正は今どおりサーバーの koyomiru_study_records（SSOT）。シートは週のまとめを見る補助で、貼るたびに全部を入れ直す
+//   ・コピーするのは、日付・科目コード・結果・種類・元・問題数のタブ区切り。見出しは付けない（シートの1行目にある）。A2に貼る
+//   ・日付・科目・結果・種類・元が同じ記録はまとめて「問題数」で数える
+//   ・問題の番号・メモ・時刻は入れない。📚一問一答（deck つき）の科目は入れない。知らない値の記録は入れない
+var KOYOMI_STUDY_SHEET_COLS = ['日付', '科目コード', '結果', '種類', '元', '問題数'];
+var _KOYOMI_STUDY_SHEET_ORDER = {
+  result: ['o', 'x', 'partial'],
+  kind: ['normal', 'quiz'],
+  source: ['kakomon', 'manual', 'daigaku']
+};
+function koyomiStudySheetTsv(rows) {
+  var subOrder = {}, groups = {}, keys = [], solved = 0;
+  KOYOMI_STUDY_SUBJECTS.forEach(function(s, i) { if (!s.deck) subOrder[s.key] = i; });
+  (rows || []).forEach(function(r) {
+    if (!r || r.deleted_at) return;
+    if (!_koyomiStudyParseYmd(r.study_date)) return;
+    if (!(r.subject in subOrder)) return;
+    if (_KOYOMI_STUDY_SHEET_ORDER.result.indexOf(r.result) < 0) return;
+    if (_KOYOMI_STUDY_SHEET_ORDER.kind.indexOf(r.kind) < 0) return;
+    if (_KOYOMI_STUDY_SHEET_ORDER.source.indexOf(r.source) < 0) return;
+    var k = [r.study_date, r.subject, r.result, r.kind, r.source].join('|');
+    if (!groups[k]) { groups[k] = { d: r.study_date, s: r.subject, r: r.result, k: r.kind, src: r.source, n: 0 }; keys.push(k); }
+    groups[k].n++; solved++;
+  });
+  var O = _KOYOMI_STUDY_SHEET_ORDER;
+  var list = keys.map(function(k) { return groups[k]; }).sort(function(a, b) {
+    return a.d.localeCompare(b.d) || (subOrder[a.s] - subOrder[b.s]) || (O.kind.indexOf(a.k) - O.kind.indexOf(b.k)) ||
+      (O.result.indexOf(a.r) - O.result.indexOf(b.r)) || (O.source.indexOf(a.src) - O.source.indexOf(b.src));
+  });
+  var lines = list.map(function(g) { return [_koyomiStudySlash(g.d), g.s, g.r, g.k, g.src, String(g.n)].join('\t'); });
+  return { text: lines.length ? lines.join('\n') + '\n' : '', lines: lines.length, solved: solved };
+}
+// コピー。iPhone は押した直後に書き始めないと断られるので、中身を待つ約束ごと ClipboardItem に渡す。だめなら順に別のやり方
+function _koyomiStudyExecCopy(text) {
+  var ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+  document.body.appendChild(ta); ta.select();
+  var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  ta.remove();
+  if (!ok) throw new Error('copy');
+  return 'exec';
+}
+function _koyomiStudyCopyLate(textPromise) {
+  return textPromise.then(function(t) {
+    var c = window.navigator && window.navigator.clipboard;
+    if (c && typeof c.writeText === 'function') return c.writeText(t).then(function() { return 'text'; }, function() { return _koyomiStudyExecCopy(t); });
+    return _koyomiStudyExecCopy(t);
+  });
+}
+function koyomiStudyCopy(textPromise) {
+  var c = window.navigator && window.navigator.clipboard;
+  try {
+    if (c && typeof c.write === 'function' && typeof window.ClipboardItem === 'function') {
+      var item = new window.ClipboardItem({ 'text/plain': textPromise.then(function(t) { return new Blob([t], { type: 'text/plain' }); }) });
+      return c.write([item]).then(function() { return 'item'; }, function() { return _koyomiStudyCopyLate(textPromise); });
+    }
+  } catch (e) {}
+  return _koyomiStudyCopyLate(textPromise);
+}
+function _koyomiStudySheetHtml(st) {
+  var E = _koyomiStudyEsc;
+  var html = '<div data-sr-sheetbox style="margin-top:14px;padding:10px;border-radius:12px;background:#eef3fb;font-size:0.88em;">' +
+    '<div style="font-weight:700;">シートに貼る</div>' +
+    '<div style="font-size:0.85em;color:#6b5f4a;margin-top:2px;">全部の記録をコピーします。シートの「こよみるの記録」のA2を選んで貼ると、週のまとめが出ます</div>' +
+    '<div style="margin-top:8px;">' + _koyomiStudyBtn('data-sr-sheet', st.sheetBusy ? 'コピーしています…' : '📋 シート用に書き出す', 'width:100%;border:none;background:#3a5f8f;color:#fff;') + '</div>';
+  if (st.sheetFallback) html += '<div data-sr-sheetfb style="margin-top:8px;"><div style="font-size:0.85em;color:#7a5a1e;">自動でコピーできませんでした。下を全部選んでコピーしてください</div>' +
+    '<textarea readonly rows="5" style="width:100%;box-sizing:border-box;margin-top:4px;font-family:monospace;font-size:0.85em;">' + E(st.sheetFallback) + '</textarea></div>';
+  return html + '</div>';
+}
+function _koyomiStudySheetGo(st) {
+  if (st.sheetBusy) return;
+  st.sheetBusy = true; st.sheetFallback = null; _koyomiStudyPaint();
+  // 送れていない記録が残っていると、シートが足りなくなるので出さない
+  var job = koyomiStudyFlush().then(function(f) { if (f && f.left) throw new Error('pending'); return window._koyomiStudyApi.select(null, null); }).then(koyomiStudySheetTsv);
+  var textPromise = job.then(function(o) { if (!o.lines) throw new Error('empty'); return o.text; });
+  var copied = koyomiStudyCopy(textPromise);
+  var done = function() { st.sheetBusy = false; if (_koyomiStudyUi === st) _koyomiStudyPaint(); };
+  var fin = job.then(function(o) {
+    if (!o.lines) { done(); _koyomiStudyToast('シートに出す記録がまだありません'); return; }
+    return copied.then(function() {
+      done(); _koyomiStudyToast('コピーしました（' + o.solved + '問・' + o.lines + '行）。シートのA2に貼ってください', true);
+    }, function() {
+      st.sheetFallback = o.text; done(); _koyomiStudyToast('自動でコピーできませんでした');
+    });
+  }, function(er) { done(); _koyomiStudyToast(er && er.message === 'pending' ? 'まだ送れていない記録があります。電波のよいところでもう一度押してください' : '記録を読めませんでした。通信のよいところでもう一度押してください'); });
+  try { copied.catch(function() {}); } catch (e) {}
+  return fin;
+}
+window.koyomiStudySheetTsv = koyomiStudySheetTsv;
+// ===== END v0.99.471 =====
+
 // v0.99.449【権威】2026-12-14「子の学習記録もう過去のものになってるよね」→ 案1「外す」：自分で○×をつける払うカードと「取り返す」をやめ、開いたらすぐ📚過去問。今までの記録は消さず「まとめ」で見る
 
 // ---- 画面（ナビの📒から開く窓。新しいビューは作らない。第56条） ----
@@ -68004,6 +68097,7 @@ function _koyomiStudyPaint() {
     html += '<div data-sr-history style="margin-top:14px;font-size:0.88em;"><div style="font-weight:700;">この週の記録</div>' +
       (rows.length ? rows.map(function(r) { return _koyomiStudyRowHtml(st, r); }).join('') : '<div style="color:#9a8f7a;padding:6px 0;">まだ記録はありません</div>') + '</div>';
   }
+  html += _koyomiStudySheetHtml(st);   // v0.99.471: シートに貼る
   // CSV
   html += '<div data-sr-csv style="margin-top:14px;padding:10px;border-radius:12px;background:#f3f6ef;font-size:0.88em;"><div style="font-weight:700;">CSVで出す</div>' +
     '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">' +
@@ -68146,6 +68240,7 @@ function _koyomiStudyClick(e, ov) {
     }, function() { _koyomiStudyToast('消せませんでした。通信のよいところでもう一度押してください'); _koyomiStudyPaint(); });
     return;
   }
+  if (at('data-sr-sheet')) { _koyomiStudySheetGo(st); return; }   // v0.99.471
   if ((el = at('data-sr-csvkind'))) { st.csvKind = el.getAttribute('data-sr-csvkind'); _koyomiStudyPaint(); return; }
   if (at('data-sr-csvgo')) {
     var fEl = ov.querySelector('[data-sr-csvfrom]'), tEl = ov.querySelector('[data-sr-csvto]');
@@ -116447,6 +116542,89 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      }
      if (_e) ng('ST-842: 例外', _e.message);
      else _x.length === 0 ? ok('ST-842: ナビの📚は「どれを解く？」でITパスポートとFP2級を選べ、FP2級を選ぶとFP2級の問題だけが出る。ログインしていないと開かない') : ng('ST-842: 違う', _x.join(', '));
+     })();
+     });
+     // ===== ST-843: 📒学習記録の「シート用に書き出す」（v0.99.471） =====
+     // 【権威】2026-12-15 きくモンさん「1」→ 全部の記録を、シートのA2に貼れる形（日付・科目コード・結果・種類・元・問題数）でコピー。問題の番号・メモ・一問一答の科目は入れない
+     enqueueSmokeAsyncTest('ST-843', function() {
+     return (async function() {
+     var _x = [], _e = null, _w = function(ms) { return new Promise(function(r) { setTimeout(r, ms || 40); }); };
+     var _sv = { u: window._cloudUserId, a: window._koyomiruIsAdmin, f: window._koyomiruAdminFor, api: window._koyomiStudyApi,
+       ld: window._koyomiStudyStore.load, sv: window._koyomiStudyStore.save, cb: Object.getOwnPropertyDescriptor(window.navigator, 'clipboard'), ci: window.ClipboardItem };
+     var _R = [
+       { id: 'a1', study_date: '2026-12-14', subject: 'minpo', result: 'x', kind: 'normal', source: 'manual', question: 'R5-1', memo: 'メモ' },
+       { id: 'a2', study_date: '2026-12-14', subject: 'minpo', result: 'o', kind: 'normal', source: 'kakomon', question: 'kk_q1' },
+       { id: 'a3', study_date: '2026-12-14', subject: 'minpo', result: 'o', kind: 'normal', source: 'kakomon', question: 'kk_q2' },
+       { id: 'a4', study_date: '2026-12-11', subject: 'kenpo', result: 'x', kind: 'normal', source: 'manual' },
+       { id: 'a5', study_date: '2026-12-15', subject: 'minpo', result: 'o', kind: 'quiz', source: 'kakomon' },
+       { id: 'a6', study_date: '2026-12-14', subject: 'itp_strategy', result: 'o', kind: 'normal', source: 'kakomon' },
+       { id: 'a7', study_date: '2026-12-14', subject: 'fp2_tax', result: 'o', kind: 'normal', source: 'kakomon' },
+       { id: 'a8', study_date: '2026-12-14', subject: 'minpo', result: 'o', kind: 'normal', source: 'kakomon', deleted_at: '2026-12-14T00:00:00Z' },
+       { id: 'a9', study_date: '2026-12-14', subject: 'nazo', result: 'o', kind: 'normal', source: 'kakomon' },
+       { id: 'a10', study_date: '2026-12-14', subject: 'minpo', result: 'o', kind: 'normal', source: 'nazo' },
+       { id: 'a11', study_date: '2026-12-14', subject: 'kenpo', result: 'o', kind: 'normal', source: 'kakomon' },
+       { id: 'a12', study_date: '2026-12-14', subject: 'fudosan_kijutsu', result: 'partial', kind: 'normal', source: 'manual' }
+     ];
+     var _want = ['2026/12/11\tkenpo\tx\tnormal\tmanual\t1', '2026/12/14\tkenpo\to\tnormal\tkakomon\t1', '2026/12/14\tminpo\to\tnormal\tkakomon\t2',
+       '2026/12/14\tminpo\tx\tnormal\tmanual\t1', '2026/12/14\tfudosan_kijutsu\tpartial\tnormal\tmanual\t1', '2026/12/15\tminpo\to\tquiz\tkakomon\t1'].join('\n') + '\n';
+     var _copied = [], _clipFail = false;
+     var _setClip = function(v) { Object.defineProperty(window.navigator, 'clipboard', { value: v, configurable: true }); };
+     try {
+       // ① 書き出しの中身
+       var _o = koyomiStudySheetTsv(_R);
+       if (_o.text !== _want) _x.push('tsv');
+       if (_o.lines !== 6 || _o.solved !== 7) _x.push('count:' + _o.lines + '/' + _o.solved);
+       if (/R5-1|kk_q|メモ|itp_|fp2_|nazo|日付/.test(_o.text)) _x.push('leak');
+       if (koyomiStudySheetTsv([]).text !== '' || koyomiStudySheetTsv(null).lines !== 0) _x.push('empty');
+       // ② 画面：本人だけ。押すと全部を読んでコピーし、A2に貼る案内が出る
+       window._koyomiStudyStore.load = function() { return []; };
+       window._koyomiStudyStore.save = function() {};
+       var _asked = [];
+       window._koyomiStudyApi = { select: function(f, t) { _asked.push(String(f) + '~' + String(t)); return Promise.resolve(JSON.parse(JSON.stringify(_R))); },
+         selectBefore: function() { return Promise.resolve([]); }, insertMany: function() { return Promise.resolve(true); }, update: function() { return Promise.resolve(true); } };
+       window.ClipboardItem = undefined;
+       _setClip({ writeText: function(t) { if (_clipFail) return Promise.reject(new Error('no')); _copied.push(t); return Promise.resolve(); } });
+       window._cloudUserId = 'st843'; window._koyomiruAdminFor = 'st843'; window._koyomiruIsAdmin = true;
+       openKoyomiStudy({ now: new Date(2026, 11, 15, 10, 0).getTime(), kakomon: false });
+       await _w(60);
+       var _ov = document.getElementById('koyomiStudyOverlay');
+       var _b = _ov && _ov.querySelector('[data-sr-sheet]');
+       if (!_b || !/シート用に書き出す/.test(_b.textContent)) _x.push('button');
+       if (!_ov || !/A2/.test((_ov.querySelector('[data-sr-sheetbox]') || {}).textContent || '')) _x.push('hint');
+       _asked = [];
+       if (_b) _b.click();
+       await _w(120);
+       if (_asked.join(',') !== 'null~null') _x.push('range:' + _asked.join(','));
+       if (_copied.length !== 1 || _copied[0] !== _want) _x.push('copied');
+       _b = _ov && _ov.querySelector('[data-sr-sheet]');
+       if (!_b || !/シート用に書き出す/.test(_b.textContent)) _x.push('busy-stays');
+       // ③ 自動でコピーできないときは、選んでコピーできる欄を出す
+       _clipFail = true;
+       if (_b) _b.click();
+       await _w(120);
+       var _fb = _ov && _ov.querySelector('[data-sr-sheetfb] textarea');
+       if (!_fb || _fb.value !== _want) _x.push('fallback');
+       _clipFail = false;
+       // ④ 記録が無いときは、コピーしない
+       _copied = [];
+       window._koyomiStudyApi.select = function() { return Promise.resolve([]); };
+       _ov.querySelector('[data-sr-sheet]').click();
+       await _w(120);
+       if (_copied.length) _x.push('empty-copied');
+       try { _koyomiStudyClose(_ov); } catch (eC) {}
+       // ⑤ ほかの人には画面ごと出ない
+       window._koyomiruIsAdmin = false;
+       if (openKoyomiStudy({ kakomon: false }) !== false || document.getElementById('koyomiStudyOverlay')) _x.push('others-open');
+     } catch (e) { _e = e; }
+     finally {
+       try { var _o2 = document.getElementById('koyomiStudyOverlay'); if (_o2) _koyomiStudyClose(_o2); } catch (eK) {}
+       if (_sv.cb) Object.defineProperty(window.navigator, 'clipboard', _sv.cb); else { try { delete window.navigator.clipboard; } catch (eD) {} }
+       window.ClipboardItem = _sv.ci;
+       window._koyomiStudyApi = _sv.api; window._koyomiStudyStore.load = _sv.ld; window._koyomiStudyStore.save = _sv.sv;
+       window._cloudUserId = _sv.u; window._koyomiruIsAdmin = _sv.a; window._koyomiruAdminFor = _sv.f;
+     }
+     if (_e) ng('ST-843: 例外', _e.message);
+     else _x.length === 0 ? ok('ST-843: 📒学習記録の「シート用に書き出す」は本人だけ。全部の記録を日付・科目・結果・種類・元ごとに数えてコピーし、問題の番号・メモ・一問一答の科目は入れない。コピーできないときは選べる欄を出す') : ng('ST-843: 違う', _x.join(', '));
      })();
      });
      // ===== APAG LAUNCH SEQUENCE =====
