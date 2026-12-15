@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.490 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.491 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.490';
+    const APP_VERSION = 'v0.99.491';
   const APP_LAST_UPDATED = '2026-12-15'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -43185,6 +43185,7 @@ window._repairCloudCalendarIds();
       window._dbgLog && window._dbgLog('switchView: ' + view);
       currentView = view;
       if (typeof updateBottomNav === 'function') updateBottomNav(view);
+      try { if (typeof koyomiRideNote === 'function') koyomiRideNote(view); } catch (eRn) {}   // v0.99.491: 出発の「つづきへ」で戻る画面
       const dailyView = document.querySelector('.container');
       const weeklyView = document.getElementById('weeklyView');
       const monthlyView = document.getElementById('monthlyView');
@@ -50866,6 +50867,7 @@ function renderDashboardView() {
     const _ivSet = allSettings && allSettings.ui && allSettings.ui.initialView;
     const startView = (_ivSet && _safeViews.indexOf(_ivSet) !== -1) ? _ivSet : 'monthly';   // v0.99.364: 決まっていないときも月間
     switchView(startView);
+    try { setTimeout(function() { window._koyomiRideTrackOn = true; }, 0); } catch (eRt) {}   // v0.99.491: 起動時のビューへの切り替えは「前回の画面」に数えない
     // setTimeout 200：全スクリプトブロック定義完了＋初期化処理完了後に実行
     // renderUnivCourseListはL35000以降の別スクリプトで定義されるため、
     // 同期的呼び出しは未定義になる。200msで確実に定義済み状態になる。
@@ -63469,6 +63471,46 @@ function koyomiSkyDayBand(nowMs, fromMin, toMin, geo) {
   return 'linear-gradient(90deg,' + stops.join(',') + ')';
 }
 window.koyomiSkyDayBand = koyomiSkyDayBand;
+// ===== v0.99.491: 出発は1日1回 =====
+// 【権威】2026-12-15 きくモンさん「カレンダーへ、というぼたん。こよみるへ、にする？ゆーざーはなにしにきたんだろうね。…日常遣いしてもらうためには、マイクロストレスを減らすべき」
+//   →「その形で進めて」：出発（宇宙船ツアー）は、その日はじめて開いたときだけ。2回目からは、すぐ入る
+//   終わりのボタンは「つづきへ」で、前回いた画面（一問一答なら一問一答、カレンダーならカレンダー）へ戻る。はじめての人は「こよみるへ」でホームへ
+//   その日に流したか・前回の画面は設定（allSettings.ui.rideDay / allSettings.ui.lastScreen、DBに保存＝ほかの端末でも同じ）
+var KOYOMI_RIDE_VIEWS = ['daily', 'weekly', 'monthly', 'yearly', 'dashboard', 'journal', 'timeline', 'notebook', 'photo'];
+function _koyomiRideUi() { return (typeof allSettings !== 'undefined' && allSettings && allSettings.ui) || null; }
+function koyomiRideToday(now) { return getLocalDateStr(now || new Date()); }
+function koyomiRideShouldPlay(now) { var u = _koyomiRideUi(); return !(u && u.rideDay === koyomiRideToday(now)); }
+function koyomiRideMarkPlayed(now) {
+  var u = _koyomiRideUi(); if (!u) return;
+  u.rideDay = koyomiRideToday(now);
+  if (!window._isTesting) { try { saveAllSettings(); } catch (e) {} }
+}
+function koyomiRideScreenOk(v) {
+  if (typeof v !== 'string') return false;
+  if (v.indexOf('kakomon:') === 0) return typeof KOYOMI_KAKOMON_DECKS !== 'undefined' && !!KOYOMI_KAKOMON_DECKS[v.slice(8)];
+  return KOYOMI_RIDE_VIEWS.indexOf(v) !== -1;
+}
+// 終わりのボタンの言葉：前回の画面があれば「つづきへ」（end=resume）、なければ「こよみるへ」（end=first）
+function koyomiRideEnd() { var u = _koyomiRideUi(); return u && koyomiRideScreenOk(u.lastScreen) ? 'resume' : 'first'; }
+// 今いる画面を覚える。起動直後に「起動時のビュー」へ切り替えた分は数えない（前回の画面を上書きしないように）
+function koyomiRideNote(v) {
+  if (!window._koyomiRideTrackOn || !koyomiRideScreenOk(v)) return;
+  var u = _koyomiRideUi(); if (!u || u.lastScreen === v) return;
+  u.lastScreen = v;
+  if (!window._isTesting) { try { saveAllSettings(); } catch (e) {} }
+}
+// 出発から戻ったら、前回の画面を開く
+function koyomiRideResume() {
+  var u = _koyomiRideUi(), v = u && u.lastScreen;
+  if (!koyomiRideScreenOk(v)) return '';
+  try {
+    if (v.indexOf('kakomon:') === 0) { if (typeof openKoyomiKakomon === 'function') openKoyomiKakomon({ deck: v.slice(8) }); }
+    else if (typeof switchView === 'function') switchView(v);
+  } catch (e) {}
+  return v;
+}
+window.koyomiRideShouldPlay = koyomiRideShouldPlay; window.koyomiRideNote = koyomiRideNote; window.koyomiRideResume = koyomiRideResume;
+// ===== END v0.99.491 =====
 function openKoyomiSkyView(opts) {
   opts = opts || {};
   if (document.getElementById('koyomiSkyView')) return;
@@ -63477,12 +63519,14 @@ function openKoyomiSkyView(opts) {
   // v0.99.415: 【権威】2026-12-11「全体的な不具合とかあったら直しといて」。新しい環境で全体テストを走らせると、テストが一瞬 _isTesting を下ろした隙に
   //   起動のオープニングが走って宇宙船ツアーのページへ移り、テストごと止まっていた。全体テストの最中（保存を仮の箱に受け流している間）は出さない。
   //   テストが終わってパネルを閉じると読み込み直すので、ふだんの起動には関わらない
-  try { if (opts.opening && sessionStorage.getItem('koyomiRideBack')) { sessionStorage.removeItem('koyomiRideBack'); return; } } catch (eRB) {}   // v0.99.266: 宇宙船から戻ったときは、今日のツアーをくり返さない
+  try { if (opts.opening && sessionStorage.getItem('koyomiRideBack')) { sessionStorage.removeItem('koyomiRideBack'); window._koyomiRideTrackOn = true; if (!opts.share) koyomiRideResume(); return; } } catch (eRB) {}   // v0.99.491: 戻ったら前回の画面へ   // v0.99.266: 宇宙船から戻ったときは、今日のツアーをくり返さない
   // v0.99.269: 【権威】2026-12-07 きくモンさん「すごくいい。これをメインにしよう」→ A：アプリを開いたら、すぐ宇宙船ツアー（日の出・日の入り・月の出は宇宙船の中で一言ずつ）
   //   見せる用のリンク（share）は今日のツアーのまま。ツアー一覧の「🌏 今日のツアー」も、これまでどおり（宇宙 → 町 → 宇宙船）
   if (opts.opening && !opts.share && !window._isTesting) {
-    try { var gR = koyomiSkyGeo(); sessionStorage.setItem('koyomiRideBack', '1'); sessionStorage.setItem('koyomiRideGeo', JSON.stringify({ lat: Math.round(gR.lat * 100) / 100, lng: Math.round(gR.lng * 100) / 100, here: koyomiSkyPlaceWord(gR.here) }));
-      location.href = '/ride/?v=' + encodeURIComponent(APP_VERSION) + '&go=1'; return; } catch (eGo) {}
+    window._koyomiRideTrackOn = true;
+    if (!koyomiRideShouldPlay()) return;   // v0.99.491: 出発は、その日はじめて開いたときだけ。2回目からは、すぐ入る
+    try { koyomiRideMarkPlayed(); var gR = koyomiSkyGeo(); sessionStorage.setItem('koyomiRideBack', '1'); sessionStorage.setItem('koyomiRideGeo', JSON.stringify({ lat: Math.round(gR.lat * 100) / 100, lng: Math.round(gR.lng * 100) / 100, here: koyomiSkyPlaceWord(gR.here) }));
+      location.href = '/ride/?v=' + encodeURIComponent(APP_VERSION) + '&go=1&end=' + koyomiRideEnd(); return; } catch (eGo) {}
   }
   var geo = koyomiSkyGeo();
   var ov = document.createElement('div');
@@ -69757,6 +69801,7 @@ function openKoyomiKakomon(opt) {
   try { document.removeEventListener('keydown', _koyomiKakomonKey); document.addEventListener('keydown', _koyomiKakomonKey); } catch (eK) {}
   try { window.removeEventListener('resize', _koyomiKakomonNavFit); window.addEventListener('resize', _koyomiKakomonNavFit); } catch (eR) {}
   _koyomiKakomonNavMark(true);
+  try { if (typeof koyomiRideNote === 'function') koyomiRideNote('kakomon:' + deck); } catch (eRn) {}   // v0.99.491: 出発の「つづきへ」で、一問一答へ戻る
   try { var _so = document.getElementById('koyomiStudyOverlay'); if (_so) _so.style.visibility = 'hidden'; } catch (eS) {}   // 📒学習記録から開いたときも、上のタブが暗く隠れないように（閉じたら戻す）
   _koyomiKakomonPaint();
   _koyomiKakomonLoad();
@@ -70390,6 +70435,7 @@ function _koyomiKakomonClose() {
   try { var _so = document.getElementById('koyomiStudyOverlay'); if (_so) _so.style.visibility = ''; } catch (eS) {}
   koyomiKakomonVoiceStop();
   var ov = document.getElementById('koyomiKakomonOverlay'); if (ov) ov.remove();
+  try { if (typeof koyomiRideNote === 'function' && typeof currentView !== 'undefined') koyomiRideNote(currentView); } catch (eRn) {}   // v0.99.491: 閉じたら、下の画面が前回の画面
   _koyomiKakomonUi = null; _koyomiGardenRanch.egg = null;   // v0.99.464: 庭の牧場は、次に開くとき記録から数え直す
   if (_koyomiStudyUi) { _koyomiStudyUi.rows = null; _koyomiStudyPaint(); _koyomiStudyLoad(); }   // 学習記録の数を、今の記録で出し直す
 }
@@ -110831,6 +110877,41 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          ? ok('ST-850: お知らせは news.json だけに持ち、起動と並んで読む。先頭は今の版。形の合わないものは受け取らない。更新の帯は news.json の先頭がその版のときだけ使う')
          : ng('ST-850: お知らせの読み込みが違う', _x850.join(' / '));
      } catch (e) { ng('ST-850: 例外', e.message); }
+     // ===== ST-851: 出発はその日の初回だけ。終わりのボタンは「つづきへ」で前回の画面へ（v0.99.491） =====
+     // 【権威】2026-12-15 きくモンさん「カレンダーへ、というぼたん。こよみるへ、にする？…マイクロストレスを減らすべき」→「その形で進めて」
+     try {
+       var _x851 = [], _u851 = allSettings.ui, _keep851 = { day: _u851.rideDay, last: _u851.lastScreen, on: window._koyomiRideTrackOn };
+       try {
+         var _d1 = new Date(2026, 11, 15, 8, 0), _d2 = new Date(2026, 11, 15, 22, 0), _d3 = new Date(2026, 11, 16, 0, 5);
+         delete _u851.rideDay; delete _u851.lastScreen;
+         if (!koyomiRideShouldPlay(_d1)) _x851.push('はじめての日に流れない');
+         if (koyomiRideEnd() !== 'first') _x851.push('はじめての人がこよみるへでない');
+         koyomiRideMarkPlayed(_d1);
+         if (koyomiRideShouldPlay(_d2)) _x851.push('同じ日の2回目も流れる');
+         if (!koyomiRideShouldPlay(_d3)) _x851.push('次の日に流れない');
+         // 起動直後（数え始める前）は覚えない
+         window._koyomiRideTrackOn = false; koyomiRideNote('monthly');
+         if (_u851.lastScreen) _x851.push('起動時のビューを覚えた');
+         window._koyomiRideTrackOn = true;
+         koyomiRideNote('weekly'); if (_u851.lastScreen !== 'weekly') _x851.push('画面を覚えない');
+         koyomiRideNote('settings'); koyomiRideNote('nanika'); if (_u851.lastScreen !== 'weekly') _x851.push('戻せない画面まで覚えた');
+         var _dk851 = Object.keys(KOYOMI_KAKOMON_DECKS)[0];
+         koyomiRideNote('kakomon:' + _dk851); if (_u851.lastScreen !== 'kakomon:' + _dk851) _x851.push('一問一答を覚えない');
+         koyomiRideNote('kakomon:nai'); if (_u851.lastScreen !== 'kakomon:' + _dk851) _x851.push('ない問題集まで覚えた');
+         if (koyomiRideEnd() !== 'resume') _x851.push('前回があるのにつづきへでない');
+         // 起動から出発への道：その日2回目は出発へ行かない／出発の行き先に end= がつく
+         var _sv851 = String(openKoyomiSkyView);
+         if (!/koyomiRideShouldPlay\(\)\) return;/.test(_sv851) || !/&end=' \+ koyomiRideEnd\(\)/.test(_sv851) || !/koyomiRideResume\(\)/.test(_sv851)) _x851.push('起動の道');
+         if (!/koyomiRideNote\(view\)/.test(String(switchView))) _x851.push('画面の切り替えで覚えない');
+       } finally {
+         if (_keep851.day === undefined) delete _u851.rideDay; else _u851.rideDay = _keep851.day;
+         if (_keep851.last === undefined) delete _u851.lastScreen; else _u851.lastScreen = _keep851.last;
+         window._koyomiRideTrackOn = _keep851.on;
+       }
+       _x851.length === 0
+         ? ok('ST-851: 出発はその日の初回だけ。終わりのボタンは前回の画面へ戻る「つづきへ」、はじめての人は「こよみるへ」。起動時のビューは前回の画面に数えない')
+         : ng('ST-851: 出発の1日1回・つづきへが違う', _x851.join(' / '));
+     } catch (e) { ng('ST-851: 例外', e.message); }
      // ===== APAG LAUNCH SEQUENCE =====
      // v0.48.23: 【権威】2026-09-29、最高峰会議①。この目印より前が普通のテスト（新しいテストは目印の直前に足す）。
      // 後から結果が返るテストはキューに並んでいるので、1本ずつ順番に走らせ、
