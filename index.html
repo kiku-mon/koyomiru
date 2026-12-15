@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.498 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.499 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.498';
+    const APP_VERSION = 'v0.99.499';
   const APP_LAST_UPDATED = '2026-12-15'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68417,7 +68417,7 @@ _koyomiKakomonApi.usage = function() {
   if (_koyomiStudyGuard() || !window.supabaseClient || !window.supabaseClient.rpc) return Promise.resolve(null);
   var c = window.supabaseClient, ok = function(r) { if (!r || r.error) throw new Error((r && r.error && r.error.message) || 'error'); return r.data || []; };
   return Promise.all([c.rpc('koyomiru_kakomon_usage').then(ok), c.rpc('koyomiru_kakomon_usage_daily', { p_days: 30 }).then(ok),
-    c.from('koyomiru_kakomon_surveys').select('user_id,deck,status,nps,stars,goods,bads,note,created_at').order('created_at', { ascending: false }).limit(500).then(ok)])
+    c.from('koyomiru_kakomon_surveys').select('user_id,deck,kind,status,recommend,stars,again,goods,bads,note,created_at').order('created_at', { ascending: false }).limit(500).then(ok)])
     .then(function(a) { return { users: a[0], daily: a[1], surveys: a[2] }; });
 };
 window._koyomiKakomonApi = _koyomiKakomonApi;
@@ -70094,34 +70094,52 @@ function _koyomiKakomonSheetGo(st) {
 var KOYOMI_KAKOMON_SURVEY_DAYS = 14;
 var KOYOMI_KAKOMON_SURVEY_GOODS = ['恐竜', 'キャラのひとこと', 'みんなバー', '問題の中身', '手軽さ'];
 var KOYOMI_KAKOMON_SURVEY_BADS = ['問題が少ない', '画面がわかりにくい', '重い', '続かない'];
-// 出してよいか（純粋な関数）：最後に出してから14日。はじめての人には、2日以上使ってから
+// v0.99.499【権威】2026-12-15「また使いたいと思いますかとか、それ Uber で聞くんだよ。…それも聞け。」
+// v0.99.499【権威】2026-12-15「また使いたいと思いますかとか、それ Uber で聞くんだよ。…それも聞け。」「5択にして、星5じゃないけどさ、ニコニコマークとか普通のマークとかさ、顔で聞いてるから、ウーバーも顔に直せ全部。」
+//   「感情を取っていきたいから、感情体験を見える化するためにやってるよ、意図としては。」→ 気持ちを聞く問いは全部 顔5つ（1=😣 … 5=😄）。表には1〜5で入れる
+var KOYOMI_KAKOMON_SURVEY_FACES = ['😣', '🙁', '😐', '🙂', '😄'];
+var KOYOMI_KAKOMON_SURVEY_Q = {
+  recommend: { t: '友人にすすめたいですか？', labels: ['すすめない', 'あまり', 'どちらとも', 'すすめたい', 'ぜひすすめたい'] },
+  stars: { t: '最近の使い心地は？', first: '使ってみてどうでした？', labels: ['とても悪い', '悪い', 'ふつう', 'よい', 'とてもよい'] },
+  again: { t: 'これからも、こよみるの一問一答を使いたいと思いますか？', labels: ['使わない', 'たぶん使わない', 'わからない', 'たぶん使う', 'ぜひ使いたい'] }
+};
+var KOYOMI_KAKOMON_SURVEY_KEYS = ['recommend', 'stars', 'again'];
+// 出してよいか（純粋な関数）：'first'（まだ一度も聞いていない人。2問だけ）／'regular'（前から14日。5問）／false
+// v0.99.499【権威】2026-12-15「初めての人に出さなくてどうすんの？初めての人はもう1回で離脱するかもしれないんだよ。そっから一言でも二言でも声を吸い上げないと。」
 function koyomiKakomonSurveyDue(last, nowMs, recs) {
   if (!last || typeof last.at !== 'number') return false;   // 読めなかったときは出さない
-  if (last.at && nowMs - last.at < KOYOMI_KAKOMON_SURVEY_DAYS * 86400000) return false;
-  var days = {}; (recs || []).forEach(function(r) { if (r && r.study_date) days[r.study_date] = 1; });
-  return Object.keys(days).length >= 2;
+  if (!last.at) return 'first';
+  return nowMs - last.at >= KOYOMI_KAKOMON_SURVEY_DAYS * 86400000 ? 'regular' : false;
 }
+var KOYOMI_KAKOMON_SURVEY_CLOSE_MIN = 3;   // はじめての人が3問以上解いて閉じようとしたら、閉じる前に2問だけ聞く
+// 送る行（純粋な関数）
+function koyomiKakomonSurveyFace(v) { return typeof v === 'number' && v >= 1 && v <= 5 ? Math.round(v) : null; }
 // 送る行（純粋な関数）
 function koyomiKakomonSurveyRow(sv, status, deck) {
   sv = sv || {};
   var pick = function(a, list) { return (a || []).filter(function(x) { return list.indexOf(x) >= 0; }).slice(0, 10); };
-  if (status === 'later') return { deck: deck || null, status: 'later', goods: [], bads: [], app_version: typeof APP_VERSION === 'string' ? APP_VERSION : null };
-  var nps = typeof sv.nps === 'number' && sv.nps >= 0 && sv.nps <= 10 ? Math.round(sv.nps) : null, stars = typeof sv.stars === 'number' && sv.stars >= 1 && sv.stars <= 5 ? Math.round(sv.stars) : null;
-  var note = String(sv.note || '').trim().slice(0, 500);
-  return { deck: deck || null, status: 'answered', nps: nps, stars: stars, goods: pick(sv.goods, KOYOMI_KAKOMON_SURVEY_GOODS), bads: pick(sv.bads, KOYOMI_KAKOMON_SURVEY_BADS), note: note || null, app_version: typeof APP_VERSION === 'string' ? APP_VERSION : null };
+  var kind = sv.kind === 'first' ? 'first' : 'regular', ver = typeof APP_VERSION === 'string' ? APP_VERSION : null;
+  if (status === 'later') return { deck: deck || null, kind: kind, status: 'later', goods: [], bads: [], app_version: ver };
+  var first = kind === 'first', note = String(sv.note || '').trim().slice(0, 500);   // はじめては 使い心地・また使いたいか・ひとことだけ
+  return { deck: deck || null, kind: kind, status: 'answered', recommend: first ? null : koyomiKakomonSurveyFace(sv.recommend), stars: koyomiKakomonSurveyFace(sv.stars), again: koyomiKakomonSurveyFace(sv.again),
+    goods: first ? [] : pick(sv.goods, KOYOMI_KAKOMON_SURVEY_GOODS), bads: first ? [] : pick(sv.bads, KOYOMI_KAKOMON_SURVEY_BADS), note: note || null, app_version: ver };
 }
-// すすめたい度のまとめ（純粋な関数）：9〜10の割合 − 0〜6の割合（−100〜100）
-function koyomiKakomonSurveyNps(rows) {
-  var a = (rows || []).filter(function(r) { return r && r.status === 'answered' && typeof r.nps === 'number'; });
-  if (!a.length) return null;
-  var pro = a.filter(function(r) { return r.nps >= 9; }).length, det = a.filter(function(r) { return r.nps <= 6; }).length;
-  return { n: a.length, score: Math.round((pro - det) / a.length * 100), pro: pro, det: det };
+// 顔の数え（純粋な関数）：全体の顔ごとの数・平均と、2週間ごとの移り変わり（新しい順に periods 個）
+function koyomiKakomonSurveyFaces(rows, key, nowMs, periods) {
+  var a = (rows || []).filter(function(r) { return r && r.status === 'answered' && koyomiKakomonSurveyFace(r[key]) != null; });
+  var tally = function(list) { var c = [0, 0, 0, 0, 0], s = 0; list.forEach(function(r) { c[r[key] - 1]++; s += r[key]; }); return { n: list.length, counts: c, avg: list.length ? Math.round(s / list.length * 10) / 10 : null }; };
+  var out = tally(a), P = KOYOMI_KAKOMON_SURVEY_DAYS * 86400000; out.periods = [];
+  for (var i = 0; i < (periods || 6); i++) {
+    var to = nowMs - i * P, from = to - P, inP = a.filter(function(r) { var t = Date.parse(r.created_at); return t > from && t <= to; });
+    var d = new Date(from + 86400000), x = tally(inP); x.label = (d.getMonth() + 1) + '/' + d.getDate() + '〜'; out.periods.push(x);
+  }
+  return out;
 }
 // その日の目標をやりきった・最後まで解いたとき、出してよければ出す
 function _koyomiKakomonSurveyMaybe(st) {
   if (!st || st.surveyAsk || st.surveyDone || !st.questions || !st.questions.length) return false;
-  if (!koyomiKakomonSurveyDue(st.surveyLast, st.now || Date.now(), _koyomiKakomonAllRecords(st))) return false;
-  st.surveyAsk = true; st.sv = { nps: null, stars: null, goods: [], bads: [], note: '' }; return true;
+  var kind = koyomiKakomonSurveyDue(st.surveyLast, st.now || Date.now(), _koyomiKakomonAllRecords(st)); if (!kind) return false;
+  st.surveyAsk = true; st.sv = { kind: kind, recommend: null, stars: null, again: null, goods: [], bads: [], note: '' }; return true;
 }
 function _koyomiKakomonSurveyFinish(st, status) {
   var row = koyomiKakomonSurveyRow(st.sv, status, st.deck);
@@ -70129,6 +70147,7 @@ function _koyomiKakomonSurveyFinish(st, status) {
   var send = window._koyomiKakomonApi && window._koyomiKakomonApi.surveySend;
   if (send) send(row);
   if (status === 'answered' && typeof showToast === 'function') showToast('ありがとう。いただいた声で、こよみるを直していきます');
+  if (st.surveyThenClose) { st.surveyThenClose = false; _koyomiKakomonClose(); return; }   // 閉じようとして出たときは、そのまま閉じる
   _koyomiKakomonPaint();
 }
 function _koyomiKakomonSurveyHtml(st, w) {
@@ -70136,19 +70155,27 @@ function _koyomiKakomonSurveyHtml(st, w) {
   var chip = function(attr, on, label, wide) { return '<button type="button" ' + attr + ' aria-pressed="' + !!on + '" style="min-height:36px;' + (wide ? 'min-width:36px;' : '') + 'padding:4px 10px;border-radius:999px;cursor:pointer;font-family:inherit;font-weight:800;font-size:0.9em;' + (on ? 'border:none;background:' + col.accent + ';color:#fff;' : 'border:1px solid rgba(0,0,0,0.14);background:#fff;color:' + col.accent + ';') + '">' + label + '</button>'; };
   var head = function(no, t, sub) { return '<div style="font-weight:800;color:' + col.accent + ';margin:14px 0 6px;">' + no + '. ' + t + (sub ? '<span style="font-weight:700;font-size:0.8em;color:#7d879a;margin-left:6px;">' + sub + '</span>' : '') + '</div>'; };
   var row = function(html) { return '<div style="display:flex;flex-wrap:wrap;gap:6px;">' + html + '</div>'; };
-  var nps = ''; for (var i = 0; i <= 10; i++) nps += chip('data-kk-svnps="' + i + '"', sv.nps === i, String(i), true);
-  var stars = ''; for (var j = 1; j <= 5; j++) stars += chip('data-kk-svstar="' + j + '" aria-label="★' + j + '"', sv.stars === j, (sv.stars >= j ? '★' : '☆'), true);
+  // 顔5つ（左が😣、右が😄。下に短いことば）
+  var faces = function(key) { var q = KOYOMI_KAKOMON_SURVEY_Q[key]; return '<div data-kk-svfaces="' + key + '" style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;">' + KOYOMI_KAKOMON_SURVEY_FACES.map(function(f, i) { var on = sv[key] === i + 1;
+    return '<button type="button" data-kk-svface="' + key + ':' + (i + 1) + '" aria-pressed="' + on + '" aria-label="' + q.labels[i] + '" style="display:flex;flex-direction:column;align-items:center;gap:2px;min-height:58px;padding:4px 2px;border-radius:14px;cursor:pointer;font-family:inherit;' +
+      (on ? 'border:2px solid ' + col.accent + ';background:#eef4ff;' : 'border:1px solid rgba(0,0,0,0.1);background:#fff;' + (sv[key] ? 'opacity:0.55;' : '')) + '"><span style="font-size:1.7em;line-height:1.1;">' + f + '</span><span style="font-size:0.66em;font-weight:800;color:' + (on ? col.accent : '#6b7a94') + ';line-height:1.2;">' + q.labels[i] + '</span></button>'; }).join('') + '</div>'; };
   var multi = function(key, list, cur) { return row(list.map(function(t) { return chip('data-kk-sv' + key + '="' + E(t) + '"', (cur || []).indexOf(t) >= 0, E(t)); }).join('')); };
+  var first = sv.kind === 'first', note = '<textarea data-kk-svnote maxlength="500" rows="3" placeholder="' + (first ? 'わかりにくかったところ、うれしかったところ、なんでも' : 'なにかあれば') + '" style="width:100%;box-sizing:border-box;border:1px solid rgba(0,0,0,0.14);border-radius:12px;padding:8px 10px;font-family:inherit;font-size:0.95em;">' + E(sv.note || '') + '</textarea>';
+  var btns = '<div style="display:flex;gap:8px;justify-content:center;margin-top:14px;"><button type="button" data-kk-svlater style="min-height:42px;padding:6px 18px;border-radius:999px;border:1px solid rgba(0,0,0,0.14);background:#fff;color:#6b7a94;font-weight:800;cursor:pointer;font-family:inherit;">' + (st.surveyThenClose ? 'このまま閉じる' : 'あとで') + '</button>' +
+    '<button type="button" data-kk-svsend style="min-height:42px;padding:6px 26px;border-radius:999px;border:none;background:' + col.accent + ';color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">送る</button></div>';
+  if (first) return '<div data-kk-survey data-kk-svfirst style="flex:1;width:100%;max-width:' + w + 'px;min-height:0;overflow-y:auto;background:#fff;border-radius:24px;box-shadow:0 10px 30px rgba(0,0,0,0.12);padding:16px 16px 18px;box-sizing:border-box;margin-top:6px;text-align:left;">' +
+    '<div style="display:flex;align-items:center;gap:8px;"><span style="flex:none;line-height:0;">' + koyomiKakomonCoachSvg('usa', 40) + '</span><div><div style="font-weight:900;color:' + col.accent + ';">はじめて使ってみて、どうでした？（30秒）</div>' +
+    '<div style="font-size:0.8em;color:#6b7a94;font-weight:700;">ひとことでも、作り手が全部読みます。答えなくても使えます</div></div></div>' +
+    head(1, KOYOMI_KAKOMON_SURVEY_Q.stars.first) + faces('stars') + head(2, KOYOMI_KAKOMON_SURVEY_Q.again.t) + faces('again') + head(3, 'ひとこと', '書かなくても大丈夫') + note + btns + '</div>';
   return '<div data-kk-survey style="flex:1;width:100%;max-width:' + w + 'px;min-height:0;overflow-y:auto;background:#fff;border-radius:24px;box-shadow:0 10px 30px rgba(0,0,0,0.12);padding:16px 16px 18px;box-sizing:border-box;margin-top:6px;text-align:left;">' +
     '<div style="display:flex;align-items:center;gap:8px;"><span style="flex:none;line-height:0;">' + koyomiKakomonCoachSvg('usa', 40) + '</span><div><div style="font-weight:900;color:' + col.accent + ';">ひとつ、教えてください（1分）</div>' +
     '<div style="font-size:0.8em;color:#6b7a94;font-weight:700;">こよみるをもっと使いやすくするために、2週間に1回だけ聞いています。答えなくても使えます</div></div></div>' +
-    head(1, '友人にすすめたいですか') + row(nps) + '<div style="display:flex;justify-content:space-between;font-size:0.72em;color:#7d879a;font-weight:700;margin-top:3px;"><span>0 すすめない</span><span>10 ぜひすすめたい</span></div>' +
-    head(2, '最近の使い心地は？') + row(stars) +
-    head(3, 'よかったこと', 'いくつでも') + multi('good', KOYOMI_KAKOMON_SURVEY_GOODS, sv.goods) +
-    head(4, '困ったこと', 'いくつでも') + multi('bad', KOYOMI_KAKOMON_SURVEY_BADS, sv.bads) +
-    head(5, 'ひとこと', '書かなくても大丈夫') + '<textarea data-kk-svnote maxlength="500" rows="3" placeholder="なにかあれば" style="width:100%;box-sizing:border-box;border:1px solid rgba(0,0,0,0.14);border-radius:12px;padding:8px 10px;font-family:inherit;font-size:0.95em;">' + E(sv.note || '') + '</textarea>' +
-    '<div style="display:flex;gap:8px;justify-content:center;margin-top:14px;"><button type="button" data-kk-svlater style="min-height:42px;padding:6px 18px;border-radius:999px;border:1px solid rgba(0,0,0,0.14);background:#fff;color:#6b7a94;font-weight:800;cursor:pointer;font-family:inherit;">あとで</button>' +
-    '<button type="button" data-kk-svsend style="min-height:42px;padding:6px 26px;border-radius:999px;border:none;background:' + col.accent + ';color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">送る</button></div></div>';
+    head(1, KOYOMI_KAKOMON_SURVEY_Q.recommend.t) + faces('recommend') +
+    head(2, KOYOMI_KAKOMON_SURVEY_Q.stars.t) + faces('stars') +
+    head(3, KOYOMI_KAKOMON_SURVEY_Q.again.t) + faces('again') +
+    head(4, 'よかったこと', 'いくつでも') + multi('good', KOYOMI_KAKOMON_SURVEY_GOODS, sv.goods) +
+    head(5, '困ったこと', 'いくつでも') + multi('bad', KOYOMI_KAKOMON_SURVEY_BADS, sv.bads) +
+    head(6, 'ひとこと', '書かなくても大丈夫') + note + btns + '</div>';
 }
 // 管理者の集計（人ごと・日ごと・アンケート）
 function _koyomiKakomonUsageHtml(st, w) {
@@ -70176,13 +70203,21 @@ function _koyomiKakomonUsageHtml(st, w) {
   svg += '</svg>';
   html += '<div style="margin:14px 0 4px;font-weight:800;color:' + col.accent + ';">日ごと（30日）<span style="font-weight:700;font-size:0.8em;color:#7d879a;margin-left:6px;">棒は解いた数、上の数字は人数</span></div>' + svg;
   // アンケート
-  var sv = d.surveys || [], ans = sv.filter(function(r) { return r.status === 'answered'; }), np = koyomiKakomonSurveyNps(sv);
-  var st5 = ans.filter(function(r) { return typeof r.stars === 'number'; }), avg = st5.length ? Math.round(st5.reduce(function(a, r) { return a + r.stars; }, 0) / st5.length * 10) / 10 : null;
+  var sv = d.surveys || [], ans = sv.filter(function(r) { return r.status === 'answered'; }), nowMs = st.now || Date.now();
   var cnt = function(key) { var c = {}; ans.forEach(function(r) { (r[key] || []).forEach(function(t) { c[t] = (c[t] || 0) + 1; }); }); return Object.keys(c).sort(function(a, b) { return c[b] - c[a]; }).map(function(t) { return E(t) + ' ' + c[t]; }).join('・') || 'まだなし'; };
-  html += '<div style="margin:14px 0 4px;font-weight:800;color:' + col.accent + ';">アンケート（答え ' + ans.length + '件・あとで ' + (sv.length - ans.length) + '件）</div>' +
-    '<div data-kk-usagenps style="font-weight:700;line-height:1.7;">すすめたい度：' + (np ? np.score + '（' + np.n + '人中、9〜10が' + np.pro + '人・0〜6が' + np.det + '人）' : 'まだなし') + '<br>使い心地：' + (avg != null ? '★' + avg + '（' + st5.length + '人）' : 'まだなし') +
-    '<br>よかったこと：' + cnt('goods') + '<br>困ったこと：' + cnt('bads') + '</div>' +
-    ans.filter(function(r) { return r.note; }).slice(0, 50).map(function(r) { return '<div data-kk-usagenote style="margin-top:6px;padding:6px 10px;border-radius:10px;background:#f7f9fd;"><div style="font-size:0.78em;color:#7d879a;font-weight:700;">' + E(String(r.created_at || '').slice(0, 10)) + '・' + E(nm(r.user_id)) + (typeof r.nps === 'number' ? '・すすめたい ' + r.nps : '') + (r.stars ? '・★' + r.stars : '') + '</div><div style="white-space:pre-wrap;">' + E(r.note) + '</div></div>'; }).join('');
+  // v0.99.499: 気持ちの見える化。顔ごとの数（横の帯）と、2週間ごとの移り変わり
+  var faceBlock = function(key) {
+    var q = KOYOMI_KAKOMON_SURVEY_Q[key], F = koyomiKakomonSurveyFaces(ans, key, nowMs, 6), tones = ['#e0857a', '#efb07a', '#cfd3da', '#8fc7a0', '#4fae78'];
+    var bar = F.n ? '<div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin:4px 0;">' + F.counts.map(function(c, i) { return c ? '<span style="flex:' + c + ';background:' + tones[i] + ';"></span>' : ''; }).join('') + '</div>' : '';
+    var cells = '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;text-align:center;">' + F.counts.map(function(c, i) { return '<div><div style="font-size:1.3em;">' + KOYOMI_KAKOMON_SURVEY_FACES[i] + '</div><div style="font-size:0.72em;color:#7d879a;">' + q.labels[i] + '</div><div data-kk-usagefacecount style="font-weight:900;">' + c + '</div></div>'; }).join('') + '</div>';
+    var tr = '<table style="border-collapse:collapse;width:100%;margin-top:4px;font-size:0.85em;"><thead><tr><th ' + th + '>2週間</th>' + KOYOMI_KAKOMON_SURVEY_FACES.map(function(f) { return '<th ' + th + '>' + f + '</th>'; }).join('') + '<th ' + th + '>平均</th></tr></thead><tbody>' +
+      F.periods.map(function(p) { return '<tr data-kk-usageperiod><td ' + td + '>' + p.label + '</td>' + p.counts.map(function(c) { return '<td ' + td + '>' + (c || '') + '</td>'; }).join('') + '<td ' + td + '>' + (p.avg != null ? p.avg : '') + '</td></tr>'; }).join('') + '</tbody></table>';
+    return '<div data-kk-usageface="' + key + '" style="margin-top:10px;padding:8px 10px;border-radius:12px;background:#f7f9fd;"><div style="font-weight:800;">' + E(q.t) + '<span style="font-weight:700;font-size:0.8em;color:#7d879a;margin-left:6px;">' + (F.n ? F.n + '人・平均 ' + F.avg + '（1😣〜5😄）' : 'まだなし') + '</span></div>' + bar + cells + tr + '</div>';
+  };
+  html += '<div style="margin:14px 0 4px;font-weight:800;color:' + col.accent + ';">アンケート（答え ' + ans.length + '件・うち はじめて ' + ans.filter(function(r) { return r.kind === 'first'; }).length + '件・あとで ' + (sv.length - ans.length) + '件）</div>' +
+    KOYOMI_KAKOMON_SURVEY_KEYS.map(faceBlock).join('') +
+    '<div style="font-weight:700;line-height:1.7;margin-top:8px;">よかったこと：' + cnt('goods') + '<br>困ったこと：' + cnt('bads') + '</div>' +
+    ans.filter(function(r) { return r.note; }).slice(0, 50).map(function(r) { return '<div data-kk-usagenote style="margin-top:6px;padding:6px 10px;border-radius:10px;background:#f7f9fd;"><div style="font-size:0.78em;color:#7d879a;font-weight:700;">' + E(String(r.created_at || '').slice(0, 10)) + '・' + E(nm(r.user_id)) + (r.kind === 'first' ? '・<b data-kk-usagefirst>はじめて</b>' : '') + KOYOMI_KAKOMON_SURVEY_KEYS.map(function(k) { return r[k] ? '・' + { recommend: 'すすめたい', stars: '使い心地', again: 'また使う' }[k] + KOYOMI_KAKOMON_SURVEY_FACES[r[k] - 1] : ''; }).join('') + '</div><div style="white-space:pre-wrap;">' + E(r.note) + '</div></div>'; }).join('');
   return box + html + '</div>';
 }
 function _koyomiKakomonUsageOpen(st) {
@@ -70192,6 +70227,47 @@ function _koyomiKakomonUsageOpen(st) {
     function(e) { if (_koyomiKakomonUi !== st) return; st.usageErr = (e && e.message) || 'エラー'; _koyomiKakomonPaint(); });
 }
 // ===== END v0.99.498 =====
+// ===== v0.99.499: 直接開くリンク（Discordの案内などから） =====
+// 【権威】2026-12-15「ディスコードにさ、案内を貼ってるんだよ。…こよみるONEのリンクも貼っといて。…一問一答にダイレクトで飛べるリンクも作って貼っといて。」
+//   koyomiru.com/#ichimon → 📚「どれを解く？」／ koyomiru.com/#one → ✨こよみるONE。ログインしていなければログインを出し、ログインのあとに開く
+//   開いたら # は消す（読み込み直しで何度も開かないように。#bosai と同じ決まり）。ログインのあとに開く予約だけは、その場かぎりで sessionStorage に置く（データではない）
+var KOYOMI_DEEP_LINKS = { ichimon: true, one: true };
+var KOYOMI_DEEP_PENDING_KEY = 'koyomiruGoAfterLogin', _koyomiDeepMem = {};
+function _koyomiDeepStore() { try { if (window.sessionStorage) return window.sessionStorage; } catch (e) {} return { getItem: function(k) { return _koyomiDeepMem[k] || null; }, setItem: function(k, v) { _koyomiDeepMem[k] = String(v); }, removeItem: function(k) { delete _koyomiDeepMem[k]; } }; }
+function koyomiDeepLinkFromHash(h) { var k = String(h || '').replace(/^#/, '').toLowerCase(); return KOYOMI_DEEP_LINKS[k] === true ? k : ''; }
+function koyomiDeepLinkRun(k) {
+  var loggedIn = !!(window._cloudUserId || window._cloudIsLoggedIn);
+  if (!loggedIn) {
+    try { _koyomiDeepStore().setItem(KOYOMI_DEEP_PENDING_KEY, k); } catch (e) {}
+    if (k === 'one' && typeof openKoyomiOne === 'function') { openKoyomiOne(); return 'one'; }   // ONEは中身を見てから「まずログインする」
+    if (typeof showToast === 'function') showToast('ログインすると、一問一答がすぐ始まります');
+    if (typeof openCloudLoginModal === 'function') openCloudLoginModal();
+    return 'login';
+  }
+  try { _koyomiDeepStore().removeItem(KOYOMI_DEEP_PENDING_KEY); } catch (e) {}
+  if (k === 'one') { if (typeof openKoyomiOne === 'function') openKoyomiOne(); return 'one'; }
+  if (k === 'ichimon') { openKoyomiIchimonPicker(); return 'ichimon'; }
+  return '';
+}
+function _koyomiDeepLinkStart() {
+  var k = koyomiDeepLinkFromHash(location.hash); if (!k) return;
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
+  var tries = 0, go = function() {
+    if (!window._cloudAuthInitialChecked && tries++ < 20) { setTimeout(go, 500); return; }   // ログインの確かめが終わるのを待つ（10秒まで）
+    var run = function() { koyomiDeepLinkRun(k); };
+    if (typeof whenStartupClear === 'function') whenStartupClear(run); else run();
+  };
+  go();
+}
+function _koyomiDeepLinkAfterLogin() {
+  var k = ''; try { k = _koyomiDeepStore().getItem(KOYOMI_DEEP_PENDING_KEY) || ''; } catch (e) {}
+  if (!koyomiDeepLinkFromHash(k) || !window._cloudUserId) return false;
+  try { _koyomiDeepStore().removeItem(KOYOMI_DEEP_PENDING_KEY); } catch (e) {}
+  var run = function() { koyomiDeepLinkRun(k); };
+  if (typeof whenStartupClear === 'function') whenStartupClear(run); else run();
+  return true;
+}
+// ===== END v0.99.499 =====
 // v0.99.497: ☰の中の「今日の目標を変える」「恐竜の名前をつける・変える」
 function _koyomiKakomonSheetMoreHtml(st) {
   if (!st.questions || !st.questions.length) return '';
@@ -70500,14 +70576,20 @@ function _koyomiKakomonExplain() {
 function _koyomiKakomonClick(e, ov) {
   var st = _koyomiKakomonUi; if (!st) return;
   var t = e.target, at = function(a) { return t.closest ? t.closest('[' + a + ']') : null; }, el;
-  if (at('data-kk-close')) { _koyomiKakomonClose(); return; }
+  if (at('data-kk-close')) {
+    // v0.99.499: はじめての人が3問以上解いて閉じようとしたら、閉じる前に2問だけ（1回で離れる人の声も拾う）
+    if (st.surveyAsk) { _koyomiKakomonSurveyFinish(st, 'later'); if (document.getElementById('koyomiKakomonOverlay')) _koyomiKakomonClose(); return; }
+    if (!st.surveyDone && st.done.o + st.done.x >= KOYOMI_KAKOMON_SURVEY_CLOSE_MIN && koyomiKakomonSurveyDue(st.surveyLast, st.now || Date.now(), _koyomiKakomonAllRecords(st)) === 'first' && _koyomiKakomonSurveyMaybe(st)) {
+      st.surveyThenClose = true; st.wrong = null; st.explain = false; st.board = false; st.list = false; st.usage = false; st.menu = false; _koyomiKakomonPaint(); return;
+    }
+    _koyomiKakomonClose(); return;
+  }
   if (at('data-kk-panex')) { st.board = false; st.list = false; st.usage = false; st.flash = null; _koyomiKakomonPaint(); return; }   // v0.99.466: 地図・一覧だけ閉じて問題へ
   if ((st.board || st.list) && !st.menu && t.hasAttribute && t.hasAttribute('data-kk-stage')) { st.board = false; st.list = false; st.flash = null; _koyomiKakomonPaint(); return; }   // 外側の空いたところを押しても戻る
   if (at('data-kk-menu')) { st.menu = !st.menu; _koyomiKakomonPaint(); return; }
   if (at('data-kk-sheetbg') || at('data-kk-sheetx')) { st.menu = false; _koyomiKakomonPaint(); return; }
   if (at('data-kk-sheetusage')) { st.menu = false; _koyomiKakomonUsageOpen(st); return; }   // v0.99.498
-  if ((el = at('data-kk-svnps'))) { st.sv.nps = Number(el.getAttribute('data-kk-svnps')); _koyomiKakomonPaint(); return; }
-  if ((el = at('data-kk-svstar'))) { st.sv.stars = Number(el.getAttribute('data-kk-svstar')); _koyomiKakomonPaint(); return; }
+  if ((el = at('data-kk-svface'))) { var fz = el.getAttribute('data-kk-svface').split(':'); if (KOYOMI_KAKOMON_SURVEY_KEYS.indexOf(fz[0]) >= 0) st.sv[fz[0]] = Number(fz[1]); _koyomiKakomonPaint(); return; }   // v0.99.499: 顔
   if ((el = at('data-kk-svgood')) || (el = at('data-kk-svbad'))) { var svk = el.hasAttribute('data-kk-svgood') ? 'goods' : 'bads', svv = el.getAttribute(svk === 'goods' ? 'data-kk-svgood' : 'data-kk-svbad'), sva = st.sv[svk], svi = sva.indexOf(svv); if (svi >= 0) sva.splice(svi, 1); else sva.push(svv); _koyomiKakomonPaint(); return; }
   if (at('data-kk-svsend')) { _koyomiKakomonSurveyFinish(st, 'answered'); return; }
   if (at('data-kk-svlater')) { _koyomiKakomonSurveyFinish(st, 'later'); return; }
@@ -78139,6 +78221,7 @@ try {
         if (!_renameShown && typeof _askDisplayNameIfEmpty === 'function') _askDisplayNameIfEmpty(session.user);
         if (!_renameShown && typeof _koyomiPasskeyMaybeNudge === 'function') _koyomiPasskeyMaybeNudge(session.user);
         if (typeof _koyomiNotifyAfterLogin === 'function') _koyomiNotifyAfterLogin();   // v0.99.99: この端末で受け取っていたら、宛先をこの人に付け直す
+        if (typeof _koyomiDeepLinkAfterLogin === 'function') _koyomiDeepLinkAfterLogin();   // v0.99.499: リンクから来てログインした人を、行きたかった画面へ
         if (typeof _koyomiOneAfterLogin === 'function') _koyomiOneAfterLogin();   // v0.99.90: 申し込みから戻ったとき・お知らせの帯   // v0.99.81: パスキーを1回だけすすめる
         if (typeof _startCalendarLedgerAfterLogin === 'function') _startCalendarLedgerAfterLogin();   // v0.50.0: 大福帳
         if (typeof _syncPublicProfileIfChanged === 'function') _syncPublicProfileIfChanged();
@@ -111219,17 +111302,22 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        { id: 'st852_r2', question: 'st852_1', result: 'x', solved_at: '2026-12-14T01:00:00Z', study_date: '2026-12-14', subject: 'minpo', source: 'kakomon', kind: 'kakomon', deleted_at: null }];
      var _sent = [];
      try {
-       // ① 出してよいか（読めないときは出さない。はじめては2日使ってから。前から14日）
-       if (koyomiKakomonSurveyDue(null, NOW, r2) || !koyomiKakomonSurveyDue({ at: 0 }, NOW, r2) || koyomiKakomonSurveyDue({ at: 0 }, NOW, [r2[0], r2[0]])) _x.push('due-first');
-       if (koyomiKakomonSurveyDue({ at: NOW - 13 * D }, NOW, r2) || !koyomiKakomonSurveyDue({ at: NOW - 15 * D }, NOW, r2)) _x.push('due-14');
-       // ② 送る行、すすめたい度
-       var L = koyomiKakomonSurveyRow({ nps: 9, stars: 4, goods: ['恐竜', 'なぞ'], bads: ['重い'], note: ' ひとこと ' }, 'later', 'fp2');
-       if (L.status !== 'later' || L.nps != null || L.goods.length || L.note != null) _x.push('row-later');
-       var A = koyomiKakomonSurveyRow({ nps: 12, stars: 4, goods: ['恐竜', 'なぞ'], bads: ['重い'], note: ' ひとこと ' }, 'answered', 'fp2');
-       if (A.status !== 'answered' || A.nps !== null || A.stars !== 4 || A.goods.join() !== '恐竜' || A.bads.join() !== '重い' || A.note !== 'ひとこと' || A.deck !== 'fp2') _x.push('row-answered');
-       var N = koyomiKakomonSurveyNps([{ status: 'answered', nps: 9 }, { status: 'answered', nps: 10 }, { status: 'answered', nps: 3 }, { status: 'later' }]);
-       if (!N || N.n !== 3 || N.score !== 33 || koyomiKakomonSurveyNps([]) !== null) _x.push('nps');
-       // ③ 画面：解き終わったら出る。出ている間は答えない。「あとで」でも1件残る
+       // ① 出してよいか（読めないときは出さない。はじめての人には初日から短いもの。前から14日でいつものもの）
+       // v0.99.499【権威】2026-12-15「初めての人に出さなくてどうすんの？初めての人はもう1回で離脱するかもしれないんだよ。」
+       if (koyomiKakomonSurveyDue(null, NOW, r2) !== false || koyomiKakomonSurveyDue({ at: 0 }, NOW, r2) !== 'first' || koyomiKakomonSurveyDue({ at: 0 }, NOW, []) !== 'first') _x.push('due-first');
+       if (koyomiKakomonSurveyDue({ at: NOW - 13 * D }, NOW, r2) !== false || koyomiKakomonSurveyDue({ at: NOW - 15 * D }, NOW, r2) !== 'regular') _x.push('due-14');
+       // ② 送る行（気持ちは全部 顔1〜5）
+       var L = koyomiKakomonSurveyRow({ recommend: 5, stars: 4, goods: ['恐竜'], note: 'x' }, 'later', 'fp2');
+       if (L.status !== 'later' || L.recommend != null || L.goods.length || L.note != null) _x.push('row-later');
+       var A = koyomiKakomonSurveyRow({ recommend: 12, stars: 4, again: 2, goods: ['恐竜', 'なぞ'], bads: ['重い'], note: ' ひとこと ' }, 'answered', 'fp2');
+       if (A.kind !== 'regular' || A.recommend !== null || A.stars !== 4 || A.again !== 2 || A.goods.join() !== '恐竜' || A.bads.join() !== '重い' || A.note !== 'ひとこと' || A.deck !== 'fp2') _x.push('row-answered');
+       var F = koyomiKakomonSurveyRow({ kind: 'first', recommend: 5, stars: 3, again: 5, goods: ['恐竜'], note: 'はじめて' }, 'answered', 'fp2');
+       if (F.kind !== 'first' || F.recommend !== null || F.stars !== 3 || F.again !== 5 || F.goods.length || F.note !== 'はじめて') _x.push('row-first');
+       // ③ 気持ちの見える化：顔ごとの数と2週間ごと
+       var R = [{ status: 'answered', stars: 5, created_at: new Date(NOW - D).toISOString() }, { status: 'answered', stars: 1, created_at: new Date(NOW - 2 * D).toISOString() }, { status: 'answered', stars: 4, created_at: new Date(NOW - 20 * D).toISOString() }, { status: 'later', stars: 5, created_at: new Date(NOW - D).toISOString() }];
+       var FF = koyomiKakomonSurveyFaces(R, 'stars', NOW, 3);
+       if (FF.n !== 3 || FF.counts.join() !== '1,0,0,1,1' || FF.avg !== 3.3 || FF.periods.length !== 3 || FF.periods[0].n !== 2 || FF.periods[0].avg !== 3 || FF.periods[1].n !== 1 || FF.periods[2].n !== 0) _x.push('faces:' + JSON.stringify(FF));
+       // ④ 画面
        var _box = [];
        window._koyomiStudyStore.load = function() { return _box.slice(); }; window._koyomiStudyStore.save = function(l) { _box = l.slice(); };
        window._koyomiStudyApi = { insertMany: function() { return Promise.resolve(true); }, update: function() { return Promise.resolve(true); }, select: function() { return Promise.resolve([]); }, selectBefore: function() { return Promise.resolve([]); } };
@@ -111240,32 +111328,48 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          surveyLast: function() { return Promise.resolve({ at: 0 }); },
          surveySend: function(row) { _sent.push(row); return Promise.resolve(true); },
          usage: function() { return Promise.resolve({ users: [{ user_id: 'u1', display_name: 'テストさん', first_date: '2026-12-13', last_date: '2026-12-14', answered: 2, days: 2, decks: 'fp2' }],
-           daily: [{ day: '2026-12-14', users: 1, answered: 2 }], surveys: [{ user_id: 'u1', status: 'answered', nps: 10, stars: 5, goods: ['恐竜'], bads: [], note: 'たのしい', created_at: '2026-12-14T01:00:00Z' }] }); }
+           daily: [{ day: '2026-12-14', users: 1, answered: 2 }], surveys: [{ user_id: 'u1', kind: 'first', status: 'answered', recommend: null, stars: 5, again: 5, goods: [], bads: [], note: 'たのしい', created_at: new Date(NOW - D).toISOString() }] }); }
        };
        window._cloudUserId = 'st852'; window._koyomiruAdminFor = 'st852'; window._koyomiruIsAdmin = true; window.isKoyomiruOwner = function() { return true; };
        allSettings.study = { dayStartHour: 4, lastSubject: 'minpo' };
-       openKoyomiKakomon({ now: NOW }); await _w(80);
-       var _ov = document.getElementById('koyomiKakomonOverlay'), _c = function(sel) { var el = _ov.querySelector(sel); if (el) el.dispatchEvent(new MouseEvent('click', { bubbles: true })); return !!el; };
+       var _open = async function() { openKoyomiKakomon({ now: NOW }); await _w(80); return document.getElementById('koyomiKakomonOverlay'); };
+       var _ov = await _open(), _c = function(sel) { var el = _ov.querySelector(sel); if (el) el.dispatchEvent(new MouseEvent('click', { bubbles: true })); return !!el; };
        var st = _koyomiKakomonUi;
        if (!st || !st.surveyLast || st.surveyLast.at !== 0) _x.push('last');
        if (_ov.querySelector('[data-kk-survey]')) _x.push('not-mid');   // 問題の途中には出ない
+       // はじめての人：2問だけ解いて閉じる → そのまま閉じる
+       st.done = { o: 2, x: 0 }; _c('[data-kk-close]'); if (document.getElementById('koyomiKakomonOverlay')) { _x.push('close-2'); _koyomiKakomonClose(); }
+       // 3問解いて閉じる → 閉じる前に 使い心地・また使いたいか・ひとこと だけ
+       _ov = await _open(); st = _koyomiKakomonUi; st.done = { o: 2, x: 1 }; _c('[data-kk-close]');
+       var fs = _ov.querySelector('[data-kk-svfirst]');
+       if (!document.getElementById('koyomiKakomonOverlay') || !fs || fs.querySelectorAll('[data-kk-svface^="stars:"]').length !== 5 || fs.querySelectorAll('[data-kk-svface^="again:"]').length !== 5 || fs.querySelector('[data-kk-svface^="recommend:"]') || !fs.querySelector('[data-kk-svnote]') || fs.querySelector('[data-kk-svgood]')) _x.push('first-dom');
+       if (!/はじめて使ってみて/.test(_ov.textContent) || !/これからも、こよみるの一問一答を使いたい/.test(_ov.textContent) || !/このまま閉じる/.test(_ov.textContent) || !/😣/.test(fs.textContent) || !/😄/.test(fs.textContent) || /★/.test(fs.textContent)) _x.push('first-words');
+       if (JSON.stringify(st.done) !== '{"o":2,"x":1}' || (await _koyomiKakomonAnswer(true), JSON.stringify(st.done)) !== '{"o":2,"x":1}') _x.push('guard');
+       _c('[data-kk-svface="stars:3"]'); _c('[data-kk-svface="again:5"]');
+       if (_ov.querySelector('[data-kk-svface="again:5"]').getAttribute('aria-pressed') !== 'true') _x.push('pick-face');
+       _c('[data-kk-svsend]'); await _w(10);
+       if (_sent.length !== 1 || _sent[0].kind !== 'first' || _sent[0].stars !== 3 || _sent[0].again !== 5 || document.getElementById('koyomiKakomonOverlay')) _x.push('first-send:' + JSON.stringify(_sent));
+       _sent.length = 0;
+       // いつものもの（前から14日）：解き終わったら6問
+       _ov = await _open(); st = _koyomiKakomonUi; st.surveyLast = { at: NOW - 15 * D };
        st.done = { o: 1, x: 0 }; st.queue = []; _koyomiKakomonPaint();
        var sv = _ov.querySelector('[data-kk-survey]');
-       if (!sv || sv.querySelectorAll('[data-kk-svnps]').length !== 11 || sv.querySelectorAll('[data-kk-svstar]').length !== 5 || sv.querySelectorAll('[data-kk-svgood]').length !== 5 || sv.querySelectorAll('[data-kk-svbad]').length !== 4 || !sv.querySelector('[data-kk-svnote]') || !sv.querySelector('[data-kk-svlater]') || !sv.querySelector('[data-kk-svsend]')) _x.push('survey-dom');
+       if (!sv || sv.hasAttribute('data-kk-svfirst') || sv.querySelectorAll('[data-kk-svface]').length !== 15 || sv.querySelectorAll('[data-kk-svgood]').length !== 5 || sv.querySelectorAll('[data-kk-svbad]').length !== 4 || !sv.querySelector('[data-kk-svnote]') || !sv.querySelector('[data-kk-svlater]')) _x.push('survey-dom');
        if (!/友人にすすめたい/.test(_ov.textContent) || !/2週間に1回/.test(_ov.textContent)) _x.push('survey-words');
-       var before = JSON.stringify(st.done); await _koyomiKakomonAnswer(true); if (JSON.stringify(st.done) !== before) _x.push('guard');
-       _c('[data-kk-svnps="9"]'); _c('[data-kk-svstar="4"]'); _c('[data-kk-svgood="恐竜"]'); _c('[data-kk-svgood="手軽さ"]'); _c('[data-kk-svgood="手軽さ"]'); _c('[data-kk-svbad="重い"]');
-       if (_ov.querySelector('[data-kk-svnps="9"]').getAttribute('aria-pressed') !== 'true' || st.sv.goods.join() !== '恐竜') _x.push('pick');
+       _c('[data-kk-svface="recommend:4"]'); _c('[data-kk-svface="stars:4"]'); _c('[data-kk-svface="again:3"]'); _c('[data-kk-svgood="恐竜"]'); _c('[data-kk-svgood="手軽さ"]'); _c('[data-kk-svgood="手軽さ"]'); _c('[data-kk-svbad="重い"]');
+       if (st.sv.goods.join() !== '恐竜') _x.push('pick');
        _c('[data-kk-svsend]'); await _w(10);
-       if (_sent.length !== 1 || _sent[0].status !== 'answered' || _sent[0].nps !== 9 || _sent[0].stars !== 4 || _sent[0].bads.join() !== '重い') _x.push('send:' + JSON.stringify(_sent));
+       if (_sent.length !== 1 || _sent[0].kind !== 'regular' || _sent[0].recommend !== 4 || _sent[0].stars !== 4 || _sent[0].again !== 3 || _sent[0].bads.join() !== '重い') _x.push('send:' + JSON.stringify(_sent));
        if (_ov.querySelector('[data-kk-survey]') || !st.surveyDone) _x.push('after-send');
-       st.surveyDone = false; st.surveyLast = { at: 0 }; _koyomiKakomonPaint(); _c('[data-kk-svlater]');
+       st.surveyDone = false; st.surveyLast = { at: NOW - 15 * D }; _koyomiKakomonPaint(); _c('[data-kk-svlater]');
        if (_sent.length !== 2 || _sent[1].status !== 'later' || _ov.querySelector('[data-kk-survey]')) _x.push('later');
        st.surveyDone = false; _koyomiKakomonPaint(); if (_ov.querySelector('[data-kk-survey]')) _x.push('no-repeat');   // 出したばかり（14日たっていない）
-       // ④ 管理者の集計（☰から）
+       // ⑤ 管理者の集計（☰から）：顔ごとの数と2週間ごと
        _c('[data-kk-menu]'); if (!_c('[data-kk-sheet] [data-kk-sheetusage]')) _x.push('usage-btn'); await _w(20);
        var U = _ov.querySelector('[data-kk-usage]');
-       if (!U || U.querySelectorAll('[data-kk-usagerow]').length !== 1 || !/テストさん/.test(U.textContent) || !U.querySelector('[data-kk-usagechart]') || !/すすめたい度：100/.test(U.textContent) || !U.querySelector('[data-kk-usagenote]')) _x.push('usage-dom');
+       if (!U || U.querySelectorAll('[data-kk-usagerow]').length !== 1 || !/テストさん/.test(U.textContent) || !U.querySelector('[data-kk-usagechart]') || U.querySelectorAll('[data-kk-usageface]').length !== 3 || !U.querySelector('[data-kk-usagenote]') || !U.querySelector('[data-kk-usagefirst]')) _x.push('usage-dom');
+       var US = U && U.querySelector('[data-kk-usageface="stars"]');
+       if (!US || Array.prototype.map.call(US.querySelectorAll('[data-kk-usagefacecount]'), function(x) { return x.textContent; }).join() !== '0,0,0,0,1' || US.querySelectorAll('[data-kk-usageperiod]').length !== 6) _x.push('usage-faces');
        _c('[data-kk-panex]'); if (_ov.querySelector('[data-kk-usage]')) _x.push('usage-close');
        window.isKoyomiruOwner = function() { return false; };
        var _sm = document.createElement('div'); _sm.innerHTML = _koyomiKakomonSheetMoreHtml({ questions: [1], egg: null }); if (_sm.querySelector('[data-kk-sheetusage]')) _x.push('usage-owner-only');
@@ -111278,9 +111382,31 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _st = JSON.parse(_sv.st); if (_st) allSettings.study = _st; else delete allSettings.study;
      }
      if (_e) ng('ST-852: 例外', _e.message);
-     else _x.length === 0 ? ok('ST-852: 一問一答のアンケートは2週間に1回、解き終わったあとだけ。5問を送れて「あとで」も残る。管理者は☰から利用の集計が見られる') : ng('ST-852: 違う', _x.join(' / '));
+     else _x.length === 0 ? ok('ST-852: 一問一答のアンケート。気持ちは顔5つで聞く。はじめての人には3問解いて閉じる前に3つだけ、そのあとは2週間に1回、解き終わったあとだけ6問。「あとで」も残る。管理者は☰から顔ごとの数と2週間ごとの移り変わりが見られる') : ng('ST-852: 違う', _x.join(' / '));
      })();
      });
+     // ===== ST-853: 直接開くリンク #ichimon・#one（v0.99.499） =====
+     // 【権威】2026-12-15「一問一答にダイレクトで飛べるリンクも作って貼っといて」「こよみるONEのリンクも貼っといて」
+     (function() {
+       var _x = [], _sv = { u: window._cloudUserId, li: window._cloudIsLoggedIn, ow: window.openKoyomiOne, lg: window.openCloudLoginModal, pk: window.openKoyomiIchimonPicker }, _log = [];
+       try {
+         if (koyomiDeepLinkFromHash('#ichimon') !== 'ichimon' || koyomiDeepLinkFromHash('#ONE') !== 'one' || koyomiDeepLinkFromHash('#bosai') !== '' || koyomiDeepLinkFromHash('') !== '' || koyomiDeepLinkFromHash('#constructor') !== '') _x.push('hash');
+         window.openKoyomiOne = function() { _log.push('one'); }; window.openCloudLoginModal = function() { _log.push('login'); };
+         window._cloudUserId = null; window._cloudIsLoggedIn = false; try { _koyomiDeepStore().removeItem(KOYOMI_DEEP_PENDING_KEY); } catch (e) {}
+         if (koyomiDeepLinkRun('ichimon') !== 'login' || _log.join() !== 'login' || _koyomiDeepStore().getItem(KOYOMI_DEEP_PENDING_KEY) !== 'ichimon') _x.push('ichimon-out');
+         _log.length = 0; if (koyomiDeepLinkRun('one') !== 'one' || _log.join() !== 'one' || _koyomiDeepStore().getItem(KOYOMI_DEEP_PENDING_KEY) !== 'one') _x.push('one-out');
+         if (_koyomiDeepLinkAfterLogin() !== false) _x.push('after-not-yet');   // まだログインしていない
+         window._cloudUserId = 'st853'; window._cloudIsLoggedIn = true; _log.length = 0;
+         var _al = _koyomiDeepLinkAfterLogin(); if (_al !== true || _log.join() !== 'one' || _koyomiDeepStore().getItem(KOYOMI_DEEP_PENDING_KEY)) _x.push('after-login:' + _al + ':' + _log.join());
+         if (_koyomiDeepLinkAfterLogin() !== false) _x.push('after-once');
+         if (!/_koyomiDeepLinkStart\(\)/.test(document.documentElement.innerHTML || '') && document.getElementById('appHeader')) _x.push('wired');
+       } catch (e) { _x.push('ex:' + e.message); }
+       finally {
+         window._cloudUserId = _sv.u; window._cloudIsLoggedIn = _sv.li; window.openKoyomiOne = _sv.ow; window.openCloudLoginModal = _sv.lg;
+         try { _koyomiDeepStore().removeItem(KOYOMI_DEEP_PENDING_KEY); } catch (e) {}
+       }
+       _x.length === 0 ? ok('ST-853: koyomiru.com/#ichimon で一問一答、#one でこよみるONEが開く。ログインしていなければログインのあとに開く（1回だけ）') : ng('ST-853: 直接開くリンクが違う', _x.join(' / '));
+     })();
      // ===== APAG LAUNCH SEQUENCE =====
      // v0.48.23: 【権威】2026-09-29、最高峰会議①。この目印より前が普通のテスト（新しいテストは目印の直前に足す）。
      // 後から結果が返るテストはキューに並んでいるので、1本ずつ順番に走らせ、
@@ -116743,6 +116869,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }, 1200);
   }
 
+  if (typeof _koyomiDeepLinkStart === 'function') _koyomiDeepLinkStart();   // v0.99.499: #ichimon・#one
   // v0.99.33: koyomiru.com/#bosai でマイ防災ノートを開く（開いたら印は消す。読み込み直しで何度も開かないように）
   if (window.location.hash === '#bosai') {
     try { history.replaceState(history.state, '', window.location.pathname + window.location.search); } catch (eH) {}
