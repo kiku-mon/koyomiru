@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.489 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.490 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.489';
+    const APP_VERSION = 'v0.99.490';
   const APP_LAST_UPDATED = '2026-12-15'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68725,6 +68725,37 @@ var KOYOMI_KAKOMON_DINO_KINDS = [{ id: 'rex', label: 'ティラノ' }, { id: 'tr
 var KOYOMI_KAKOMON_RANCH_SOON = ['メガロドン', '白龍', '青龍', '赤龍', '黒龍', '応龍', '玄武', '麒麟', '鳳凰', 'ホワイトライオン', '八咫烏', 'ペガサス', 'ユニコーン', 'フェニックス', 'カーバンクル', '白い象'];
 var KOYOMI_KAKOMON_RANCH_AT = 550;   // かえる50＋大きくなる100×5
 function koyomiKakomonDinoKind(no) { var L = KOYOMI_KAKOMON_DINO_KINDS; return L[(Math.max(1, Math.floor(Number(no)) || 1) - 1) % L.length]; }
+// v0.99.490【権威】2026-12-15「恐竜の他になにがうまれるんだっけ？ランダム？らんだむがいいかも。あと、最初期はうまれやすくしてあげて。いい体験を積ませたい」
+//   → 案（次のたまごから何が出るかはお楽しみ・金龍はめったに出ない当たり・1個目のたまごは半分の早さでかえる・図鑑・金龍は金色に光って大さわぎ）に「その形で進めて」
+//   くじの種と「何個目から、くじにするか」は設定（allSettings.study.kakomonDinoDraw、DBに保存）。それより前の子は、今までどおりの順番（今いる子は変わらない）
+//   くじは種と何個目かから毎回同じ答えが出る（どの端末でも同じ子。生まれた子を別に保存しない＝正は解いた記録と種だけ）
+var KOYOMI_KAKOMON_DINO_WEIGHTS = { rex: 24, trike: 24, ptera: 24, brachio: 24, kinryu: 4 };   // 金龍は4%
+function _kkDinoDraw() {
+  var d = typeof allSettings !== 'undefined' && allSettings && allSettings.study && allSettings.study.kakomonDinoDraw;
+  return d && typeof d === 'object' && isFinite(Number(d.seed)) && Number(d.from) >= 1 ? { seed: Math.floor(Number(d.seed)), from: Math.floor(Number(d.from)) } : null;
+}
+function koyomiKakomonDinoKindOf(no) {
+  no = Math.max(1, Math.floor(Number(no)) || 1);
+  var d = _kkDinoDraw(); if (!d || no < d.from) return koyomiKakomonDinoKind(no);
+  var h = (d.seed ^ Math.imul(no, 2654435761)) >>> 0;   // 種と何個目かから、毎回同じ数
+  h = Math.imul(h ^ (h >>> 16), 2246822507) >>> 0; h = Math.imul(h ^ (h >>> 13), 3266489909) >>> 0; h = (h ^ (h >>> 16)) >>> 0;
+  var L = KOYOMI_KAKOMON_DINO_KINDS, tot = 0; L.forEach(function(k) { tot += KOYOMI_KAKOMON_DINO_WEIGHTS[k.id] || 0; });
+  var r = h % tot;
+  for (var i = 0; i < L.length; i++) { r -= KOYOMI_KAKOMON_DINO_WEIGHTS[L[i].id] || 0; if (r < 0) return L[i]; }
+  return L[0];
+}
+// はじめて開いたとき1回だけ、くじの種を決める。もう生まれた子がいる人は「次のたまご」から、まだの人は1個目から
+function koyomiKakomonDinoDrawEnsure(egg) {
+  if (_kkDinoDraw() || typeof allSettings === 'undefined' || !allSettings) return false;
+  if (!allSettings.study || typeof allSettings.study !== 'object') allSettings.study = {};
+  var from = !egg ? 1 : egg.hatched ? egg.gen + 1 : egg.gen;
+  allSettings.study.kakomonDinoDraw = { seed: Math.floor(Math.random() * 2147483647) + 1, from: from };
+  if (!window._isTesting && !window._smokeTestRunning && typeof saveAllSettings === 'function') saveAllSettings();
+  return true;
+}
+// 1個目のたまごは、半分の早さでかえる（ひびも同じ割合で早く）。2個目からは今どおり
+var KOYOMI_KAKOMON_EGG_FIRST_HATCH = 25;
+function koyomiKakomonEggHatchAt(no) { return (Math.floor(Number(no)) || 1) === 1 ? KOYOMI_KAKOMON_EGG_FIRST_HATCH : KOYOMI_KAKOMON_EGG_HATCH; }
 function koyomiKakomonDinoImg(kindId) { return 'img/ranch/' + (/^[a-z]+$/.test(kindId || '') ? kindId : 'rex') + '.png'; }
 // v0.99.441【権威】2026-12-14「名前を自分でつけたい」→ かえったときに名前をつける欄を出す。一覧からいつでも変えられる。つけなければ自動の名前。
 //   名前は設定（allSettings.study.kakomonDinoNames、何代目ごと。DBに保存）。旅立った子の名前もそのまま思い出に残る
@@ -68761,7 +68792,8 @@ function koyomiKakomonSetDinoName(no, name) {
   return koyomiKakomonDinoName(no);
 }
 function _kkAddDays(d, n) { var p = String(d).split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)).toISOString().slice(0, 10); }
-function _kkEggSize(pts) { return pts >= KOYOMI_KAKOMON_EGG_HATCH ? Math.min(5, 1 + Math.floor((pts - KOYOMI_KAKOMON_EGG_HATCH) / KOYOMI_KAKOMON_EGG_GROW)) : 1; }
+function _kkEggSize(pts, at) { at = at || KOYOMI_KAKOMON_EGG_HATCH; return pts >= at ? Math.min(5, 1 + Math.floor((pts - at) / KOYOMI_KAKOMON_EGG_GROW)) : 1; }
+function _kkRanchAt(at) { return (at || KOYOMI_KAKOMON_EGG_HATCH) + KOYOMI_KAKOMON_RANCH_AT - KOYOMI_KAKOMON_EGG_HATCH; }   // かえる＋大きくなる100×5
 // 育ち具合（純粋な関数）：pts=育った量、stage=ひび(0〜3)、hatched、size(1〜5)、gap=最後に解いた日から何日、
 //   mood（''／'sulk' 3〜4日／'sleep' 5〜7日 冬眠／'sleep2' 8〜9日 深い冬眠）、farewell=旅立ったばかり（そのあとまだ解いていない）、gen=何代目、memorials=思い出
 function koyomiKakomonEgg(records, goalLog, today) {
@@ -68774,41 +68806,42 @@ function koyomiKakomonEgg(records, goalLog, today) {
   var days = Object.keys(cnt).filter(function(d) { return d >= KOYOMI_KAKOMON_EGG_SINCE_DAY && (!today || d <= today); }).sort();
   var gen = { no: 1, pts: 0, hatchedOn: '', lastDay: '' }, mem = [], ranch = [];
   var depart = function(when) {
-    mem.push({ no: gen.no, name: koyomiKakomonDinoName(gen.no), kind: koyomiKakomonDinoKind(gen.no).id, size: _kkEggSize(gen.pts), hatchedOn: gen.hatchedOn, departedOn: when });
+    mem.push({ no: gen.no, name: koyomiKakomonDinoName(gen.no), kind: koyomiKakomonDinoKindOf(gen.no).id, size: _kkEggSize(gen.pts, koyomiKakomonEggHatchAt(gen.no)), hatchedOn: gen.hatchedOn, departedOn: when });
     gen = { no: gen.no + 1, pts: 0, hatchedOn: '', lastDay: '' };
   };
   days.forEach(function(d) {
     if (gen.hatchedOn && gen.lastDay && _kkDayDiff(gen.lastDay, d) >= KOYOMI_KAKOMON_EGG_LEAVE) depart(_kkAddDays(gen.lastDay, KOYOMI_KAKOMON_EGG_LEAVE));
     gen.pts += koyomiKakomonEggPoints(goalLog[d] || 0, cnt[d]);
-    if (!gen.hatchedOn && gen.pts >= KOYOMI_KAKOMON_EGG_HATCH) gen.hatchedOn = d;
+    if (!gen.hatchedOn && gen.pts >= koyomiKakomonEggHatchAt(gen.no)) gen.hatchedOn = d;
     gen.lastDay = d;
-    if (gen.hatchedOn && gen.pts >= KOYOMI_KAKOMON_RANCH_AT) {   // v0.99.463: 育ちきったら牧場へ。巣には新しいたまご
-      ranch.push({ no: gen.no, name: koyomiKakomonDinoName(gen.no), kind: koyomiKakomonDinoKind(gen.no).id, hatchedOn: gen.hatchedOn, movedOn: d });
+    if (gen.hatchedOn && gen.pts >= _kkRanchAt(koyomiKakomonEggHatchAt(gen.no))) {   // v0.99.463: 育ちきったら牧場へ。巣には新しいたまご
+      ranch.push({ no: gen.no, name: koyomiKakomonDinoName(gen.no), kind: koyomiKakomonDinoKindOf(gen.no).id, hatchedOn: gen.hatchedOn, movedOn: d });
       gen = { no: gen.no + 1, pts: 0, hatchedOn: '', lastDay: '' };
     }
   });
   var farewell = false;
   if (gen.hatchedOn && gen.lastDay && today && _kkDayDiff(gen.lastDay, today) >= KOYOMI_KAKOMON_EGG_LEAVE) { depart(_kkAddDays(gen.lastDay, KOYOMI_KAKOMON_EGG_LEAVE)); farewell = true; }
-  var pts = gen.pts, stage = 0; KOYOMI_KAKOMON_EGG_CRACKS.forEach(function(t) { if (pts >= t) stage++; });
-  var hatched = pts >= KOYOMI_KAKOMON_EGG_HATCH, gap = last && today ? Math.max(0, _kkDayDiff(last, today)) : 0;
+  var at = koyomiKakomonEggHatchAt(gen.no), pts = gen.pts, stage = 0; KOYOMI_KAKOMON_EGG_CRACKS.forEach(function(t) { if (pts >= Math.round(t * at / KOYOMI_KAKOMON_EGG_HATCH)) stage++; });
+  var hatched = pts >= at, gap = last && today ? Math.max(0, _kkDayDiff(last, today)) : 0;
   // v0.99.487【権威】2026-12-15「そのくらいシュールでとがったほうが良くない？冬眠は5日さぼったらでいい」
   //   → 5日解かないと冬眠（巣で丸まって眠る。1問答えると起きる）。8〜9日は深い冬眠。10日で空へ（今どおり）。名前にかかわらず同じ
   var mood = !hatched || gap < 3 ? '' : gap >= KOYOMI_KAKOMON_EGG_SLEEP2 ? 'sleep2' : gap >= KOYOMI_KAKOMON_EGG_SLEEP ? 'sleep' : 'sulk';
-  return { pts: pts, stage: stage, hatched: hatched, size: _kkEggSize(pts), gap: gap, mood: mood, farewell: farewell, gen: gen.no, name: koyomiKakomonDinoName(gen.no), kind: koyomiKakomonDinoKind(gen.no).id, memorials: mem, ranch: ranch };
+  return { pts: pts, stage: stage, hatched: hatched, size: _kkEggSize(pts, at), hatchAt: at, gap: gap, mood: mood, farewell: farewell, gen: gen.no, name: koyomiKakomonDinoName(gen.no), kind: koyomiKakomonDinoKindOf(gen.no).id, memorials: mem, ranch: ranch };
 }
 // v0.99.460【権威】2026-12-14「あと何問で変えるかって目安に出した方がよくないですか。そうすると目標を大きくしてどんどんやってくれるかもしれない」
 //   → 育成ゲームの「次の変化までが見える」。かえるまで／次の大きさまで、あといくつ（純粋な関数）
 function koyomiKakomonEggLeft(egg) {
   if (!egg) return { kind: '', n: 0 };
-  if (!egg.hatched) return { kind: 'hatch', n: Math.max(0, KOYOMI_KAKOMON_EGG_HATCH - egg.pts) };
-  if (egg.size >= 5) return { kind: 'ranch', n: Math.max(0, KOYOMI_KAKOMON_RANCH_AT - egg.pts) };   // v0.99.463: 牧場へ行くまで
-  return { kind: 'grow', n: Math.max(0, KOYOMI_KAKOMON_EGG_HATCH + egg.size * KOYOMI_KAKOMON_EGG_GROW - egg.pts) };
+  var at = egg.hatchAt || KOYOMI_KAKOMON_EGG_HATCH;   // v0.99.490: 1個目は早くかえる
+  if (!egg.hatched) return { kind: 'hatch', n: Math.max(0, at - egg.pts) };
+  if (egg.size >= 5) return { kind: 'ranch', n: Math.max(0, _kkRanchAt(at) - egg.pts) };   // v0.99.463: 牧場へ行くまで
+  return { kind: 'grow', n: Math.max(0, at + egg.size * KOYOMI_KAKOMON_EGG_GROW - egg.pts) };
 }
 // 今日の目標を n にしてやりきったら、かえるか（今日の分を除いた育ち具合に、n問の分と、おまけの n を足す。純粋な関数）
 function koyomiKakomonEggHatchesWith(records, goalLog, today, n) {
   var rs = (records || []).filter(function(r) { return !r || String(r.study_date || '') !== today; });
   var base = koyomiKakomonEgg(rs, goalLog, today);
-  return !base.hatched && n > 0 && base.pts + koyomiKakomonEggPoints(n, n) >= KOYOMI_KAKOMON_EGG_HATCH;
+  return !base.hatched && n > 0 && base.pts + koyomiKakomonEggPoints(n, n) >= (base.hatchAt || KOYOMI_KAKOMON_EGG_HATCH);
 }
 function koyomiKakomonEggSulky(egg) { return !!(egg && egg.hatched && egg.mood); }
 function koyomiKakomonEggAsleep(egg) { return !!(egg && egg.hatched && (egg.mood === 'sleep' || egg.mood === 'sleep2')); }   // v0.99.487: 冬眠中   // すねている・元気がない（答えると「おかえり！」）
@@ -68844,11 +68877,12 @@ function _koyomiKakomonDinoRowHtml(st) {
 // 【権威】2026-12-14「なんか違うんだよね」「なんか卵型になってて変な感じ」→ 地図をやめ、庭の3Dの景色の中で寄る形に。図鑑は寄った画面の隅に小さく
 function koyomiKakomonZukanHtml(egg) {
   var E = _koyomiKakomonEsc, met = {};
-  ((egg && egg.ranch) || []).forEach(function(r) { if (r.kind) met[r.kind] = 1; });
-  if (egg && egg.hatched && egg.kind) met[egg.kind] = 1;
-  ((egg && egg.memorials) || []).forEach(function(m) { if (m.kind) met[m.kind] = 1; });
+  // v0.99.490: 生まれた子を数える（牧場・いまの子・思い出）。2体以上なら「×2」
+  ((egg && egg.ranch) || []).forEach(function(r) { if (r.kind) met[r.kind] = (met[r.kind] || 0) + 1; });
+  if (egg && egg.hatched && egg.kind) met[egg.kind] = (met[egg.kind] || 0) + 1;
+  ((egg && egg.memorials) || []).forEach(function(m) { if (m.kind) met[m.kind] = (met[m.kind] || 0) + 1; });
   var zukan = KOYOMI_KAKOMON_DINO_KINDS.map(function(k) {
-    return '<div data-kk-zukankind="' + E(k.id) + '"' + (met[k.id] ? ' data-kk-zukanmet' : '') + ' style="text-align:center;width:50px;"><img src="' + koyomiKakomonDinoImg(k.id) + '" alt="" width="38" height="38" style="display:block;margin:0 auto;' + (met[k.id] ? '' : 'filter:brightness(0);opacity:.18;') + '"><div style="font-size:0.7em;">' + (met[k.id] ? E(k.label) : '？') + '</div></div>';
+    return '<div data-kk-zukankind="' + E(k.id) + '"' + (met[k.id] ? ' data-kk-zukanmet' : '') + ' style="text-align:center;width:50px;"><img src="' + koyomiKakomonDinoImg(k.id) + '" alt="" width="38" height="38" style="display:block;margin:0 auto;' + (met[k.id] ? '' : 'filter:brightness(0);opacity:.18;') + '"><div style="font-size:0.7em;">' + (met[k.id] ? E(k.label) + (met[k.id] > 1 ? '<span data-kk-zukancount> ×' + met[k.id] + '</span>' : '') : '？') + '</div></div>';
   }).join('');
   // v0.99.466: 【権威】2026-12-15「これ、ねたばれしないほうがよくね？」→ 準備中の仲間は名前を出さず、数だけ（名前の一覧は KOYOMI_KAKOMON_RANCH_SOON のまま）
   return '<div data-kk-zukan style="color:#3f6a2f;">' +
@@ -68907,6 +68941,7 @@ var KOYOMI_KAKOMON_PARADE_CSS =
   '@keyframes kkpFall{to{transform:translateY(-12px) rotate(-90deg)}}' +
   '@keyframes kkpUp{from{transform:translateY(-12px) rotate(-90deg)}to{transform:none}}' +
   '@keyframes kkpWiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}' +
+  '@keyframes kkpGold{0%{opacity:0}15%{opacity:1}60%{opacity:.8}100%{opacity:0}}' +
   '@keyframes kkpZzz{0%{transform:translate(0,4px);opacity:0}30%{opacity:1}100%{transform:translate(6px,-10px);opacity:0}}' +
   '@keyframes kkpPerch{0%{transform:translateY(0)}45%{transform:translateY(-30px)}100%{transform:translateY(-19px)}}' +
   '@keyframes kkpDown{0%{transform:translateY(-19px)}50%{transform:translateY(-26px)}100%{transform:none}}' +
@@ -69237,7 +69272,7 @@ function _kkpHurtPaint(P, n, fresh) {
 function koyomiKakomonEggTwitchRate(egg) {
   if (!egg || typeof egg.pts !== 'number') return 0;
   if (egg.hatched) return 0.4;
-  var r = Math.max(0, Math.min(1, egg.pts / KOYOMI_KAKOMON_EGG_HATCH));
+  var r = Math.max(0, Math.min(1, egg.pts / (egg.hatchAt || KOYOMI_KAKOMON_EGG_HATCH)));
   return Math.round((0.15 + 0.75 * r * r) * 100) / 100;
 }
 // ばんそうこう（なおすとき、ぺたっ → 消える）
@@ -69255,6 +69290,15 @@ function _kkpNestTopPx(P) {
   var d = P.nestTop.querySelector('[data-kk-dino]');
   if (d) { var m = /scale\(([\d.]+)\)/.exec(d.style.transform || ''); return 7 + Math.ceil(34 * (m ? +m[1] : 1)); }
   return P.nestTop.querySelector('[data-kk-egg]') ? 7 + 36 : 0;
+}
+// v0.99.490: 金龍がかえったとき。帯ぜんたいが金色に光って、みんなで大さわぎ
+function _kkpGold(P) {
+  var g = document.createElement('div'); g.setAttribute('data-kk-fx', ''); g.setAttribute('data-kk-gold', '');
+  g.style.cssText = 'position:absolute;inset:-12px 0 0 0;pointer-events:none;border-radius:18px;background:radial-gradient(ellipse at 50% 85%, rgba(255,215,64,.85), rgba(255,190,30,.35) 45%, rgba(255,215,64,0) 75%);animation:kkpGold 2.6s ease-out forwards;';
+  P.el.appendChild(g); _kkpLater(P, 2700, function() { if (g.parentNode) g.parentNode.removeChild(g); }, true);
+  _kkpLater(P, 300, function() { _kkpPop(P, 0.5, '✨金龍✨'); }, true);
+  var cries = ['金龍だー！', 'うそっ、金色！', 'すごいすごい！', 'きらきら…！', 'ばんざーい！', 'でたー！'];
+  P.chars.forEach(function(c, i) { _kkpLater(P, 700 + i * 140, function() { _kkpAct(c, 'kkpHop', 0.35, 3); if (i < 3) _kkpPop(P, c.x, cries[(i * 2 + (P.events || 0)) % cries.length]); }, true); });
 }
 // キラッ（育ったとき）
 function _kkpSpark(P) {
@@ -69606,6 +69650,7 @@ function koyomiKakomonParadeReact(ctx) {
   if (name !== 'fix' && name !== 'tarai') _kkpHurtApply(P);   // 応援団・かえる など：HPだけ、すぐ
   P.last = name; P.events++;
   KOYOMI_KAKOMON_PARADE_EVENTS[name](P, function() { _kkpSettle(P); });
+  if (name === 'hatch' && e1.kind === 'kinryu') _kkpGold(P);   // v0.99.490: 金龍は当たり
   return name;
 }
 window.koyomiKakomonParadeReact = koyomiKakomonParadeReact;
@@ -69728,6 +69773,7 @@ function _koyomiKakomonLoad() {
     st.crowd = {}; (two[2] || []).forEach(function(c) { if (c && c.question) st.crowd[c.question] = c; });   // v0.99.479
     st.byId = {}; st.questions.forEach(function(q) { st.byId[q.id] = q; });
     st.egg = st.questions.length ? koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st)) : null; st.eggSulk = koyomiKakomonEggSulky(st.egg);
+    if (st.questions.length && koyomiKakomonDinoDrawEnsure(st.egg)) st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st));   // v0.99.490: 次のたまごから、くじ
     st.goalAsk = !koyomiKakomonGoalFor(_koyomiKakomonToday(st)) && st.questions.length > 0;
     _koyomiKakomonRequeue(st);
     if (st.questions.length) _koyomiKakomonCoachSay(st, { kind: 'open', goalAsk: st.goalAsk, first: !_koyomiKakomonAllRecords(st).length });
@@ -109638,13 +109684,13 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        // v0.99.460: かえるまで、あといくつ。目標のチップに「かえる！」
        var _L = koyomiKakomonEggLeft;
        if (_L({ hatched: false, pts: 10, size: 1 }).n !== 40 || _L({ hatched: false, pts: 10 }).kind !== 'hatch' || _L({ hatched: true, pts: 60, size: 1 }).kind !== 'grow' || _L({ hatched: true, pts: 60, size: 1 }).n !== 90 || _L({ hatched: true, pts: 500, size: 5 }).kind !== 'ranch' || _L({ hatched: true, pts: 500, size: 5 }).n !== 50) _x.push('egg-left');
-       if (!koyomiKakomonEggHatchesWith([], {}, '2026-12-14', 25) || koyomiKakomonEggHatchesWith([], {}, '2026-12-14', 24)) _x.push('egg-hatch-with');   // v0.99.489: 25問＋おまけ25で50
-       if (!_ov.querySelector('[data-kk-goalset="50"][data-kk-goalhatch]') || _ov.querySelector('[data-kk-goalset="5"][data-kk-goalhatch]') || !/あと50/.test(_txt('[data-kk-goalegg]'))) _x.push('goal-hatch-mark');
+       if (!koyomiKakomonEggHatchesWith([], {}, '2026-12-14', 13) || koyomiKakomonEggHatchesWith([], {}, '2026-12-14', 12)) _x.push('egg-hatch-with');   // v0.99.490: 1個目は25でかえる（13問＋おまけ13）
+       if (!_ov.querySelector('[data-kk-goalset="20"][data-kk-goalhatch]') || _ov.querySelector('[data-kk-goalset="10"][data-kk-goalhatch]') || !/あと25/.test(_txt('[data-kk-goalegg]'))) _x.push('goal-hatch-mark');
        var _g = _ov.querySelector('[data-kk-goalset="5"]'); if (_g) _g.click();
        await _w(20);
        var _gs = allSettings.study.kakomonGoal;
        if (!_gs || _gs.date !== '2026-12-14' || _gs.n !== 5 || _ov.querySelector('[data-kk-goalask]') || !/あと5問/.test(_txt('[data-kk-goal]'))) _x.push('goal-set:' + _txt('[data-kk-goal]'));
-       var _egl = _ov.querySelector('[data-kk-goal] [data-kk-eggleft]'); if (!_egl || !/🥚かえるまであと50/.test(_egl.textContent) || _egl.getAttribute('aria-label') !== 'かえるまで あと50（押すと説明）' || _ov.querySelectorAll('[data-kk-eggleft]').length !== 1) _x.push('egg-pill:' + _txt('[data-kk-eggleft]'));   // v0.99.475: たまごの残りは上の今日の数と1つに
+       var _egl = _ov.querySelector('[data-kk-goal] [data-kk-eggleft]'); if (!_egl || !/🥚かえるまであと25/.test(_egl.textContent) || _egl.getAttribute('aria-label') !== 'かえるまで あと25（押すと説明）' || _ov.querySelectorAll('[data-kk-eggleft]').length !== 1) _x.push('egg-pill:' + _txt('[data-kk-eggleft]'));   // v0.99.475: たまごの残りは上の今日の数と1つに
        // 上の数を押すと、目標を選び直せる（ここでは2問にする）
        _ov.querySelector('[data-kk-goal]').click(); await _w(20);
        if (!_ov.querySelector('[data-kk-goalask]') || !/テストの問2/.test(_txt('[data-kk-card]'))) _x.push('goal-reask');
@@ -109910,6 +109956,8 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (koyomiKakomonParadeReact({ result: 'x', xRun: 4 }) !== 'sleep' || !_P.faint || !_P.el.querySelector('[data-kk-tarai]')) _x.push('react-sleep');
        if (koyomiKakomonParadeReact({ result: 'o', streak: 1 }) !== 'revive') _x.push('react-revive'); await _w(20);
        if (_P.faint || _P.el.querySelector('[data-kk-futon].on') || _P.chars.some(function(c) { return /kkpFall/.test(c.pc.style.animation); })) _x.push('revive');
+       var _fh0 = KOYOMI_KAKOMON_EGG_FIRST_HATCH; KOYOMI_KAKOMON_EGG_FIRST_HATCH = KOYOMI_KAKOMON_EGG_HATCH;   // 下の古い確かめは、1個目も50でかえる前提（v0.99.490 の分は最後に）
+       if (!allSettings.study) allSettings.study = {}; allSettings.study.kakomonDinoDraw = { seed: 1, from: 9999 };   // 古い確かめは順番どおりの種類で
        // v0.99.439: 恐竜のたまご（自分で決めた目標をやりきった日に、目標の大きさだけ育つ。決めない日は少し。減らない）
        var _er = function(n, day, res) { var a = []; for (var _j = 0; _j < n; _j++) a.push({ id: 'e' + day + _j, question: 'eq' + _j, result: res || 'o', source: 'kakomon', solved_at: day + 'T0' + (_j % 10) + ':00:00.000Z', study_date: day }); return a; };
        if (koyomiKakomonEgg(_er(40, '2026-12-13'), { '2026-12-13': 30 }, '2026-12-13').pts !== 0) _x.push('egg-since');
@@ -109938,6 +109986,14 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (koyomiKakomonParadeReact({ result: 'o', streak: 10, eggPrev: _g3, egg: _g3 }) !== 'ouen') _x.push('ouen-10');
        await _w(12); koyomiKakomonParadeReact({ result: 'x', xRun: 1, eggPrev: _g3, egg: _g3 }); await _w(1);
        if (_P.el.querySelector('[data-kk-ouen].on')) _x.push('ouen-calm');
+       // v0.99.490: 金龍がかえると、金色に光って大さわぎ。ほかの子では光らない
+       _kkpCalm(_P); await _w(5);
+       var _kp0 = { gen: 5, stage: 3, hatched: false, size: 1, pts: 45, mood: '' };
+       if (koyomiKakomonParadeReact({ result: 'o', streak: 1, eggPrev: _kp0, egg: Object.assign({}, _kp0, { hatched: true, pts: 55, kind: 'kinryu' }) }) !== 'hatch' || !_P.el.querySelector('[data-kk-gold]')) _x.push('gold-kinryu');
+       var _sawG = false; for (var _k4 = 0; _k4 < 40 && !_sawG; _k4++) { await _w(2); if (/金龍だー/.test(_P.el.textContent)) _sawG = true; } if (!_sawG) _x.push('gold-cry');
+       await _w(60); if (_P.el.querySelector('[data-kk-gold]')) _x.push('gold-gone');
+       _kkpCalm(_P); await _w(5); koyomiKakomonParadeReact({ result: 'o', streak: 1, eggPrev: _kp0, egg: Object.assign({}, _kp0, { hatched: true, pts: 55, kind: 'rex' }) });
+       if (_P.el.querySelector('[data-kk-gold]')) _x.push('gold-rex'); await _w(60);
        // すねる：殻にもどってそっぽ → 答えると「おかえり！」
        _kkpNestPaint(_P, _g5); if (!_P.el.querySelector('[data-kk-sulk]') || _P.el.querySelector('[data-kk-dino]')) _x.push('sulk-shell');
        var _g5b = Object.assign({}, _g5, { gap: 0, mood: '' });
@@ -110075,9 +110131,27 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _rvw = _ov.querySelector('[data-kk-review]');
        if (!_ov.querySelector('[data-kk-end]') || !_rvw || !/正解率50%/.test(_rvw.textContent) || !/つきっぴー/.test(_rvw.textContent) || _ov.querySelector('[data-kk-coach]')) _x.push('ui-review');
        if (/戻す/.test(_ov.textContent)) _x.push('no-modosu');
+       // v0.99.490: 1個目のたまごは25でかえる（ひびも早く）。2個目からは50
+       KOYOMI_KAKOMON_EGG_FIRST_HATCH = _fh0;
+       var _f1 = koyomiKakomonEgg(_er(13, '2026-12-20'), { '2026-12-20': 13 }, '2026-12-20'), _f0 = koyomiKakomonEgg(_er(6, '2026-12-20'), {}, '2026-12-20');
+       if (!_f1.hatched || _f1.hatchAt !== 25 || koyomiKakomonEggHatchAt(2) !== 50 || _f0.stage !== 1 || _f0.hatched || koyomiKakomonEggLeft(_f0).n !== 19 || koyomiKakomonEggLeft(_f1).kind !== 'grow' || koyomiKakomonEggLeft(_f1).n !== 99) _x.push('first-easy');
+       // くじ：種と何個目かで毎回同じ。くじにする前の子は今までの順番。金龍はめったに出ない
+       allSettings.study.kakomonDinoDraw = { seed: 12345, from: 3 };
+       var _cntK = {}; for (var _n = 3; _n < 2003; _n++) { var _kk = koyomiKakomonDinoKindOf(_n).id; _cntK[_kk] = (_cntK[_kk] || 0) + 1; }
+       if (koyomiKakomonDinoKindOf(1).id !== 'rex' || koyomiKakomonDinoKindOf(2).id !== 'trike' || koyomiKakomonDinoKindOf(7).id !== koyomiKakomonDinoKindOf(7).id) _x.push('draw-keep');
+       if (!(_cntK.kinryu >= 30 && _cntK.kinryu <= 140) || ['rex', 'trike', 'ptera', 'brachio'].some(function(k) { return !(_cntK[k] >= 330); })) _x.push('draw-weights:' + JSON.stringify(_cntK));
+       allSettings.study.kakomonDinoDraw = { seed: 999, from: 3 }; var _diff = false; for (var _n2 = 3; _n2 < 40; _n2++) { var _a1 = koyomiKakomonDinoKindOf(_n2).id; allSettings.study.kakomonDinoDraw.seed = 12345; if (_a1 !== koyomiKakomonDinoKindOf(_n2).id) _diff = true; allSettings.study.kakomonDinoDraw.seed = 999; } if (!_diff) _x.push('draw-seed');
+       delete allSettings.study.kakomonDinoDraw;
+       if (!koyomiKakomonDinoDrawEnsure({ gen: 1, hatched: true }) || allSettings.study.kakomonDinoDraw.from !== 2 || !(allSettings.study.kakomonDinoDraw.seed >= 1) || koyomiKakomonDinoDrawEnsure(null) || allSettings.study.kakomonDinoDraw.from !== 2) _x.push('draw-ensure-hatched');
+       delete allSettings.study.kakomonDinoDraw; koyomiKakomonDinoDrawEnsure(null); if (allSettings.study.kakomonDinoDraw.from !== 1) _x.push('draw-ensure-new');
+       delete allSettings.study.kakomonDinoDraw; koyomiKakomonDinoDrawEnsure({ gen: 3, hatched: false }); if (allSettings.study.kakomonDinoDraw.from !== 3) _x.push('draw-ensure-egg');
+       allSettings.study.kakomonDinoDraw = { seed: 12345, from: 3 };
+       var _rk = koyomiKakomonEgg(_rr, _rl, '2026-12-25'); if (_rk.kind !== koyomiKakomonDinoKindOf(2).id || _rk.ranch[0].kind !== 'rex') _x.push('draw-egg');
+       var _zc = koyomiKakomonZukanHtml({ hatched: true, kind: 'rex', ranch: [{ kind: 'rex' }, { kind: 'trike' }], memorials: [] }); if (!/ティラノ<span data-kk-zukancount> ×2/.test(_zc) || /トリケラ<span data-kk-zukancount>/.test(_zc)) _x.push('zukan-count');
      } catch (e) { _e = e; }
      finally {
        try { _koyomiKakomonClose(); } catch (eK) {}
+       if (typeof _fh0 !== 'undefined') KOYOMI_KAKOMON_EGG_FIRST_HATCH = _fh0;
        window._koyomiStudyApi = _sv.api; window._koyomiKakomonApi = _sv.kk; window._koyomiStudyStore.load = _sv.ld; window._koyomiStudyStore.save = _sv.sv;
        window._cloudUserId = _sv.u; window._koyomiruIsAdmin = _sv.a; window._koyomiruAdminFor = _sv.f;
        var _st = JSON.parse(_sv.st); if (_st) allSettings.study = _st; else delete allSettings.study;
