@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.482 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.483 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.482';
+    const APP_VERSION = 'v0.99.483';
   const APP_LAST_UPDATED = '2026-12-15'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -69798,6 +69798,23 @@ function _koyomiKakomonCurrent(st) { return st && st.queue.length ? st.byId[st.q
 // v0.99.479: 【権威】2026-12-15「全員から、パーセンテージをこよみるからはとれるから、すうじでかたらないといけない」「ではやろう」
 //   みんなの正答率：公開の問題集だけ。問題ごとに各人の最初の1回で数える（サーバー側）。答えた人が10人未満なら出さない。答える前（はじめての問題）は出さない
 var KOYOMI_KAKOMON_CROWD_MIN = 1;   // v0.99.480【権威】2026-12-15「みんなバーが出なくて寂しい。だせ。人数少なくてもいい」→ 1人から出す（人数は必ず添える）
+// v0.99.483: 【権威】2026-12-15「みんなバーの方がさ、一回自分が正当しちゃったらさ、それを絶対的ものとして受け取って、わざと間違えてもそれが反映されないのは直さないとダメだよね」
+//   → みんなバーは「各人の最新の1回」（1人1票・人数は答えた人の数）。サーバーの集計もそう数える。
+//   画面でも、答えたらすぐ自分の1票を入れ替える（前の答えが○なら○を1つ減らす／はじめてなら人数を1人増やす）。戻すと元の数に戻る
+function koyomiKakomonCrowdApply(st, qid, prev, result) {
+  if (!st || !st.crowd || !qid || (result !== 'o' && result !== 'x')) return null;
+  var had = Object.prototype.hasOwnProperty.call(st.crowd, qid), old = had ? st.crowd[qid] : null;
+  if (!had && !Object.keys(st.crowd).length) return null;   // みんなの数が届いていない（通信なし等）ときは作らない
+  var n = old ? Number(old.n) || 0 : 0, o = old ? Number(old.o) || 0 : 0;
+  if (prev === 'o' || prev === 'x') { if (prev === 'o') o = Math.max(0, o - 1); if (n < 1) n = 1; } else n++;
+  if (result === 'o') o++;
+  st.crowd[qid] = { question: qid, n: n, o: Math.min(o, n) };
+  return { qid: qid, had: had, old: old };
+}
+function koyomiKakomonCrowdRestore(st, back) {
+  if (!st || !st.crowd || !back || !back.qid) return;
+  if (back.had) st.crowd[back.qid] = back.old; else delete st.crowd[back.qid];
+}
 function koyomiKakomonCrowdOf(st, qid) {
   // v0.99.481: 【権威】2026-12-15「（管理者だけの過去問）にも出して」→ 問題集で切らない。管理者だけの過去問の数は集計の窓口が管理者にしか返さない
   if (!st || !st.crowd || !qid) return null;
@@ -70130,6 +70147,9 @@ function _koyomiKakomonAnswer(choice) {
     st.busy = false;
     if (_koyomiKakomonUi !== st) return res;
     if (!res || !res.ok) { _koyomiStudyToast('記録できませんでした'); _koyomiKakomonPaint(); return res; }
+    var crowdPrev = ((_koyomiKakomonStatsNow(st)[q.id] || {}).results || []).filter(function(r) { return r === 'o' || r === 'x'; }).slice(-1)[0] || null;   // v0.99.483: 自分の前の1票
+    if (!st.crowdBack) st.crowdBack = {};
+    var crowdBk = koyomiKakomonCrowdApply(st, q.id, crowdPrev, result); if (crowdBk) st.crowdBack[res.row.id] = crowdBk;
     if (!st.records.some(function(x) { return x.id === res.row.id; })) st.records.push(res.row);   // 送り待ちでも、この画面の数には入れる（あとで送れても二重にはならない）
     st.queue.shift(); st.done[result]++;
     st.goalAsk = false;   // 選ばずに答えはじめたら、今日はもう聞かない（上の数は出る）
@@ -70174,6 +70194,7 @@ function _koyomiKakomonUndo() {
   return koyomiStudyUndo(f.id).then(function() {
     if (_koyomiKakomonUi !== st) return true;
     st.records = st.records.filter(function(x) { return x.id !== f.id; });
+    if (st.crowdBack && st.crowdBack[f.id]) { koyomiKakomonCrowdRestore(st, st.crowdBack[f.id]); delete st.crowdBack[f.id]; }   // v0.99.483: みんなバーも答える前の数に
     st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st));
     if ('hpRec' in f) { koyomiKakomonEggHpRestore(f.hpRec); koyomiKakomonParadeHpSync(st.egg); }   // v0.99.453: HPも答える前に
     if (st.done[f.result] > 0) st.done[f.result]--;
@@ -116791,6 +116812,17 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (!_C('fp2', { n: 1, o: 1 }) || _C('fp2', { n: 0, o: 0 }) || _C('fp2', { n: 10, o: 11 }) || _C('fp2', null) || !_C('fp2', { n: 10, o: 0 })) _x.push('min');   // v0.99.480: 1人から
        var _cs = _C('shiho', { n: 3, o: 2 }); if (!_cs || _cs.pct !== 67 || _cs.n !== 3) _x.push('shiho-deck');   // v0.99.481: 管理者だけの過去問にも（数はサーバーが管理者にだけ返す）
        if (/\.open\)/.test(String(_sv.kk && _sv.kk.crowd))) _x.push('crowd-open-gate');
+       // ①' v0.99.483: みんなバーは各人の最新の1回。答えたらすぐ自分の1票を入れ替え、戻すと元に戻る
+       var _cs1 = { crowd: { q: { question: 'q', n: 3, o: 2 } } }, _bk = koyomiKakomonCrowdApply(_cs1, 'q', 'o', 'x');
+       if (_cs1.crowd.q.n !== 3 || _cs1.crowd.q.o !== 1) _x.push('latest-o2x:' + JSON.stringify(_cs1.crowd.q));
+       koyomiKakomonCrowdRestore(_cs1, _bk); if (_cs1.crowd.q.n !== 3 || _cs1.crowd.q.o !== 2) _x.push('latest-undo');
+       koyomiKakomonCrowdApply(_cs1, 'q', null, 'o'); if (_cs1.crowd.q.n !== 4 || _cs1.crowd.q.o !== 3) _x.push('latest-first');
+       koyomiKakomonCrowdApply(_cs1, 'q', 'x', 'o'); if (_cs1.crowd.q.n !== 4 || _cs1.crowd.q.o !== 4) _x.push('latest-x2o');
+       var _cs2 = { crowd: {} }; if (koyomiKakomonCrowdApply(_cs2, 'q', null, 'o') || _cs2.crowd.q) _x.push('latest-nodata');
+       var _cs3 = { crowd: { a: { n: 1, o: 1 } } }, _bk3 = koyomiKakomonCrowdApply(_cs3, 'q', null, 'x');
+       if (!_cs3.crowd.q || _cs3.crowd.q.n !== 1 || _cs3.crowd.q.o !== 0) _x.push('latest-new');
+       koyomiKakomonCrowdRestore(_cs3, _bk3); if (_cs3.crowd.q) _x.push('latest-new-undo');
+       if (String(_koyomiKakomonAnswer).indexOf('koyomiKakomonCrowdApply') < 0 || String(_koyomiKakomonUndo).indexOf('koyomiKakomonCrowdRestore') < 0) _x.push('latest-wired');
        window._cloudUserId = 'st846-user';
        window._koyomiKakomonApi = {
          questions: function() { return Promise.resolve(JSON.parse(JSON.stringify(_Q))); },
@@ -116860,7 +116892,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        window._koyomiKakomonApi = _sv.kk; window._cloudUserId = _sv.u;
      }
      if (_e) ng('ST-846: 例外', _e.message);
-     else _x.length === 0 ? ok('ST-846: 📚一問一答の「みんなバー」は全部の問題集（管理者だけの過去問の数は管理者だけ）。みんなバー（上・青）と自分バー（下・緑）を同じ太さ・1本1段で、人数付きで出し、☰で両方／自分バー／みんなバーを選べる。まだだれも答えていない問題は出さず詰める。自分にははじめての問題でも出す') : ng('ST-846: みんなの正答率', _x.join(' / '));
+     else _x.length === 0 ? ok('ST-846: 📚一問一答の「みんなバー」は全部の問題集（管理者だけの過去問の数は管理者だけ）。みんなバー（上・青）と自分バー（下・緑）を同じ太さ・1本1段で、人数付きで出し（各人の最新の1回・答えたらすぐ入れ替え）、☰で両方／自分バー／みんなバーを選べる。まだだれも答えていない問題は出さず詰める。自分にははじめての問題でも出す') : ng('ST-846: みんなの正答率', _x.join(' / '));
      })();
      });
      // ===== ST-847: 📚一問一答の「🦕大きくなるまで」の説明・まちがいだけの卒業の字・銀のたらい（v0.99.480） =====
