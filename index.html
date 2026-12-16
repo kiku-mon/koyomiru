@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.514 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.515 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.514';
+    const APP_VERSION = 'v0.99.515';
   const APP_LAST_UPDATED = '2026-12-16'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -68577,6 +68577,20 @@ function koyomiKakomonLap(questions, stats) {
   var lap = min + 1, seen = list.filter(function(q) { return (stats[q.id] ? stats[q.id].n : 0) >= lap; }).length;
   return { lap: lap, seen: seen, total: total, left: total - seen, pct: Math.floor(seen / total * 100) };
 }
+// v0.99.515【権威】2026-12-16 本人「マップにして」：周回メーターを「教科ごとの面のマップ」に。1面だけやって飽きる、を断つ
+//   面＝教科。この周で、その教科の問題を全部1回は解いたら旗（正解でもまちがいでも、うろ覚えでもいい）。全部の面に旗＝1周。周が上がると旗はまっさら
+//   正は答えの記録だけ（端末に何も持たない）。{ lap, flags: 旗の数, faces: [{ key, total, seen, flag }] }（並びは問題に出てくる順）
+function koyomiKakomonLapMap(questions, stats) {
+  stats = stats || {};
+  var list = _koyomiKakomonUsable(questions), L = koyomiKakomonLap(list, stats), byKey = {}, faces = [];
+  list.forEach(function(q) {
+    var k = q.subject || '', f = byKey[k];
+    if (!f) { f = byKey[k] = { key: k, total: 0, seen: 0, flag: false }; faces.push(f); }
+    f.total++; if ((stats[q.id] ? stats[q.id].n : 0) >= L.lap) f.seen++;
+  });
+  faces.forEach(function(f) { f.flag = f.total > 0 && f.seen >= f.total; });
+  return { lap: L.lap, left: L.left, pct: L.pct, flags: faces.filter(function(f) { return f.flag; }).length, faces: faces };
+}
 // 戻す日が来たまちがいの問題（純粋な関数）。古い順。[{ id, due }]
 function koyomiKakomonReviewDue(questions, rows, today) {
   var by = {};
@@ -70709,15 +70723,26 @@ function _koyomiKakomonSheetRowHtml(st) {
   return html + '</div>';
 }
 window.koyomiIchimonSheetTsv = koyomiIchimonSheetTsv;
-window.koyomiKakomonDailySet = koyomiKakomonDailySet; window.koyomiKakomonLap = koyomiKakomonLap; window.koyomiKakomonReviewDue = koyomiKakomonReviewDue; window.koyomiKakomonDayAdd = koyomiKakomonDayAdd; window.koyomiKakomonSetSize = koyomiKakomonSetSize;   // v0.99.509
+window.koyomiKakomonDailySet = koyomiKakomonDailySet; window.koyomiKakomonLap = koyomiKakomonLap; window.koyomiKakomonLapMap = koyomiKakomonLapMap; window.koyomiKakomonReviewDue = koyomiKakomonReviewDue; window.koyomiKakomonDayAdd = koyomiKakomonDayAdd; window.koyomiKakomonSetSize = koyomiKakomonSetSize;   // v0.99.509
 // ===== END v0.99.472 =====
-// v0.99.509: 周回メーター（今日のセットのとき、上の段の下に細く1行）。正答率ではなく「この周で見た割合」と、1周までの残り
+// v0.99.509→v0.99.515: 周回のマップ（今日のセットのとき、上の段の下）。教科ごとの面に、この周で全部1回解いたら旗。下の細い線は面の中の進み
 function _koyomiKakomonLapHtml(st, stats, w) {
-  var L = koyomiKakomonLap(st.questions, stats), col = st.color;
-  return '<div data-kk-lap style="width:100%;max-width:' + w + 'px;margin-top:6px;display:flex;align-items:center;gap:8px;font-size:0.78em;font-weight:800;color:' + col.accent + ';box-sizing:border-box;padding:0 4px;">' +
-    '<span style="white-space:nowrap;">' + L.lap + '周目 <span data-kk-lappct>' + L.pct + '</span>%</span>' +
-    '<span style="flex:1;min-width:40px;height:6px;border-radius:3px;background:rgba(0,0,0,0.08);overflow:hidden;"><span style="display:block;height:100%;width:' + L.pct + '%;background:' + col.accent + ';border-radius:3px;"></span></span>' +
-    '<span data-kk-lapleft style="white-space:nowrap;opacity:0.85;">' + (L.left ? 'あと' + L.left + '問で1周' : '1周しました') + '</span></div>';
+  var M = koyomiKakomonLapMap(st.questions, stats), col = st.color, E = _koyomiKakomonEsc;
+  var head = '<div style="display:flex;align-items:center;gap:8px;"><span style="white-space:nowrap;">' + M.lap + '周目</span>' +
+    '<span data-kk-mapgoal style="flex:1;min-width:0;">' + (M.faces.length > 1 ? '全部の面に旗を立てよう 🚩<span data-kk-flags>' + M.flags + '</span>/' + M.faces.length : '<span data-kk-lappct>' + M.pct + '</span>%') + '</span>' +
+    '<span data-kk-lapleft style="white-space:nowrap;opacity:0.85;">' + (M.left ? 'あと' + M.left + '問で1周' : '1周しました') + '</span></div>';
+  if (M.faces.length < 2) return '<div data-kk-lap style="width:100%;max-width:' + w + 'px;margin-top:6px;font-size:0.78em;font-weight:800;color:' + col.accent + ';box-sizing:border-box;padding:0 4px;">' + head +
+    '<div style="margin-top:3px;height:6px;border-radius:3px;background:rgba(0,0,0,0.08);overflow:hidden;"><span style="display:block;height:100%;width:' + M.pct + '%;background:' + col.accent + ';border-radius:3px;"></span></div></div>';
+  var focus = koyomiKakomonFocusFor(st.deck, st.questions);
+  var tiles = M.faces.map(function(f) {
+    var r = f.total ? Math.floor(f.seen / f.total * 100) : 0, cur = f.key === focus;
+    return '<span data-kk-face="' + E(f.key) + '"' + (f.flag ? ' data-kk-flag' : '') + ' title="' + E(koyomiStudySubjectName(f.key)) + '" style="position:relative;display:inline-flex;align-items:center;gap:2px;min-height:24px;padding:2px 7px;border-radius:8px;overflow:hidden;font-size:0.92em;line-height:1.2;' +
+      'border:' + (cur ? '2px solid ' + col.accent : '1px dashed rgba(0,0,0,0.22)') + ';background:' + (f.flag ? col.accent : 'rgba(255,255,255,0.7)') + ';color:' + (f.flag ? '#fff' : '#555') + ';">' +
+      (f.flag ? '' : '<span aria-hidden="true" style="position:absolute;left:0;bottom:0;height:3px;width:' + r + '%;background:' + col.accent + ';"></span>') +
+      '<span>' + (f.flag ? '🚩' : '') + E(koyomiStudySubjectName(f.key)) + '</span></span>';
+  }).join('');
+  return '<div data-kk-lap style="width:100%;max-width:' + w + 'px;margin-top:6px;font-size:0.78em;font-weight:800;color:' + col.accent + ';box-sizing:border-box;padding:0 4px;">' + head +
+    '<div data-kk-map style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;">' + tiles + '</div></div>';
 }
 function _koyomiKakomonPaint(entering) {
   var st = _koyomiKakomonUi, ov = document.getElementById('koyomiKakomonOverlay'); if (!st || !ov) return;
@@ -70954,6 +70979,7 @@ function _koyomiKakomonAnswer(choice) {
     if (!st.crowdBack) st.crowdBack = {};
     var crowdBk = koyomiKakomonCrowdApply(st, q.id, crowdPrev, result); if (crowdBk) st.crowdBack[res.row.id] = crowdBk;
     var lapBefore = st.mode === 'set' ? koyomiKakomonLap(st.questions, _koyomiKakomonStatsNow(st)).lap : 0;   // v0.99.509
+    var mapBefore = st.mode === 'set' ? koyomiKakomonLapMap(st.questions, _koyomiKakomonStatsNow(st)) : null;   // v0.99.515: 旗が立った面
     if (!st.records.some(function(x) { return x.id === res.row.id; })) st.records.push(res.row);   // 送り待ちでも、この画面の数には入れる（あとで送れても二重にはならない）
     st.queue.shift(); st.done[result]++;
     st.goalAsk = false;   // 選ばずに答えはじめたら、今日はもう聞かない（上の数は出る）
@@ -70964,6 +70990,10 @@ function _koyomiKakomonAnswer(choice) {
     _koyomiKakomonCoachSay(st, { kind: result, xRun: st.xRun, revive: result === 'o' && prevXRun >= 3, streak: result === 'o' ? st.streak + 1 : 0, prevStreak: st.streak, misses: sq.x, revenge: result === 'o' && before === 'x',
       goalReached: reached, goalLeft: (goal && goal.n) ? goal.n - cnt : 0, sessO: st.done.o, sessX: st.done.x });
     if (lapBefore && koyomiKakomonLap(st.questions, _koyomiKakomonStatsNow(st)).lap > lapBefore) { st.lapDone = lapBefore; _koyomiKakomonCoachSay(st, { kind: 'lap', lap: lapBefore }); }   // v0.99.509: 1周した
+    if (mapBefore && mapBefore.faces.length > 1) {   // v0.99.515: この1問で旗が立った面（1周したときは「1周」の声のほうを出す）
+      var mapNow = koyomiKakomonLapMap(st.questions, _koyomiKakomonStatsNow(st));
+      if (mapNow.lap === mapBefore.lap) mapNow.faces.forEach(function(f) { var b = mapBefore.faces.filter(function(x) { return x.key === f.key; })[0]; if (f.flag && b && !b.flag) { st.newFlag = f.key; _koyomiStudyToast('🚩 ' + koyomiStudySubjectName(f.key) + 'に旗！ のこり' + (mapNow.faces.length - mapNow.flags) + '面', true); } });
+    }
     var eggPrev = st.egg, welcome = st.eggSulk ? ((eggPrev && eggPrev.mood) || 'sulk') : ''; st.egg = koyomiKakomonEgg(_koyomiKakomonAllRecords(st), koyomiKakomonGoalLog(), _koyomiKakomonToday(st)); st.eggSulk = false;
     var hpRec = koyomiKakomonEggHpSnap(), hp = koyomiKakomonEggHpNext(koyomiKakomonEggHp(st.egg), result); if (st.egg) koyomiKakomonEggHpSave(st.egg, hp);   // v0.99.453: たまごのHP（allSettings）
     koyomiKakomonParadeReact({ result: result, streak: result === 'o' ? st.streak + 1 : 0, revenge: result === 'o' && before === 'x', goalReached: reached, xRun: st.xRun, eggPrev: eggPrev, egg: st.egg, welcome: welcome, hp: st.egg ? hp : undefined });
@@ -112180,6 +112210,10 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var R2 = R.slice(); Q.forEach(function(q, k) { if (!/^st860_a_/.test(q.id)) { R2.push({ id: 'st860_z' + k, question: q.id, result: 'o', solved_at: '2026-12-13T00:00:' + ('0' + k).slice(-2) + 'Z', study_date: '2026-12-13', source: 'kakomon' }); } });
        var L2 = koyomiKakomonLap(Q, koyomiKakomonStats(R2));
        if (L2.lap !== 2 || L2.seen !== 1) _x.push('lap2:' + JSON.stringify(L2));
+       // ④' v0.99.515 マップ：Aの教科だけ全部見たら、その面だけ旗。2周目に上がると旗はまっさら
+       var M1 = koyomiKakomonLapMap(Q, koyomiKakomonStats(R)), M2 = koyomiKakomonLapMap(Q, koyomiKakomonStats(R2));
+       if (M1.faces.length < 2 || M1.flags !== 1 || !M1.faces[0].flag || M1.faces[0].seen !== 10 || M1.faces.slice(1).some(function(f) { return f.flag; })) _x.push('map1:' + JSON.stringify(M1));
+       if (M2.lap !== 2 || M2.flags !== 0 || M2.faces.length !== M1.faces.length) _x.push('map2:' + JSON.stringify(M2));
        // ⑤ 5回続けて正解したら、もう戻さない
        var R3 = [{ id: 'q1', question: 'st860_c_1', result: 'x', solved_at: '2026-11-01T00:00:00Z', study_date: '2026-11-01', source: 'kakomon' }];
        for (var j = 0; j < 5; j++) R3.push({ id: 'q2' + j, question: 'st860_c_1', result: 'o', solved_at: '2026-11-0' + (j + 2) + 'T00:00:00Z', study_date: '2026-11-0' + (j + 2), source: 'kakomon' });
@@ -112210,6 +112244,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (!_koyomiKakomonUi || _koyomiKakomonUi.mode !== 'set' || _koyomiKakomonUi.queue.length !== 3) _x.push('open-set');
        var _lap = _ov && _ov.querySelector('[data-kk-lap]');
        if (!_lap || !/1周目/.test(_lap.textContent) || !/あと3問で1周/.test(_lap.textContent)) _x.push('lap-meter:' + (_lap && _lap.textContent));
+       if (!_lap || _lap.querySelectorAll('[data-kk-face]').length !== 2 || !/全部の面に旗を立てよう/.test(_lap.textContent) || _lap.querySelector('[data-kk-flag]')) _x.push('map-dom:' + (_lap && _lap.innerHTML.length));
        _ov.querySelector('[data-kk-menu]').click(); await _w(20);
        var _sb = _ov.querySelector('[data-kk-sheet] [data-kk-mode="set"]');
        if (!_sb || _sb.getAttribute('aria-pressed') !== 'true' || !/今日のセット/.test(_sb.textContent)) _x.push('menu-set');
@@ -112234,7 +112269,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      if (allSettings.study) { var _f0 = JSON.parse(_sv.focus); if (_f0 === null) delete allSettings.study.kakomonFocus; else allSettings.study.kakomonFocus = _f0; }
      window._koyomiStudyApi = _sv.api; window._koyomiStudyStore.load = _sv.ld; window._koyomiStudyStore.save = _sv.svs;
      if (_e) ng('ST-860: 例外', _e.message);
-     else _x.length === 0 ? ok('ST-860: 今日のセットは今の教科7割・ほかの全教科3割（ほかは進みの割合で、「これだけは取る」が先。☰で今の教科を選んで設定に保存）。正解は今までどおり帯で進み、解説は押した人だけ。まちがいは翌日・3日後…と間をあけて戻す（セットの半分まで）。周回メーターと「もう1セット」') : ng('ST-860: 今日のセット', _x.join(' / '));
+     else _x.length === 0 ? ok('ST-860: 周回は教科ごとの面のマップ（全部の面に旗で1周）。今日のセットは今の教科7割・ほかの全教科3割（ほかは進みの割合で、「これだけは取る」が先。☰で今の教科を選んで設定に保存）。正解は今までどおり帯で進み、解説は押した人だけ。まちがいは翌日・3日後…と間をあけて戻す（セットの半分まで）。周回メーターと「もう1セット」') : ng('ST-860: 今日のセット', _x.join(' / '));
      })();
      });
      // ===== ST-861: 巣の横の育ちバー（次の変化まで1問ごとに伸びる・v0.99.510） =====
