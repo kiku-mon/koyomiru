@@ -1,0 +1,104 @@
+// 暦API（supabase/functions/koyomi-api）の点検。node tools/test-koyomi-api.mjs
+// 外には出ない（鍵の確かめは見せかけ）。暦の値・入力の確かめ・エラーの形・回数の上限・止めるスイッチを見る
+import assert from 'node:assert/strict';
+const A = await import('../supabase/functions/koyomi-api/api.js');
+let n = 0; const t = async (name, f) => { await f(); n++; };
+
+// ---- 暦の値 ----
+await t('2026-12-17', () => {
+  const r = A.koyomiDay('2026-12-17');
+  assert.equal(r.sekki.name, '大雪'); assert.equal(r.sekki.reading, 'たいせつ');
+  assert.equal(r.sekki.start_date, '2026-12-07'); assert.equal(r.sekki.end_date, '2026-12-21'); assert.equal(r.sekki.day, 11);
+  assert.equal(r.kou.name, '鱖魚群'); assert.equal(r.kou.reading, 'さけのうおむらがる'); assert.equal(r.kou.phase, '末候'); assert.equal(r.kou.number, 63);
+  assert.equal(r.kou.start_date, '2026-12-17'); assert.equal(r.kou.end_date, '2026-12-21');
+  assert.deepEqual([r.lunar.month, r.lunar.day, r.lunar.leap], [11, 9, false]); assert.equal(r.lunar.label, '旧暦十一月九日'); assert.equal(r.lunar.month_name, '霜月');
+  assert.equal(r.next_sekki.name, '冬至'); assert.equal(r.next_sekki.date, '2026-12-22'); assert.equal(r.next_sekki.days_until, 5);
+  assert.match(r.next_sekki.time, /^2026-12-22T\d\d:\d\d\+09:00$/);
+  assert.equal(r.display.title, '鱖魚群（さけのうおむらがる）');
+});
+await t('2026-12-22 冬至・旧暦十一月十四日', () => { const r = A.koyomiDay('2026-12-22'); assert.equal(r.sekki.name, '冬至'); assert.equal(r.sekki.day, 1); assert.equal(r.kou.name, '乃東生'); assert.equal(r.lunar.label, '旧暦十一月十四日'); });
+await t('節気のさかい 2026-12-06/07', () => { assert.equal(A.koyomiDay('2026-12-06').sekki.name, '小雪'); assert.equal(A.koyomiDay('2026-12-07').sekki.name, '大雪'); });
+await t('立春は1番 2027-02-04', () => { const r = A.koyomiDay('2027-02-04'); assert.equal(r.sekki.number, 1); assert.equal(r.kou.number, 1); assert.equal(r.kou.name, '東風解凍'); assert.equal(A.koyomiDay('2027-02-03').kou.number, 72); });
+await t('閏月 2025-07-25 閏六月一日', () => { const r = A.koyomiDay('2025-07-25'); assert.deepEqual([r.lunar.month, r.lunar.day, r.lunar.leap], [6, 1, true]); assert.equal(r.lunar.label, '旧暦閏六月一日'); });
+await t('閏月 2023-03-22 閏二月一日', () => { const r = A.koyomiDay('2023-03-22'); assert.deepEqual([r.lunar.month, r.lunar.day, r.lunar.leap], [2, 1, true]); });
+await t('旧正月 2026-02-17', () => { const r = A.koyomiDay('2026-02-17'); assert.deepEqual([r.lunar.year, r.lunar.month, r.lunar.day], [2026, 1, 1]); assert.equal(A.koyomiDay('2026-02-16').lunar.year, 2025); });
+await t('2033年 閏十一月', () => { const r = A.koyomiDay('2033-12-22'); assert.deepEqual([r.lunar.month, r.lunar.day, r.lunar.leap], [11, 1, true]); });
+await t('2000〜2100 毎日のつじつま', () => {
+  let prev = null;
+  for (let ms = Date.UTC(2000, 0, 1); ms <= Date.UTC(2100, 11, 31); ms += 86400000) {
+    const d = new Date(ms).toISOString().slice(0, 10), r = A.koyomiDay(d);
+    assert.ok(r.sekki.start_date <= d && d <= r.sekki.end_date, d);
+    assert.ok(r.kou.start_date >= r.sekki.start_date && r.kou.end_date <= r.sekki.end_date, d);
+    assert.ok(r.sekki.days >= 14 && r.sekki.days <= 16, d + ' days ' + r.sekki.days);
+    assert.ok(r.kou.days >= 4 && r.kou.days <= 6, d);
+    assert.ok(r.next_sekki.days_until >= 1 && r.next_sekki.days_until <= 16, d);
+    if (prev) {
+      assert.ok(r.kou.number === prev.kou.number || r.kou.number === prev.kou.number % 72 + 1, d);
+      assert.ok(r.lunar.day === prev.lunar.day + 1 || r.lunar.day === 1, d);
+      if (r.lunar.day === 1) assert.ok(prev.lunar.day === 29 || prev.lunar.day === 30, d);
+    }
+    prev = r;
+  }
+});
+await t('はしの日付が計算できる', () => { A.koyomiDay('1900-01-01'); A.koyomiDay('2100-12-31'); });
+
+// ---- HTTP ----
+const keys = { good: { ok: true, limit_min: 60, remaining_min: 59, reset_min_sec: 30, limit_day: 10000, remaining_day: 9999, reset_day_sec: 3600 } };
+let mode = 'open', checks = 0, fail = false;
+const H = A.createHandler({
+  mode: () => mode,
+  now: () => Date.UTC(2026, 11, 17, 3, 0),   // 日本時間 12:00、ロサンゼルスは 12/16
+  checkKey: async (h) => {
+    checks++; if (fail) throw new Error('db down');
+    if (h === await A.sha256Hex('kym_good')) return keys.good;
+    if (h === await A.sha256Hex('kym_revoked')) return { ok: false, code: 'key_revoked' };
+    if (h === await A.sha256Hex('kym_limited')) return { ok: false, code: 'rate_limited', limit_min: 3, remaining_min: 0, reset_min_sec: 12, limit_day: 100, remaining_day: 90, reset_day_sec: 999 };
+    if (h === await A.sha256Hex('kym_quota')) return { ok: false, code: 'quota_exceeded', limit_min: 3, remaining_min: 2, reset_min_sec: 12, limit_day: 100, remaining_day: 0, reset_day_sec: 999 };
+    return { ok: false, code: 'invalid_api_key' };
+  }
+});
+const call = async (path, key, method = 'GET', bearer = false) => {
+  const headers = key ? (bearer ? { authorization: 'Bearer ' + key } : { 'x-api-key': key }) : {};
+  const r = await H(new Request('https://ref.supabase.co/koyomi-api' + path, { method, headers }));
+  const tx = await r.text(); return { s: r.status, h: r.headers, j: tx ? JSON.parse(tx) : null };
+};
+const isErr = (r, s, code) => { assert.equal(r.s, s); assert.equal(r.j.error.code, code); assert.ok(r.j.error.message && r.j.error.message_ja && r.j.request_id); assert.equal(r.h.get('access-control-allow-origin'), '*'); };
+await t('鍵なし 401', async () => isErr(await call('/v1/day?date=2026-12-17'), 401, 'missing_api_key'));
+await t('鍵ちがい 401', async () => isErr(await call('/v1/day?date=2026-12-17', 'kym_bad'), 401, 'invalid_api_key'));
+await t('変な文字の鍵は DB に聞かない', async () => { const c = checks; isErr(await call('/v1/day', 'kym bad!'), 401, 'invalid_api_key'); assert.equal(checks, c); });
+await t('止めた鍵 403', async () => isErr(await call('/v1/day', 'kym_revoked'), 403, 'key_revoked'));
+await t('正しい鍵 200', async () => {
+  const r = await call('/v1/day?date=2026-12-17', 'kym_good'); assert.equal(r.s, 200);
+  assert.equal(r.j.kou.name, '鱖魚群'); assert.equal(r.j.meta.api_version, '1'); assert.equal(r.j.meta.tz, 'Asia/Tokyo'); assert.ok(r.j.meta.data_version);
+  assert.equal(r.h.get('x-ratelimit-limit'), '60'); assert.equal(r.h.get('x-ratelimit-remaining'), '59'); assert.equal(r.h.get('x-quota-remaining'), '9999');
+  assert.match(r.h.get('content-type'), /application\/json/); assert.match(r.h.get('cache-control'), /max-age=86400/);
+  assert.ok(!('meta' in A.koyomiDay('2026-12-17')), '覚えている答えを汚さない');
+});
+await t('Bearer でも使える', async () => assert.equal((await call('/v1/day?date=2026-12-17', 'kym_good', 'GET', true)).s, 200));
+await t('日付なし＝その地域の今日', async () => {
+  assert.equal((await call('/v1/day', 'kym_good')).j.date, '2026-12-17');
+  assert.equal((await call('/v1/day?tz=America/Los_Angeles', 'kym_good')).j.date, '2026-12-16');
+  assert.match((await call('/v1/day', 'kym_good')).h.get('cache-control'), /max-age=300/);
+});
+for (const bad of ['2026-13-01', '2026/12/17', '2026-02-30', '20261217', 'x'])
+  await t('日付の形 ' + bad, async () => isErr(await call('/v1/day?date=' + bad, 'kym_good'), 400, 'invalid_date'));
+await t('範囲外の日付', async () => { isErr(await call('/v1/day?date=1899-12-31', 'kym_good'), 400, 'date_out_of_range'); isErr(await call('/v1/day?date=2101-01-01', 'kym_good'), 400, 'date_out_of_range'); });
+await t('地域名ちがい', async () => isErr(await call('/v1/day?tz=Mars/Base', 'kym_good'), 400, 'invalid_timezone'));
+await t('まちがった呼び出しは回数を数えない', async () => { const c = checks; await call('/v1/day?date=2026-02-30', 'kym_good'); assert.equal(checks, c); });
+await t('期間 31日まで', async () => {
+  const r = await call('/v1/days?from=2026-12-01&to=2026-12-31', 'kym_good'); assert.equal(r.s, 200); assert.equal(r.j.days.length, 31); assert.equal(r.j.days[16].kou.name, '鱖魚群');
+  isErr(await call('/v1/days?from=2026-12-01&to=2027-01-01', 'kym_good'), 400, 'range_too_large');
+  isErr(await call('/v1/days?from=2026-12-02&to=2026-12-01', 'kym_good'), 400, 'invalid_range');
+  isErr(await call('/v1/days?from=2026-12-01', 'kym_good'), 400, 'missing_parameter');
+});
+await t('回数の上限 429', async () => { const r = await call('/v1/day', 'kym_limited'); isErr(r, 429, 'rate_limited'); assert.equal(r.h.get('retry-after'), '12'); assert.equal(r.h.get('x-ratelimit-remaining'), '0'); });
+await t('1日の上限 429', async () => { const r = await call('/v1/day', 'kym_quota'); isErr(r, 429, 'quota_exceeded'); assert.equal(r.h.get('retry-after'), '999'); });
+await t('ない道 404・POST 405・OPTIONS 204', async () => {
+  isErr(await call('/v2/day', 'kym_good'), 404, 'not_found');
+  isErr(await call('/v1/day', 'kym_good', 'POST'), 405, 'method_not_allowed');
+  const o = await H(new Request('https://ref.supabase.co/koyomi-api/v1/day', { method: 'OPTIONS' })); assert.equal(o.status, 204); assert.match(o.headers.get('access-control-allow-headers'), /X-API-Key/);
+});
+await t('health は鍵なしで 200', async () => { const r = await call('/v1/health'); assert.equal(r.s, 200); assert.equal(r.j.status, 'ok'); });
+await t('DB が落ちたら 503', async () => { fail = true; const r = await call('/v1/day', 'kym_good'); fail = false; isErr(r, 503, 'service_unavailable'); });
+await t('止めるスイッチ 503', async () => { mode = 'closed'; isErr(await call('/v1/day', 'kym_good'), 503, 'service_unavailable'); isErr(await call('/v1/health'), 503, 'service_unavailable'); mode = 'open'; });
+console.log('暦APIの点検：' + n + '件 OK');
