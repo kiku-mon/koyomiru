@@ -17,14 +17,14 @@ const OUT = path.join(ROOT, 'supabase/functions/koyomi-api/koyomi-core.gen.js');
 // 写す物（index.html の一番外に書いてある宣言の名前）。並びは index.html の中と同じでなくてよい
 const NAMES = [
   'NIJUSHISEKKI_READING', 'getNijushiSekkiReading', 'NIJUSHISEKKI_DESC', 'getNijushiSekkiDesc',
-  'NIJUSHISEKKI_SOLAR_LONGITUDE', 'NIJUSHISEKKI_ORDER', 'SHICHIJUNI_KOU',
+  'NIJUSHISEKKI_SOLAR_LONGITUDE', 'NIJUSHISEKKI_ORDER', 'SHICHIJUNI_KOU', 'NIJUSHISEKKI_INTL', 'SHICHIJUNI_KOU_INTL',
   '_VSOP_L', '_VSOP_R', '_NUT_Y', '_NUT_AB', 'calcSolarLongitudeForShichijuniKou',
   '_sekkiJdCache', 'calcNijushiSekkiJulianDate', 'convertDateToJulianDateForKou', 'getCurrentShichijuniKou',
   '_rkNewMoonJD', '_rkToJD', '_rkSunLon', '_koyomiDeltaTDays', '_koyomiSunApparentLon', '_koyomiDayNum',
   '_koyomiNewMoonDay', '_koyomiSunLonAtDayStart', '_koyomiWinterSolsticeDay', '_koyomiMonth11K',
   '_koyomiLunarCache', 'koyomiLunarDate'
 ];
-const EXPORTS = ['NIJUSHISEKKI_ORDER', 'NIJUSHISEKKI_SOLAR_LONGITUDE', 'SHICHIJUNI_KOU', 'getNijushiSekkiReading', 'getNijushiSekkiDesc', 'getCurrentShichijuniKou', 'koyomiLunarDate', 'calcNijushiSekkiJulianDate', '_rkNewMoonJD', '_koyomiDeltaTDays'];
+const EXPORTS = ['NIJUSHISEKKI_ORDER', 'NIJUSHISEKKI_SOLAR_LONGITUDE', 'SHICHIJUNI_KOU', 'NIJUSHISEKKI_INTL', 'SHICHIJUNI_KOU_INTL', 'getNijushiSekkiReading', 'getNijushiSekkiDesc', 'getCurrentShichijuniKou', 'koyomiLunarDate', 'calcNijushiSekkiJulianDate', '_rkNewMoonJD', '_koyomiDeltaTDays'];
 
 // 宣言の終わりを探す（文字列・コメントの中の括弧は数えない）
 function endOf(src, start, isFunc) {

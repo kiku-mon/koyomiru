@@ -23,6 +23,50 @@ await t('閏月 2025-07-25 閏六月一日', () => { const r = A.koyomiDay('2025
 await t('閏月 2023-03-22 閏二月一日', () => { const r = A.koyomiDay('2023-03-22'); assert.deepEqual([r.lunar.month, r.lunar.day, r.lunar.leap], [2, 1, true]); });
 await t('旧正月 2026-02-17', () => { const r = A.koyomiDay('2026-02-17'); assert.deepEqual([r.lunar.year, r.lunar.month, r.lunar.day], [2026, 1, 1]); assert.equal(A.koyomiDay('2026-02-16').lunar.year, 2025); });
 await t('2033年 閏十一月', () => { const r = A.koyomiDay('2033-12-22'); assert.deepEqual([r.lunar.month, r.lunar.day, r.lunar.leap], [11, 1, true]); });
+// ---- 中国語名・ピンイン・ローマ字（v0.99.522〜。v1 に足しただけ） ----
+const G = await import('../supabase/functions/koyomi-api/koyomi-core.gen.js');
+const HAN = /[\u3400-\u9fff]/g;
+const TONED = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/;
+await t('2026-12-17 中国語とローマ字', () => {
+  const r = A.koyomiDay('2026-12-17');
+  assert.equal(r.sekki.name_zh, '大雪'); assert.equal(r.sekki.name_zh_pinyin, 'dàxuě'); assert.equal(r.sekki.reading_romaji, 'Taisetsu');
+  assert.equal(r.kou.reading_romaji, 'Sake no uo muragaru'); assert.equal(r.kou.phase_romaji, 'Makkō');
+  assert.deepEqual(r.kou.china, { name: '荔挺出', pinyin: 'lì tǐng chū', sekki: '大雪', phase: '三候', phase_pinyin: 'sān hòu', label: '大雪三候 荔挺出' });
+  assert.equal(r.next_sekki.name_zh, '冬至'); assert.equal(r.next_sekki.reading_romaji, 'Tōji'); assert.equal(r.next_sekki.reading_romaji_ascii, 'Toji');
+  assert.equal(r.display.zh.title, '荔挺出（lì tǐng chū）'); assert.equal(r.display.romaji.title, 'Sake no uo muragaru');
+  assert.equal(r.display.title, '鱖魚群（さけのうおむらがる）', '前からの項目は変えない');
+});
+await t('簡体字にする節気 啓蟄→惊蛰・穀雨→谷雨・処暑→处暑', () => {
+  assert.equal(A.koyomiDay('2027-03-06').sekki.name_zh, '惊蛰'); assert.equal(A.koyomiDay('2027-04-20').sekki.name_zh, '谷雨'); assert.equal(A.koyomiDay('2027-08-23').sekki.name_zh, '处暑');
+  assert.equal(A.koyomiDay('2027-02-04').kou.china.name, '东风解冻'); assert.equal(A.koyomiDay('2027-02-04').kou.reading_romaji, 'Harukaze kōri o toku');
+});
+await t('表：24節気そろい、字とピンインの数が合う', () => {
+  assert.equal(Object.keys(G.NIJUSHISEKKI_INTL).length, 24);
+  for (const name of G.NIJUSHISEKKI_ORDER) {
+    const x = G.NIJUSHISEKKI_INTL[name]; assert.ok(x, name);
+    assert.equal(x.zh.match(HAN).length, 2, name); assert.match(x.pinyin, TONED, name); assert.match(x.romaji, /^[A-ZŌŪ][a-zōū]+$/, name);
+  }
+});
+await t('表：72候が日本の表と同じ並び、1字に1音', () => {
+  assert.equal(G.SHICHIJUNI_KOU_INTL.length, 72);
+  G.SHICHIJUNI_KOU.forEach((k, i) => {
+    const x = G.SHICHIJUNI_KOU_INTL[i], at = k.sekki + k.order;
+    assert.equal(x.sekki, k.sekki, at); assert.equal(x.order, k.order, at);
+    assert.equal(x.zh.match(HAN).length, x.zh.length, at + ' 簡体字だけ');
+    assert.equal(x.pinyin.split(' ').length, x.zh.length, at + ' ピンインの数');
+    for (const sy of x.pinyin.split(' ')) assert.match(sy, /^[a-zāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü]+$/, at + ' ' + sy);
+    assert.match(x.romaji, /^[A-ZŌŪ][a-zōū]*( [a-zōū]+)*$/, at + ' ローマ字');
+  });
+  const zh = new Set(G.SHICHIJUNI_KOU_INTL.map((x) => x.zh)); assert.equal(zh.size, 71, '同じ名前は 鸿雁来（雨水・白露）の1組だけ');
+});
+await t('2026年の毎日、足した項目がそろう', () => {
+  for (let ms = Date.UTC(2026, 0, 1); ms <= Date.UTC(2026, 11, 31); ms += 86400000) {
+    const r = A.koyomiDay(new Date(ms).toISOString().slice(0, 10));
+    for (const o of [r.sekki, r.next_sekki]) { assert.ok(o.name_zh && o.name_zh_pinyin && o.reading_romaji); assert.match(o.reading_romaji_ascii, /^[\x20-\x7e]+$/); }
+    assert.ok(r.kou.reading_romaji && r.kou.china.name && r.kou.china.pinyin && r.display.zh.title && r.display.romaji.title);
+    assert.match(r.kou.reading_romaji_ascii, /^[\x20-\x7e]+$/);
+  }
+});
 await t('2000〜2100 毎日のつじつま', () => {
   let prev = null;
   for (let ms = Date.UTC(2000, 0, 1); ms <= Date.UTC(2100, 11, 31); ms += 86400000) {

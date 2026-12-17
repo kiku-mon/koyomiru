@@ -18,6 +18,22 @@ const DEFAULT_TZ = 'Asia/Tokyo';
 const DAY = 86400000;
 
 const PHASE = { 1: ['初候', 'しょこう'], 2: ['次候', 'じこう'], 3: ['末候', 'まっこう'] };
+const PHASE_ROMAJI = { 1: 'Shokō', 2: 'Jikō', 3: 'Makkō' };
+const PHASE_ZH = { 1: ['一候', 'yī hòu'], 2: ['二候', 'èr hòu'], 3: ['三候', 'sān hòu'] };   // 中国での呼び方
+
+// v1.1（2026-12-17）中国語名・ピンイン・ローマ字を足した。表は index.html の NIJUSHISEKKI_INTL・SHICHIJUNI_KOU_INTL（写し）
+// 【権威】2026-12-17 きくモンさん「中国語で表記したら相手が自分に合わせてくれてるんだなって感じると思うし、ローマ字表記もあっても別にいいと思うね」
+const asciiOf = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');   // ō→o（長音記号が出せない機械向け）
+function sekkiIntl(name) {
+  const t = K.NIJUSHISEKKI_INTL[name];
+  if (!t) throw new Error('intl_missing ' + name);
+  return { name_zh: t.zh, name_zh_pinyin: t.pinyin, reading_romaji: t.romaji, reading_romaji_ascii: asciiOf(t.romaji) };
+}
+function kouIntl(sekki, order) {
+  const t = K.SHICHIJUNI_KOU_INTL.find((x) => x.sekki === sekki && x.order === order);
+  if (!t) throw new Error('intl_missing ' + sekki + order);
+  return t;
+}
 const MONTH_NAME = ['', '睦月', '如月', '弥生', '卯月', '皐月', '水無月', '文月', '葉月', '長月', '神無月', '霜月', '師走'];
 const MONTH_NAME_READING = ['', 'むつき', 'きさらぎ', 'やよい', 'うづき', 'さつき', 'みなづき', 'ふみづき', 'はづき', 'ながつき', 'かんなづき', 'しもつき', 'しわす'];
 const KANJI = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
@@ -81,6 +97,7 @@ export function koyomiDay(iso) {
   const nextDate = addDays(sekkiEnd, 1);
   const sNo = sekkiNumber(k.sekkiName);
   const lunarLabel = '旧暦' + (lu.leap ? '閏' : '') + kanjiNum(lu.month) + '月' + kanjiNum(lu.day) + '日';
+  const sI = sekkiIntl(k.sekkiName), kI = kouIntl(k.sekkiName, k.kouOrder), nI = sekkiIntl(nextName);
   const r = {
     date: iso,
     sekki: {
@@ -92,7 +109,11 @@ export function koyomiDay(iso) {
       start_time: sekkiTime(k.sekkiName, sekkiStart),
       end_date: sekkiEnd,
       day: k.sekkiDay,
-      days: k.sekkiTotalDays
+      days: k.sekkiTotalDays,
+      name_zh: sI.name_zh,
+      name_zh_pinyin: sI.name_zh_pinyin,
+      reading_romaji: sI.reading_romaji,
+      reading_romaji_ascii: sI.reading_romaji_ascii
     },
     kou: {
       number: (sNo - 1) * 3 + k.kouOrder,
@@ -104,7 +125,19 @@ export function koyomiDay(iso) {
       start_date: kouStart,
       end_date: kouEnd,
       day: k.dayInKou,
-      days: k.totalDays
+      days: k.totalDays,
+      phase_romaji: PHASE_ROMAJI[k.kouOrder],
+      reading_romaji: kI.romaji,
+      reading_romaji_ascii: asciiOf(kI.romaji),
+      // 中国の七十二候で、同じ節気・同じ順番に置かれている候（日本の候の訳ではない）
+      china: {
+        name: kI.zh,
+        pinyin: kI.pinyin,
+        sekki: sI.name_zh,
+        phase: PHASE_ZH[k.kouOrder][0],
+        phase_pinyin: PHASE_ZH[k.kouOrder][1],
+        label: sI.name_zh + PHASE_ZH[k.kouOrder][0] + ' ' + kI.zh
+      }
     },
     lunar: {
       year: lu.year,
@@ -122,12 +155,25 @@ export function koyomiDay(iso) {
       reading: K.getNijushiSekkiReading(nextName),
       date: nextDate,
       time: sekkiTime(nextName, nextDate),
-      days_until: diffDays(iso, nextDate)
+      days_until: diffDays(iso, nextDate),
+      name_zh: nI.name_zh,
+      name_zh_pinyin: nI.name_zh_pinyin,
+      reading_romaji: nI.reading_romaji,
+      reading_romaji_ascii: nI.reading_romaji_ascii
     },
     display: {
       title: k.name + '（' + k.reading + '）',
       subtitle: k.desc,
-      footnote: k.sekkiName + ' ' + PHASE[k.kouOrder][0] + '・' + lunarLabel
+      footnote: k.sekkiName + ' ' + PHASE[k.kouOrder][0] + '・' + lunarLabel,
+      // そのまま画面に出せる、中国語とローマ字の見出し
+      zh: {
+        title: kI.zh + '（' + kI.pinyin + '）',
+        subtitle: sI.name_zh + ' ' + PHASE_ZH[k.kouOrder][0] + '（' + sI.name_zh_pinyin + ' ' + PHASE_ZH[k.kouOrder][1] + '）'
+      },
+      romaji: {
+        title: kI.romaji,
+        subtitle: sI.reading_romaji + ', ' + PHASE_ROMAJI[k.kouOrder]
+      }
     }
   };
   if (cache.size > 5000) cache.clear();
