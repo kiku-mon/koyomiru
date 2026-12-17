@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.520 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.521 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.520';
+    const APP_VERSION = 'v0.99.521';
   const APP_LAST_UPDATED = '2026-12-17'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -10423,6 +10423,13 @@ function _showInviteWelcome() {
           <button id="adminUsagiBtn" onclick="loadAdminUsagiStats()" style="width:100%;padding:9px;background:transparent;border:1px solid #b04a6a;border-radius:8px;color:#f5a8c0;font-size:0.82em;cursor:pointer;margin-bottom:8px;">集計を見る</button>
           <div id="adminUsagiList" style="font-size:0.78em;color:#ccc;line-height:1.7;"></div>
         </div>
+        <!-- v0.99.521: 【権威】2026-12-16「誰がいつどのぐらい使ってどのぐらいまで進んだかっていうのを集計したい…占いみたいな感じで、そこら辺の集計の機能が管理者のところになかったよ。作ってください」
+             一問一答の資格ごと：使った人数・日ごとの回数・解いた数・進み具合（周・旗）。人ごとは名前・最後に使った日・解いた数・進み具合。メールアドレスは出さない -->
+        <div id="adminIchimonStatsArea" style="margin-top:14px;border-top:1px solid #333;padding-top:14px;">
+          <div style="font-size:0.82em;font-weight:700;color:#9ad0ff;margin-bottom:8px;">📚 一問一答の利用</div>
+          <button id="adminIchimonBtn" onclick="loadAdminIchimonStats()" style="width:100%;padding:9px;background:transparent;border:1px solid #4a7fb5;border-radius:8px;color:#9ad0ff;font-size:0.82em;cursor:pointer;margin-bottom:8px;">集計を見る</button>
+          <div id="adminIchimonList" style="font-size:0.78em;color:#ccc;line-height:1.7;"></div>
+        </div>
         <!-- v0.99.337: 【権威】2026-12-08「管理者画面で、恋うさと同じく、だれがどのくらいやってくれたかを集計したい」「なまえもだす」。
              みんなの数（ログインなしも含む・日ごと）と、会員の進み具合（名前・段・日付。稽古で書いた文章は読まない） -->
         <div id="adminKaguraStatsArea" style="margin-top:14px;border-top:1px solid #333;padding-top:14px;">
@@ -16050,6 +16057,55 @@ function loadAdminUsagiStats() {
   }).catch(function() { box.textContent = '読み込めませんでした'; });
 }
 window.loadAdminUsagiStats = loadAdminUsagiStats; window.koyomiUsagiStatsHtml = koyomiUsagiStatsHtml;
+// v0.99.521: 管理者：一問一答の利用（資格ごと）。数えるのは DB（koyomiru_admin_ichimon_stats）、画面は描くだけ。メールアドレスは受け取らない・出さない
+//   周・旗はアプリと同じ数え方（周＝いちばん解いた回数の少ない問題の回数＋1、旗＝その周で教科の問題を全部1回解いた教科）
+function koyomiIchimonAdminStatsHtml(j) {
+  var e = (typeof _escapeHtml === 'function') ? _escapeHtml : function(x) { return String(x); };
+  var decks = (j && j.decks) || [];
+  if (!decks.length) return '<div>まだ、だれも解いていません。</div>';
+  var DK = (typeof KOYOMI_KAKOMON_DECKS !== 'undefined') ? KOYOMI_KAKOMON_DECKS : {}, order = Object.keys(DK);
+  decks = decks.slice().sort(function(a, b) { var x = order.indexOf(a.deck), y = order.indexOf(b.deck); return (x < 0 ? 99 : x) - (y < 0 ? 99 : y); });
+  var md = function(d) { return String(d || '').slice(5).replace('-', '/'); };
+  return decks.map(function(d) {
+    var info = DK[d.deck] || {}, title = (info.icon || '📚') + ' ' + (info.name || info.label || d.deck);
+    var dl = d.daily || [], mx = Math.max.apply(null, dl.map(function(x) { return +x.answered || 0; }).concat([1]));
+    var h = '<div data-ichimon-deck="' + e(d.deck) + '" style="margin:0 0 12px;padding:8px 10px;border:1px solid #2c3650;border-radius:10px;">' +
+      '<div style="color:#fff;font-weight:700;">' + e(title) + ' <span style="color:#999;font-weight:400;">' + (+d.questions || 0) + '問・' + (+d.faces || 0) + '教科</span></div>' +
+      '<table style="width:100%;border-collapse:collapse;text-align:right;margin:4px 0;"><tr style="color:#999;"><td></td><td>使った人</td><td>解いた数</td><td>正答率</td></tr>' +
+      '<tr><td style="text-align:left;">7日</td><td><b style="color:#fff;">' + (+d.users_7d || 0) + '</b></td><td>' + (+d.answered_7d || 0) + '</td><td></td></tr>' +
+      '<tr><td style="text-align:left;">合計</td><td><b style="color:#fff;">' + (+d.users || 0) + '</b></td><td>' + (+d.answered || 0) + '</td><td>' + (d.answered ? Math.round((+d.ok || 0) * 100 / d.answered) + '%' : '') + '</td></tr></table>' +
+      '<div style="display:flex;align-items:flex-end;height:36px;gap:1px;" title="日ごとの解いた数（' + dl.length + '日）">' + dl.map(function(x) {
+        var hh = Math.round((+x.answered || 0) * 32 / mx);
+        return '<div title="' + e(x.day) + '：' + (+x.users || 0) + '人・' + (+x.answered || 0) + '問" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;">' + (hh ? '<div style="height:' + hh + 'px;background:#5b8def;border-radius:1px;"></div>' : '') + '</div>';
+      }).join('') + '</div>' +
+      (dl.length ? '<div style="display:flex;justify-content:space-between;font-size:0.85em;color:#777;"><span>' + md(dl[0].day) + '</span><span>日ごとの解いた数</span><span>' + md(dl[dl.length - 1].day) + '</span></div>' : '');
+    var pp = d.people || [];
+    h += '<div style="color:#fff;margin:6px 0 2px;">人ごと（' + pp.length + '人）</div>';
+    if (!pp.length) h += '<div>まだ、だれも解いていません。</div>';
+    pp.forEach(function(p) {
+      var q = +d.questions || 0, seen = +p.seen || 0, pct = q ? Math.floor(seen * 100 / q) : 0;
+      h += '<div data-ichimon-person style="margin:3px 0;padding-bottom:3px;border-bottom:1px solid rgba(255,255,255,0.06);">' +
+        '<div style="display:flex;gap:6px;"><span style="flex:1;color:#e6e6e6;">' + e(p.name || '名前なし') + (p.mine ? '（自分）' : '') + '</span>' +
+        '<span style="flex:0 0 auto;">' + (+p.answered || 0) + '問' + (p.answered_7d ? '（7日 ' + p.answered_7d + '）' : '') + '</span>' +
+        '<span style="flex:0 0 3.2em;text-align:right;opacity:0.8;">' + md(p.last) + '</span></div>' +
+        '<div style="display:flex;align-items:center;gap:6px;color:#9aa6b8;"><span style="flex:0 0 auto;">' + (+p.lap || 1) + '周目・🚩' + (+p.flags || 0) + '/' + (+d.faces || 0) + '</span>' +
+        '<span style="flex:1;height:7px;background:#2a2a40;border-radius:4px;overflow:hidden;"><i style="display:block;height:100%;width:' + pct + '%;background:#7ee0a1;"></i></span>' +
+        '<span style="flex:0 0 auto;">この周 ' + seen + '/' + q + '</span></div>' +
+        '<div style="color:#777;">' + md(p.first) + 'から・' + (+p.days || 0) + '日・見た問題 ' + (+p.touched || 0) + '・正答率 ' + (p.answered ? Math.round((+p.ok || 0) * 100 / p.answered) : 0) + '%</div></div>';
+    });
+    return h + '</div>';
+  }).join('') + '<div style="opacity:0.7;">周＝いちばん解いた回数の少ない問題の回数＋1。🚩＝この周で教科の問題を全部1回解いた教科。' + e((j && j.generated_at) || '') + ' 時点。</div>';
+}
+function loadAdminIchimonStats() {
+  var box = document.getElementById('adminIchimonList'); if (!box) return;
+  if (!window.supabaseClient) { box.textContent = 'つながっていません'; return; }
+  box.textContent = '読み込み中…';
+  window.supabaseClient.rpc('koyomiru_admin_ichimon_stats', { p_days: 30 }).then(function(r) {
+    if (r.error) { box.textContent = '読み込めませんでした'; return; }
+    box.innerHTML = koyomiIchimonAdminStatsHtml(r.data);
+  }).catch(function() { box.textContent = '読み込めませんでした'; });
+}
+window.loadAdminIchimonStats = loadAdminIchimonStats; window.koyomiIchimonAdminStatsHtml = koyomiIchimonAdminStatsHtml;
 // v0.99.337: 管理者：共感神楽の利用（みんなの数は日ごと・段ごと。会員は名前と進み具合）
 var KOYOMI_KAGURA_SINCE = '2026-12-08';   // みんなの数を数え始めた日
 var KOYOMI_KAGURA_DAN = ['一段','二段（ありがとう）','三段（ごめん）','四段','五段（ありがとう）','六段','七段（ごめん）','八段（ありがとう）','九段','十段','十一段','十二段','十三段（卒業試験）'];
@@ -56187,6 +56243,21 @@ function _getVisitorId() {
   } catch(e) { return null; }
 }
 
+// v0.99.521【権威】2026-12-16 きくモンさん「機械が来たって出せばいいじゃん…機械の巡回とかそういう風に出せばいいじゃん」「消さずに足して進めて」
+//   機械の見分けに使う印を、訪問の記録に添える（記録は消さない。人の数から外すのは集計のとき）。
+//   tz＝端末の時間帯の名前（日本時間でない1回きりの端末を見分ける）、is_bot＝端末が自分で機械と名乗った（自動操作・巡回の名乗り）
+function _koyomiVisitMachineHint(nav) {
+  var n = nav || {}, ua = String(n.userAgent || '');
+  if (n.webdriver === true) return '自動操作';
+  if (/cubot/i.test(ua)) return '';   // 「CUBOT」はスマホの名前（機械ではない）
+  if (/(bot|crawler|spider|slurp)[\/ ;)_-]|headlesschrome|lighthouse|facebookexternalhit|embedly|bingpreview|google-inspectiontool/i.test(ua)) return '巡回の名乗り';
+  return '';
+}
+function _koyomiVisitTimeZone() {
+  try { return String((Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || '').slice(0, 64); } catch (e) { return ''; }
+}
+window._koyomiVisitMachineHint = _koyomiVisitMachineHint;
+
 async function _recordVisit() {
   try {
     if (!window.supabaseClient) return;
@@ -56221,9 +56292,13 @@ async function _recordVisit() {
     var isFirst = !localStorage.getItem(_KOYOMIRU_FIRST_KEY);
     if (isFirst) localStorage.setItem(_KOYOMIRU_FIRST_KEY, visitDate);
 
+    var _botWhy = _koyomiVisitMachineHint(window.navigator);   // v0.99.521
     var payload = {
       visitor_id:   visitorId,
       visit_date:   visitDate,
+      tz:           _koyomiVisitTimeZone() || null,
+      is_bot:       !!_botWhy,
+      bot_reason:   _botWhy || null,
       source:       _getVisitSource(),
       is_first:     isFirst,
       is_logged_in: !!window._cloudIsLoggedIn,
@@ -58964,6 +59039,8 @@ function _buildVisitOverview(detailRows, summaryRows, currentVersion, todayYmd) 
   var rows = Array.isArray(detailRows) ? detailRows : [];
   var people = Array.isArray(summaryRows) ? summaryRows : [];
   var isMachine = function(visitor) { return String(visitor || '').indexOf('v-') === 0; };
+  // v0.99.521: DB の見分け（is_machine：日本時間でない1回きり・名乗り・古い仕組み）も機械として数える
+  var isMachineRow = function(x) { return !!(x && x.is_machine === true) || isMachine(x && x.visitor); };
   var ymdShift = function(ymd, days) {
     var p = String(ymd).split('-'); var dt = new Date(+p[0], +p[1] - 1, +p[2] + days);
     return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
@@ -58997,7 +59074,7 @@ function _buildVisitOverview(detailRows, summaryRows, currentVersion, todayYmd) 
   var thisWeek = {}, prevWeek = {}, perDay = {}, sources = {}, machineVisits = 0;
   rows.forEach(function(x) {
     if (!x || x.is_dev) return;
-    if (isMachine(x.visitor)) { machineVisits++; return; }
+    if (isMachineRow(x)) { machineVisits++; return; }
     var day = String(x.visit_day || x.visit_date || x.visited_at || '').slice(0, 10);
     if (!day) return;
     var k = personKey(x);
@@ -59045,7 +59122,7 @@ function _buildVisitOverview(detailRows, summaryRows, currentVersion, todayYmd) 
       var day = String(x.visit_day || x.visit_date || x.visited_at || '').slice(0, 10);
       if (day !== ymd) return;
       if (x.is_dev) { selfCount++; return; }
-      if (isMachine(x.visitor)) { machineCount++; return; }
+      if (isMachineRow(x)) { machineCount++; return; }
       var w = whoOf(x);
       list.push({ time: timeOf(x), who: w.name, named: w.named, source: SOURCE_LABELS[x.source] || x.source || '直接',
         isFirst: !!x.is_first, loggedIn: !!x.is_logged_in,
@@ -59151,10 +59228,81 @@ function _renderVisitOverviewHtml(o, opts) {
       return '<div style="font-size:0.8em;color:#c9d3e3;padding:2px 0;">' + (i + 1) + '. ' + esc(o.nameOf(pr)) + '　<span style="color:#7a8494;">' + pr.visits + '回' + (pr.daysSince !== null ? '・' + (pr.daysSince === 0 ? '今日' : pr.daysSince + '日前') : '') + '</span></div>';
     }).join('') : '<div style="font-size:0.78em;color:#7a8494;">まだいません</div>') +
     '<div style="margin-top:12px;font-size:0.78em;color:#9aa6b8;">どこから来たか（14日）：' + (srcLine || 'なし') + '</div>' +
-    (showMachine && o.machineVisits ? '<div style="margin-top:4px;font-size:0.72em;color:#7a8494;">機械とみられる訪問 ' + o.machineVisits + '件は、人数から除いています（検索サイトの巡回や、LINE・XでURLを貼ったときに中身を読みに来るリンクのプレビューなど。一度もログインせず、二度と来ないもの）</div>' : '') +
+    (showMachine && o.machineVisits ? '<div style="margin-top:4px;font-size:0.72em;color:#7a8494;">機械の巡回 ' + o.machineVisits + '件は、人の数から外して、上の「🤖 機械の巡回」に別に出しています（検索サイトの巡回や、LINE・XでURLを貼ったときに中身を読みに来るリンクの見本づくりなど）</div>' : '') +
   '</div>';
 }
 window._renderVisitOverviewHtml = _renderVisitOverviewHtml;
+
+// ===== v0.99.521: 訪問の30日のまとめ（人と機械を分けて数える） =====
+// 【権威】2026-12-16 きくモンさん「正しい集計できてるかどうか、全体の集計システムも集計の体系も見直して」
+//   「うまくまとめる案とか円グラフとか…提案して実装して」「機械が来たって出せばいいじゃん…機械の巡回とかそういう風に出せばいい」
+//   数えるのは DB（koyomiru_admin_visit_overview）。画面は受け取って描くだけ。機械は隠さず、人の数とは別に数と一覧を出す
+//   流れ：来た人 → ログインした人 → 使い続けている人（ログインして、2週以上来た人）。円：はじめて来たときの経路（人ごと）
+var KOYOMI_VISIT_SOURCE_JA = { invite: '招待', viewonly: '見るだけ', direct: '直接', line: 'LINE', homescreen: 'ホーム画面', x: 'X', discord: 'Discord',
+  mailmagazine: 'メルマガ', note: 'note', blog: 'ブログ', 'chatgpt.com': 'ChatGPT', other: 'その他' };
+var KOYOMI_VISIT_MACHINE_WHY = {
+  '日本時間でない': '海外の時刻の端末が1回だけ来て、ログインもしていないもの（検索サイトや、Xなどがリンクの見本を作りに来るもの）',
+  '古い仕組み': '暗号の乱数が使えない古い仕組みの端末（巡回やリンクの見本づくり）',
+  '巡回の名乗り': '自分で「巡回の機械」と名乗って来たもの',
+  '自動操作': '自動で操作されているブラウザ',
+  '名乗り': '自分で機械と名乗って来たもの'
+};
+function koyomiVisitSummaryHtml(j) {
+  var esc = function(x) { return (typeof _escapeHtml === 'function') ? _escapeHtml(String(x == null ? '' : x)) : String(x == null ? '' : x); };
+  j = j || {};
+  var f = j.funnel || {}, t = j.totals || {}, m = j.machine || {}, days = j.days || 30;
+  var came = +f.came || 0, pc = function(n) { return came ? Math.round((+n || 0) * 100 / came) : 0; };
+  var bar = function(label, n, sub, col) {
+    return '<div style="margin:4px 0;"><div style="display:flex;justify-content:space-between;font-size:0.85em;"><span style="color:#e6edf7;">' + label +
+      '</span><span><b style="color:#fff;">' + (+n || 0) + '人</b> <span style="color:#7a8494;">' + pc(n) + '%</span></span></div>' +
+      '<div style="height:12px;background:#1b2233;border-radius:6px;overflow:hidden;"><i style="display:block;height:100%;width:' + Math.max(pc(n), n ? 2 : 0) + '%;background:' + col + ';"></i></div>' +
+      (sub ? '<div style="font-size:0.72em;color:#7a8494;">' + sub + '</div>' : '') + '</div>';
+  };
+  var h = '<div data-visit-summary style="margin-bottom:14px;padding:10px;border:1px solid #2c3650;border-radius:12px;background:#141a28;">' +
+    '<div style="font-size:0.95em;font-weight:700;color:#8ec5ff;margin-bottom:6px;">🧭 ' + days + '日のまとめ <span style="font-size:0.78em;color:#7a8494;font-weight:400;">人と機械を分けて数えています（自分は除く）</span></div>';
+  // 流れ図
+  h += '<div style="font-size:0.85em;font-weight:700;color:#e6edf7;margin:4px 0;">来た → ログイン → 使い続ける</div>' +
+    bar('来た人', came, '端末ごと（ログインした人は1人にまとめる）', '#5b8def') +
+    bar('ログインした人', f.logged_in, '', '#7ee0a1') +
+    bar('使い続けている人', f.kept, 'ログインして、2週以上来た人', '#f0c674') +
+    '<div style="font-size:0.75em;color:#9aa6b8;margin-top:4px;">1回だけ来て戻っていない人 ' + (+f.once || 0) + '人・2日以上来た人 ' + (+f.came_again || 0) + '人</div>' +
+    '<div style="font-size:0.75em;color:#9aa6b8;">アカウント ' + (+t.accounts || 0) + '・今までに来た人 ' + (+t.people_all || 0) + '人</div>';
+  // 円グラフ（はじめて来たときの経路）
+  var src = j.sources || {}, keys = Object.keys(src).filter(function(k) { return +src[k] > 0; }).sort(function(a, b) { return src[b] - src[a]; });
+  var tot = keys.reduce(function(a, k) { return a + (+src[k] || 0); }, 0);
+  var COLS = ['#5b8def', '#7ee0a1', '#f0c674', '#e0638a', '#b48ef0', '#5fd0d0', '#e0a050', '#9aa6b8', '#c9d36a', '#f08a6a', '#8aa0c8', '#d0a0d0'];
+  h += '<div style="font-size:0.85em;font-weight:700;color:#e6edf7;margin:10px 0 4px;">どこから来たか（人ごと・はじめて来たとき）</div>';
+  if (!tot) h += '<div style="font-size:0.78em;color:#7a8494;">まだいません</div>';
+  else {
+    var R = 15.9155, C = 100, off = 0, segs = '';
+    keys.forEach(function(k, i) { var len = src[k] * C / tot;
+      segs += '<circle r="' + R + '" cx="21" cy="21" fill="none" stroke="' + COLS[i % COLS.length] + '" stroke-width="7" stroke-dasharray="' + len.toFixed(2) + ' ' + (C - len).toFixed(2) + '" stroke-dashoffset="' + (25 - off).toFixed(2) + '"><title>' + esc(KOYOMI_VISIT_SOURCE_JA[k] || k) + ' ' + src[k] + '人</title></circle>';
+      off += len; });
+    h += '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><svg data-visit-pie viewBox="0 0 42 42" style="width:110px;height:110px;flex:0 0 auto;" role="img" aria-label="どこから来たか">' + segs +
+      '<text x="21" y="22.5" text-anchor="middle" font-size="5" fill="#e6edf7">' + tot + '人</text></svg><div style="flex:1;min-width:120px;font-size:0.8em;line-height:1.7;">' +
+      keys.map(function(k, i) { return '<div><span style="color:' + COLS[i % COLS.length] + ';">●</span> ' + esc(KOYOMI_VISIT_SOURCE_JA[k] || k) + ' ' + src[k] + '人 <span style="color:#7a8494;">' + Math.round(src[k] * 100 / tot) + '%</span></div>'; }).join('') + '</div></div>';
+  }
+  // 日ごと（人と機械）
+  var dl = j.daily || [], mx = Math.max.apply(null, dl.map(function(d) { return (+d.people || 0) + (+d.machine || 0); }).concat([1]));
+  h += '<div style="font-size:0.85em;font-weight:700;color:#e6edf7;margin:10px 0 2px;">日ごと <span style="font-size:0.85em;font-weight:400;color:#9aa6b8;"><span style="color:#5b8def;">■</span>人 <span style="color:#6b7385;">■</span>機械</span></div>' +
+    '<div style="display:flex;align-items:flex-end;height:64px;gap:1px;">' + dl.map(function(d) {
+      var hp = Math.round((+d.people || 0) * 56 / mx), hm = Math.round((+d.machine || 0) * 56 / mx);
+      return '<div title="' + esc(d.day) + '　人 ' + (+d.people || 0) + '（はじめて ' + (+d.fresh || 0) + '）・機械 ' + (+d.machine || 0) + '" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;">' +
+        (hm ? '<div style="height:' + hm + 'px;background:#6b7385;border-radius:1px;"></div>' : '') + (hp ? '<div style="height:' + hp + 'px;background:#5b8def;border-radius:1px;"></div>' : '') + '</div>';
+    }).join('') + '</div>' +
+    (dl.length ? '<div style="display:flex;justify-content:space-between;font-size:0.65em;color:#7a8494;"><span>' + esc(String(dl[0].day).slice(5).replace('-', '/')) + '</span><span>' + esc(String(dl[dl.length - 1].day).slice(5).replace('-', '/')) + '</span></div>' : '');
+  // 機械の巡回
+  var mv = +t.machine_visits || 0, br = m.by_reason || {}, rc = m.recent || [];
+  h += '<div data-visit-machine style="margin-top:10px;padding-top:8px;border-top:1px solid #2c3650;"><div style="font-size:0.9em;font-weight:700;color:#c9d3e3;">🤖 機械の巡回 <b style="color:#fff;">' + mv + '件</b>' +
+    ' <span style="font-size:0.8em;font-weight:400;color:#7a8494;">（' + days + '日・今までに ' + (+t.machine_all || 0) + '件）人の数には入れていません</span></div>' +
+    Object.keys(br).sort(function(a, b) { return br[b] - br[a]; }).map(function(k) {
+      return '<div style="font-size:0.78em;color:#9aa6b8;margin-top:2px;">・' + esc(k) + ' ' + br[k] + '件：' + esc(KOYOMI_VISIT_MACHINE_WHY[k] || '') + '</div>'; }).join('') +
+    (rc.length ? '<details style="margin-top:4px;"><summary style="cursor:pointer;font-size:0.8em;color:#8ec5ff;">来た機械の一覧（新しい順 ' + rc.length + '件）</summary>' +
+      rc.map(function(x) { return '<div data-visit-machine-row style="display:flex;gap:6px;font-size:0.76em;color:#9aa6b8;padding:2px 0;border-bottom:1px solid #222b3d;"><span style="min-width:6.5em;">' + esc(x.at) + '</span><span style="flex:1;">' + esc(x.reason || '') + '</span><span>' + esc(KOYOMI_VISIT_SOURCE_JA[x.source] || x.source || '') + '</span>' + (x.tz ? '<span>' + esc(x.tz) + '</span>' : '') + '</div>'; }).join('') + '</details>' : '') +
+    '</div>';
+  return h + '<div style="font-size:0.68em;color:#6b7385;margin-top:6px;">' + esc(j.generated_at || '') + ' 時点</div></div>';
+}
+window.koyomiVisitSummaryHtml = koyomiVisitSummaryHtml;
 
 async function loadAdminVisitStats() {
   var listEl = document.getElementById('adminVisitStatsList');
@@ -59245,7 +59393,9 @@ async function loadAdminVisitStats() {
                 if (v && v.uid && v.display_name) _nameByUid[v.uid] = v.display_name;
               });
             } catch (eN) {}
-            var dr = await rpcWithTimeout('koyomiru_visit_detail', { p_days: 14 });
+            // v0.99.521: 機械かどうかの印つきの明細（v2）。まだ無い・失敗したときは今までの明細
+            var dr = await rpcWithTimeout('koyomiru_visit_detail_v2', { p_days: 14 });
+            if (!dr || dr.error) dr = await rpcWithTimeout('koyomiru_visit_detail', { p_days: 14 });
             window._visitDetailRows = (dr && !dr.error && dr.data) ? dr.data : [];
         if (dr && !dr.error && dr.data && dr.data.length > 0) {
           var _fmt = function(iso) {
@@ -59549,6 +59699,15 @@ async function loadAdminVisitStats() {
         listEl.appendChild(_ovBox.firstChild);
         listEl.appendChild(_details);
       } catch (eOv) { console.warn('[訪問] まとめの作成に失敗:', eOv && eOv.message); }
+      // v0.99.521: いちばん上に「30日のまとめ」（来た→ログイン→使い続ける の流れ・どこから来たか・機械の巡回）
+      try {
+        var _vsr = await rpcWithTimeout('koyomiru_admin_visit_overview', { p_days: 30 });
+        if (_vsr && !_vsr.error && _vsr.data) {
+          var _vsb = document.createElement('div');
+          _vsb.innerHTML = koyomiVisitSummaryHtml(_vsr.data);
+          if (_vsb.firstChild) listEl.insertBefore(_vsb.firstChild, listEl.firstChild);
+        }
+      } catch (eVs) { console.warn('[訪問] 30日のまとめの作成に失敗:', eVs && eVs.message); }
     }
   } catch(e) {
     listEl.innerHTML = '<span style="color:#ff9a9a;">取得に失敗しました</span>';
@@ -112473,6 +112632,36 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          try { _koyomiDeepStore().removeItem(KOYOMI_DEEP_PENDING_KEY); } catch (e) {}
        }
        _x.length === 0 ? ok('ST-853: koyomiru.com/#ichimon で一問一答、#one でこよみるONEが開く。ログインしていなければログインのあとに開く（1回だけ）') : ng('ST-853: 直接開くリンクが違う', _x.join(' / '));
+     })();
+     // ===== ST-863: 集計の見直し（機械の巡回を別に出す・30日のまとめ・一問一答の利用）（v0.99.521） =====
+     (function() {
+       var _x = [];
+       try {
+         var H = window._koyomiVisitMachineHint;
+         if (H({ webdriver: true, userAgent: 'Mozilla/5.0' }) === '') _x.push('webdriver');
+         if (H({ userAgent: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' }) === '') _x.push('googlebot');
+         if (H({ userAgent: 'Twitterbot/1.0' }) === '') _x.push('twitterbot');
+         if (H({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' }) !== '') _x.push('iphone');
+         if (H({ userAgent: 'Mozilla/5.0 (Linux; Android 10; CUBOT X19) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36' }) !== '') _x.push('cubot');
+         // DB の印（is_machine）が付いた行は、人の数に入れず機械として数える
+         var _ov = _buildVisitOverview([
+           { visit_day: '2026-12-16', visitor: 'aaaa1111', uid: 'u1', source: 'x' },
+           { visit_day: '2026-12-16', visitor: 'bbbb2222', uid: '', source: 'direct', is_machine: true },
+           { visit_day: '2026-12-16', visitor: 'v-oldbot', uid: '', source: 'direct' }
+         ], [], 'v0', '2026-12-16');
+         if (_ov.machineVisits !== 2 || _ov.today.visits.length !== 1 || _ov.today.machineCount !== 2) _x.push('overview:' + _ov.machineVisits + '/' + _ov.today.visits.length);
+         var _sm = koyomiVisitSummaryHtml({ days: 30, funnel: { came: 50, logged_in: 8, kept: 5, once: 40, came_again: 10 }, totals: { accounts: 19, people_all: 150, machine_all: 100, machine_visits: 45 },
+           sources: { direct: 30, x: 5 }, daily: [{ day: '2026-12-16', people: 3, fresh: 1, machine: 2 }],
+           machine: { by_reason: { '日本時間でない': 40, '古い仕組み': 5 }, recent: [{ at: '12/16 14:01', reason: '日本時間でない', source: 'direct', tz: 'America/New_York' }] } });
+         if (!/🤖 機械の巡回/.test(_sm) || !/45件/.test(_sm) || !/data-visit-machine-row/.test(_sm)) _x.push('machine-block');
+         if (!/data-visit-pie/.test(_sm) || !/使い続けている人/.test(_sm) || !/ログインした人/.test(_sm)) _x.push('funnel-pie');
+         var _ic = koyomiIchimonAdminStatsHtml({ decks: [{ deck: 'fp2', questions: 10, faces: 2, users: 1, users_7d: 1, answered: 12, answered_7d: 12, ok: 9,
+           daily: [{ day: '2026-12-16', users: 1, answered: 12 }], people: [{ name: 'テスト人', email: 'st863@example.com', mine: false, first: '2026-12-15', last: '2026-12-16', answered: 12, answered_7d: 12, ok: 9, days: 2, touched: 10, lap: 2, seen: 4, flags: 1 }] }] });
+         if (!/テスト人/.test(_ic) || !/2周目/.test(_ic) || !/🚩1\/2/.test(_ic) || !/この周 4\/10/.test(_ic)) _x.push('ichimon');
+         if (/@|example\.com/.test(_ic)) _x.push('email-shown');
+         if (!document.getElementById('adminIchimonList') || typeof window.loadAdminIchimonStats !== 'function') _x.push('admin-area');
+       } catch (e) { _x.push('例外:' + e.message); }
+       _x.length === 0 ? ok('ST-863: 機械の巡回は人の数に入れず別に出す・30日のまとめ（流れと円グラフ）・管理者の一問一答の利用（メールは出さない）') : ng('ST-863: 集計の見直し', _x.join(' / '));
      })();
      // ===== APAG LAUNCH SEQUENCE =====
      // v0.48.23: 【権威】2026-09-29、最高峰会議①。この目印より前が普通のテスト（新しいテストは目印の直前に足す）。
