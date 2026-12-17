@@ -4,8 +4,12 @@
 
 - 本番：`https://xycuxzvejevyylwmkwsk.supabase.co/functions/v1/koyomi-api/v1/day?date=YYYY-MM-DD`
 - 鍵：`X-API-Key` ヘッダー。鍵はDBにハッシュだけ置く（表 `koyomiru_api_keys`）
-- 鍵を出す：SQL Editor で `select koyomiru_api_issue_key('名前');`（鍵は1回だけ表示）
-- 鍵を止める：`select koyomiru_api_revoke_key('kym_xxxxxxxx');`
+- 鍵を出す・止める・使われた回数（v0.99.523〜）：こよみるの「🧑‍💻 開発者」画面（アカウントのメニュー／設定の分類。だれでも開ける）。
+  ログインした人は自分の鍵を出せる：有効な鍵は1人2本まで・新しく出すのは1日5本まで・上限は1分60回／1日1,000回で固定（無料）。
+  運営は本数の制限なし・上限を指定できる（指定なしは1日1万回）・全員の鍵を見て、どれでも止められる。
+  中身は DB の `koyomiru_dev_api_keys()`・`koyomiru_dev_api_issue_key(使い道, メモ[, 1分, 1日])`・`koyomiru_dev_api_revoke_key('kym_xxxxxxxx')`。
+  どれもログイン必須（匿名ログインは不可）。本人の鍵（`owner_id`）だけ返す・止める。表は RLS あり・ポリシーなし（直接は読めない）
+- SQL Editor から出すとき：`select koyomiru_api_issue_key('名前');`（鍵は1回だけ表示）／止める：`select koyomiru_api_revoke_key('kym_xxxxxxxx');`
 - 全部止める：Supabaseの秘密 `KOYOMI_API_MODE=closed`
 - デプロイ：verify_jwt を切る（鍵は自前で確かめる）
 
