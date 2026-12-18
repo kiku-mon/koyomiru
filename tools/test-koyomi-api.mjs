@@ -88,12 +88,13 @@ await t('はしの日付が計算できる', () => { A.koyomiDay('1900-01-01'); 
 
 // ---- HTTP ----
 const keys = { good: { ok: true, limit_min: 60, remaining_min: 59, reset_min_sec: 30, limit_day: 10000, remaining_day: 9999, reset_day_sec: 3600 } };
-let mode = 'open', checks = 0, fail = false;
+let mode = 'open', checks = 0, fail = false, lastOrigin = null;
 const H = A.createHandler({
   mode: () => mode,
   now: () => Date.UTC(2026, 11, 17, 3, 0),   // 日本時間 12:00、ロサンゼルスは 12/16
-  checkKey: async (h) => {
-    checks++; if (fail) throw new Error('db down');
+  checkKey: async (h, origin) => {
+    checks++; lastOrigin = origin; if (fail) throw new Error('db down');
+    if (h === await A.sha256Hex('kym_site')) return origin === 'https://ok.example' ? keys.good : { ok: false, code: 'origin_not_allowed' };
     if (h === await A.sha256Hex('kym_good')) return keys.good;
     if (h === await A.sha256Hex('kym_revoked')) return { ok: false, code: 'key_revoked' };
     if (h === await A.sha256Hex('kym_limited')) return { ok: false, code: 'rate_limited', limit_min: 3, remaining_min: 0, reset_min_sec: 12, limit_day: 100, remaining_day: 90, reset_day_sec: 999 };
@@ -101,8 +102,8 @@ const H = A.createHandler({
     return { ok: false, code: 'invalid_api_key' };
   }
 });
-const call = async (path, key, method = 'GET', bearer = false) => {
-  const headers = key ? (bearer ? { authorization: 'Bearer ' + key } : { 'x-api-key': key }) : {};
+const call = async (path, key, method = 'GET', bearer = false, extra = {}) => {
+  const headers = Object.assign(key ? (bearer ? { authorization: 'Bearer ' + key } : { 'x-api-key': key }) : {}, extra);
   const r = await H(new Request('https://ref.supabase.co/koyomi-api' + path, { method, headers }));
   const tx = await r.text(); return { s: r.status, h: r.headers, j: tx ? JSON.parse(tx) : null };
 };
@@ -142,6 +143,26 @@ await t('ない道 404・POST 405・OPTIONS 204', async () => {
   isErr(await call('/v1/day', 'kym_good', 'POST'), 405, 'method_not_allowed');
   const o = await H(new Request('https://ref.supabase.co/koyomi-api/v1/day', { method: 'OPTIONS' })); assert.equal(o.status, 204); assert.match(o.headers.get('access-control-allow-headers'), /X-API-Key/);
 });
+// v0.99.524 使えるサイト（Origin／Referer）
+await t('呼んできたサイトの読み方', () => {
+  assert.equal(A.requestOrigin({ origin: 'https://ok.example' }), 'https://ok.example');
+  assert.equal(A.requestOrigin({ referer: 'https://ok.example:8443/a/b?c=1#d' }), 'https://ok.example:8443');
+  assert.equal(A.requestOrigin({ origin: 'null', referer: 'https://ok.example/x' }), 'https://ok.example');
+  assert.equal(A.requestOrigin({ origin: 'null' }), '');
+  assert.equal(A.requestOrigin({ referer: 'javascript:alert(1)' }), '');
+  assert.equal(A.requestOrigin({ referer: 'not a url' }), '');
+  assert.equal(A.requestOrigin({}), '');
+  assert.equal(A.requestOrigin(new Headers({ Origin: 'http://localhost:5173' })), 'http://localhost:5173');
+});
+await t('使えるサイトの鍵：登録したサイトからは 200', async () => {
+  const r = await call('/v1/day?date=2026-12-17', 'kym_site', 'GET', false, { origin: 'https://ok.example' }); assert.equal(r.s, 200); assert.equal(lastOrigin, 'https://ok.example');
+  assert.equal((await call('/v1/day?date=2026-12-17', 'kym_site', 'GET', false, { referer: 'https://ok.example/page' })).s, 200);
+});
+await t('使えるサイトの鍵：ほかのサイト・サイト不明は 403', async () => {
+  isErr(await call('/v1/day?date=2026-12-17', 'kym_site', 'GET', false, { origin: 'https://evil.example' }), 403, 'origin_not_allowed');
+  isErr(await call('/v1/day?date=2026-12-17', 'kym_site'), 403, 'origin_not_allowed'); assert.equal(lastOrigin, '');
+});
+await t('サイト制限のない鍵は、サイトが無くても 200', async () => assert.equal((await call('/v1/day?date=2026-12-17', 'kym_good')).s, 200));
 await t('health は鍵なしで 200', async () => { const r = await call('/v1/health'); assert.equal(r.s, 200); assert.equal(r.j.status, 'ok'); });
 await t('DB が落ちたら 503', async () => { fail = true; const r = await call('/v1/day', 'kym_good'); fail = false; isErr(r, 503, 'service_unavailable'); });
 await t('止めるスイッチ 503', async () => { mode = 'closed'; isErr(await call('/v1/day', 'kym_good'), 503, 'service_unavailable'); isErr(await call('/v1/health'), 503, 'service_unavailable'); mode = 'open'; });

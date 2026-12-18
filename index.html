@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.523 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.524 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,8 +302,8 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.523';
-  const APP_LAST_UPDATED = '2026-12-17'; // ★ バージョン更新時は必ずセットで更新
+    const APP_VERSION = 'v0.99.524';
+  const APP_LAST_UPDATED = '2026-12-18'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
     // DOMContentLoaded の中に書いていたため、旗が立つのはページ読み込みが
@@ -16233,7 +16233,9 @@ var KOYOMI_DEV_ISSUE_ERRORS = {
   limits_admin_only: '上限を変えられるのは運営だけです',
   bad_per_minute: '1分の上限は1〜6000回で入れてください',
   bad_per_day: '1日の上限は1〜1000万回で入れてください',
-  bad_prefix: '止める鍵が分かりませんでした'
+  bad_prefix: '止める鍵が分かりませんでした',
+  bad_site: 'サイトの書き方が正しくありません（例：example.com／*.example.com／localhost:3000）',   // v0.99.524
+  too_many_sites: '使えるサイトは、1本の鍵に10件までです'   // v0.99.524
 };
 // 画面の言葉に直す（DBの答えの中に決まった印があれば、それを日本語に）
 function koyomiDevErrorText(err) {
@@ -16290,6 +16292,7 @@ function koyomiDevKeysHtml(j, opts) {
       '<div style="display:flex;gap:14px;margin-top:6px;font-size:0.86em;"><span>今日 <b data-dev-today style="color:#222;">' + nf(k.today) + '</b> 回</span><span>30日 <b data-dev-d30 style="color:#222;">' + nf(k.d30) + '</b> 回</span></div>' +
       '<div style="font-size:0.76em;color:#888;line-height:1.7;margin-top:2px;">上限 1分 ' + nf(k.per_minute) + '回・1日 ' + nf(k.per_day) + '回<br>最後に使われた ' + koyomiDevJst(k.last_used_at) + '・出した ' + koyomiDevJst(k.created_at) +
         (k.revoked_at ? '・止めた ' + koyomiDevJst(k.revoked_at) : '') + (k.expires_at ? '・期限 ' + koyomiDevJst(k.expires_at) : '') + '</div>' +
+      (typeof koyomiDevSitesHtml === 'function' ? koyomiDevSitesHtml(k, on) : '') +   // v0.99.524 使えるサイト
       (k.note ? '<div style="font-size:0.8em;color:#555;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;">📝 ' + e(k.note) + '</div>' : '') +
       (on ? '<button type="button" data-dev-revoke="' + e(k.prefix) + '" data-dev-name="' + e(k.name || '') + '" style="margin-top:8px;padding:6px 14px;border-radius:999px;border:1px solid #c0392b;background:#fff;color:#c0392b;font-size:0.8em;cursor:pointer;">この鍵を止める</button>' : '') +
       '</div>';
@@ -16346,6 +16349,7 @@ function openKoyomiDevPanel(opts) {
         '<div style="font-size:0.78em;color:#666;line-height:1.7;margin:4px 0;">鍵は <code>X-API-Key</code> という見出しで送ります。1日分の暦は <code>/v1/day?date=YYYY-MM-DD</code>、何日か分は <code>/v1/days?from=…&amp;to=…</code>。答えは JSON です。</div>' +
         '<pre data-dev="example" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:0.74em;background:#f6f8fa;border-radius:10px;padding:10px;margin:0;">' + e(koyomiDevCallExample()) + '</pre>' +
         '<button type="button" data-dev="copyex" style="margin-top:6px;padding:5px 14px;border-radius:999px;border:1px solid #ccc;background:#fff;font-size:0.8em;cursor:pointer;">例をコピー</button></div>' +
+      (typeof koyomiDevSitesHelpHtml === 'function' ? '<div style="' + sec + '">' + hd('使えるサイト（任意）') + koyomiDevSitesHelpHtml() + '</div>' : '') +   // v0.99.524
       '<div style="' + sec + '">' + hd('使うときの約束') +
         '<ul data-dev="terms" style="font-size:0.8em;color:#555;line-height:1.8;margin:6px 0 0;padding-left:1.3em;">' + KOYOMI_DEV_TERMS.map(function(t) { return '<li>' + e(t) + '</li>'; }).join('') + '</ul></div>' +
       '</div>';
@@ -16398,6 +16402,9 @@ function openKoyomiDevPanel(opts) {
           return loadKeys();
         }, function(err) { b.disabled = false; toast('止められませんでした：' + koyomiDevErrorText(err), { type: 'warn' }); });
       }; });
+      // v0.99.524: 使えるサイトを変えるボタンもここでつなぐ（一覧を描くたびに）
+      if (typeof koyomiDevBindSites === 'function') koyomiDevBindSites(box, { client: client, reload: function() { return loadKeys(); }, toast: toast,
+        find: function(pre) { var all = ((last && last.keys) || []).concat((last && last.all) || []); for (var i = 0; i < all.length; i++) { if (all[i].prefix === pre) return all[i]; } return null; } });
     };
     var loadKeys = function() {
       if (!client || typeof client.rpc !== 'function') { keysBox.textContent = 'つながっていません'; return Promise.resolve(); }
@@ -16454,6 +16461,114 @@ window.openKoyomiDevPanel = openKoyomiDevPanel; window.koyomiDevKeysHtml = koyom
 window.koyomiDevApiState = koyomiDevApiState; window.koyomiDevErrorText = koyomiDevErrorText; window.koyomiDevJst = koyomiDevJst;
 window.KOYOMI_DEV_TERMS = KOYOMI_DEV_TERMS;
 // ===== END v0.99.523 =====
+// ===== v0.99.524: 🧑‍💻 開発者：鍵ごとの「使えるサイト」 =====
+// 【権威】2026-12-17 きくモンさん「そしたらじゃあ秘密鍵1本なんだ。でも要するに標準的な作りでいつもやってたじゃん。定石を調べて最高峰を調べてコイル（こよみる）にカスタマイズして」
+// 定石：Google Maps の「参照元（HTTPリファラー）の制限」・Mapbox の URL 制限・Algolia の referers。鍵は1本のまま、使えるサイトを鍵ごとに登録できる。
+// 決まり（DBの koyomiru_api_norm_origin・koyomiru_api_origin_ok と同じ。正は DB）：
+//   書き方は [http(s)://]ホスト[:ポート]。ホストは example.com（そのサイトだけ）／*.example.com（サブドメインだけ。example.com 自体は入らない）／localhost／127.0.0.1
+//   方式（http/https）とポートは、書いたときだけ見る。パス・?・# は捨てる。1本の鍵に10件まで。空ならどこからでも使える。
+//   サイトを登録した鍵は、Origin（無ければ Referer）がそのサイトのときだけ通る。止めた呼び出しは回数に数えない（origin_not_allowed・403）。
+// 書き換えは DB の koyomiru_dev_api_set_origins（本人の使える鍵だけ・運営はだれの鍵でも）。画面は描くだけ。
+var KOYOMI_DEV_MAX_SITES = 10;   // 画面の説明用。正は DB の答え（limits.max_sites）
+// 1行を決まった形にそろえる（DBと同じ）。空なら ''、書き方が違えば null
+function koyomiDevNormSite(line) {
+  var s = String(line == null ? '' : line).trim().toLowerCase(), sch = '', host, port = '';
+  if (!s) return '';
+  var m = /^([a-z][a-z0-9+.\-]*):\/\//.exec(s);
+  if (m) { if (m[1] !== 'http' && m[1] !== 'https') return null; sch = m[1]; s = s.slice(m[0].length); }
+  s = s.replace(/[\/?#].*$/, '');
+  if (!s || s.indexOf('@') !== -1 || /\s/.test(s)) return null;
+  if ((s.match(/:/g) || []).length > 1) return null;
+  host = s.split(':')[0];
+  if (s.indexOf(':') !== -1) {
+    port = s.split(':')[1];
+    if (!/^[0-9]{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) return null;
+    port = String(Number(port));
+  }
+  if (host === 'localhost' || host === '127.0.0.1') { /* そのまま */ }
+  else if (/^[0-9.]+$/.test(host) || /^\*\.[0-9.]+$/.test(host)) return null;
+  else if (!/^(\*\.)?([a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?$/.test(host) || host.length > 253) return null;
+  return (sch ? sch + '://' : '') + host + (port ? ':' + port : '');
+}
+// 入力欄（1行に1つ）を確かめる。{ sites:[そろえた形・重なりなし], bad:[書き方が違う行], err:''|'bad_site'|'too_many_sites' }
+function koyomiDevCheckSites(text, max) {
+  max = max || KOYOMI_DEV_MAX_SITES;
+  var lines = String(text == null ? '' : text).split(/[\r\n,]+/), sites = [], bad = [];
+  if (lines.length > 50) return { sites: [], bad: [], err: 'too_many_sites' };
+  lines.forEach(function(l) { var n = koyomiDevNormSite(l); if (n === null) bad.push(String(l).trim()); else if (n && sites.indexOf(n) === -1) sites.push(n); });
+  if (bad.length) return { sites: sites, bad: bad, err: 'bad_site' };
+  if (sites.length > max) return { sites: sites, bad: [], err: 'too_many_sites' };
+  return { sites: sites, bad: [], err: '' };
+}
+// 照合（DBの koyomiru_api_origin_ok と同じ。画面の説明とテスト用。本当に止めるのは API の入口）
+function koyomiDevSiteOk(origin, patterns) {
+  if (!patterns || !patterns.length) return true;
+  var o = /^(https?):\/\/([a-z0-9.\-]+)(?::([0-9]{1,5}))?\/?$/.exec(String(origin == null ? '' : origin).trim().toLowerCase());
+  if (!o) return false;
+  var osch = o[1], ohost = o[2], oport = o[3] ? String(Number(o[3])) : (osch === 'https' ? '443' : '80');
+  return patterns.some(function(p) {
+    var m = /^(?:(https?):\/\/)?(\*\.)?([a-z0-9.\-]+)(?::([0-9]{1,5}))?$/.exec(String(p || '').trim().toLowerCase());
+    if (!m) return false;
+    if (m[1] && m[1] !== osch) return false;
+    if (m[4] && String(Number(m[4])) !== oport) return false;
+    if (m[2]) return ohost.length > m[3].length + 1 && ohost.slice(-(m[3].length + 1)) === '.' + m[3];
+    return ohost === m[3];
+  });
+}
+// 鍵の1行の中の「使えるサイト」
+function koyomiDevSitesHtml(k, on) {
+  var e = (typeof _escapeHtml === 'function') ? _escapeHtml : function(x) { return String(x); };
+  var sites = (k && Array.isArray(k.sites)) ? k.sites : [];
+  var body = sites.length
+    ? sites.map(function(s) { return '<span data-dev-site style="display:inline-block;font-family:ui-monospace,Menlo,monospace;font-size:0.92em;background:#eef4fb;color:#24456e;border-radius:6px;padding:0 6px;margin:2px 4px 0 0;overflow-wrap:anywhere;">' + e(s) + '</span>'; }).join('')
+    : '<span data-dev-site-any style="color:#888;">どこからでも</span>';
+  return '<div data-dev-sites="' + e(k.prefix) + '" style="font-size:0.8em;color:#555;margin-top:4px;line-height:1.6;">🌐 使えるサイト ' + body +
+    (on ? ' <button type="button" data-dev-sites-edit="' + e(k.prefix) + '" style="margin-left:2px;padding:2px 10px;border-radius:999px;border:1px solid #4a6fa5;background:#fff;color:#24456e;font-size:0.92em;cursor:pointer;">変える</button>' : '') +
+    '</div>';
+}
+// 画面の「使えるサイト（任意）」の説明
+function koyomiDevSitesHelpHtml() {
+  return '<div data-dev="siteshelp" style="font-size:0.78em;color:#555;line-height:1.8;margin-top:4px;">' +
+    '鍵ごとに、使ってよいサイトを登録できます（鍵の「変える」から）。登録した鍵は、ブラウザではそのサイトからしか動きません。何も登録しなければ、どこからでも使えます。<br>' +
+    '書き方：<code>example.com</code>（そのサイトだけ）・<code>*.example.com</code>（サブドメインだけ）・<code>localhost:3000</code>（手元で試すとき）。<code>https://</code> やポートは、書いたときだけ確かめます。1本の鍵に' + KOYOMI_DEV_MAX_SITES + '件まで。<br>' +
+    '<span style="color:#7a5a00;">サイト制限はブラウザでの盗用を防ぐもので、サーバーからの悪用は上限と停止で守ります。</span></div>';
+}
+// 「変える」を押したときの入力欄。ctx = { client, reload, toast, find }
+function koyomiDevBindSites(box, ctx) {
+  var e = (typeof _escapeHtml === 'function') ? _escapeHtml : function(x) { return String(x); };
+  [].forEach.call(box.querySelectorAll('[data-dev-sites-edit]'), function(b) { b.onclick = function() {
+    var pre = b.getAttribute('data-dev-sites-edit'), row = b.closest('[data-dev-key]') || b.parentNode;
+    if (row.querySelector('[data-dev-sites-form]')) return;
+    var k = (ctx.find && ctx.find(pre)) || {}, cur = Array.isArray(k.sites) ? k.sites : [];
+    var f = document.createElement('div'); f.setAttribute('data-dev-sites-form', pre);
+    f.style.cssText = 'margin-top:8px;padding:8px;border:1px dashed #4a6fa5;border-radius:10px;background:#f8fbff;';
+    f.innerHTML = '<div style="font-size:0.78em;color:#555;margin-bottom:4px;">1行に1つ（空にすると、どこからでも）</div>' +
+      '<textarea data-dev-sites-input rows="3" placeholder="例：example.com&#10;*.example.com&#10;localhost:3000" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1.5px solid #ddd;border-radius:8px;font-size:16px;font-family:ui-monospace,Menlo,monospace;">' + e(cur.join('\n')) + '</textarea>' +
+      '<div data-dev-sites-err style="display:none;color:#c0392b;font-size:0.8em;margin-top:4px;"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:6px;"><button type="button" data-dev-sites-save style="padding:6px 16px;border-radius:999px;border:none;background:#24456e;color:#fff;font-weight:700;font-size:0.82em;cursor:pointer;">保存</button>' +
+      '<button type="button" data-dev-sites-cancel style="padding:6px 14px;border-radius:999px;border:1px solid #ccc;background:#fff;font-size:0.82em;cursor:pointer;">やめる</button></div>';
+    row.appendChild(f);
+    var errBox = f.querySelector('[data-dev-sites-err]'), save = f.querySelector('[data-dev-sites-save]');
+    var showErr = function(t) { errBox.style.display = ''; errBox.textContent = t; };
+    f.querySelector('[data-dev-sites-cancel]').onclick = function() { f.remove(); };
+    save.onclick = function() {
+      var r = koyomiDevCheckSites(f.querySelector('[data-dev-sites-input]').value);
+      if (r.err) { showErr(KOYOMI_DEV_ISSUE_ERRORS[r.err] + (r.bad.length ? '：' + r.bad.slice(0, 3).join('、') : '')); return; }
+      if (!ctx.client || typeof ctx.client.rpc !== 'function') { showErr('つながっていません'); return; }
+      save.disabled = true;
+      Promise.resolve().then(function() { return ctx.client.rpc('koyomiru_dev_api_set_origins', { p_prefix: pre, p_origins: r.sites }); }).then(function(res) {
+        save.disabled = false;
+        if (!res || res.error) { showErr(koyomiDevErrorText(res && res.error)); return; }
+        if (!res.data) { showErr('変えられませんでした（止めた鍵か、あなたの鍵ではありません）'); return; }
+        if (ctx.toast) ctx.toast(r.sites.length ? '使えるサイトを' + r.sites.length + '件にしました' : 'どこからでも使えるようにしました');
+        return ctx.reload && ctx.reload();
+      }, function(err) { save.disabled = false; showErr(koyomiDevErrorText(err)); });
+    };
+  }; });
+}
+window.koyomiDevNormSite = koyomiDevNormSite; window.koyomiDevCheckSites = koyomiDevCheckSites; window.koyomiDevSiteOk = koyomiDevSiteOk;
+window.koyomiDevSitesHtml = koyomiDevSitesHtml; window.koyomiDevSitesHelpHtml = koyomiDevSitesHelpHtml; window.koyomiDevBindSites = koyomiDevBindSites;
+// ===== END v0.99.524 =====
 // ===== v0.71.7: その日の暦（どの日でも調べる） =====
 // 【権威】2026-11-03、「特定の日を検索する機能を。映画は時代設定が様々だから、この映画のこの年月日をこよみるで出せるよ、という感じに」との指示。
 // 名前と日付を入れれば、どの日でも暦が出る。範囲は今の暦になった1873年（明治6年）から2100年まで（それより前は暦の作り方が違うため）。調べた日付は残さない
@@ -113154,6 +113269,94 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        }).then(function() {
          if (q('limits').style.display === 'none' || q('admin').style.display === 'none') _x.push('admin-hidden');
          if (!q('allkeys').querySelector('[data-dev-revoke="kym_99999999"]') || !/花子/.test(q('allkeys').textContent)) _x.push('admin-all');
+         end();
+       }).catch(function(e) { _x.push('例外:' + ((e && e.message) || e)); end(); });
+     });
+     // ===== ST-865: 🧑‍💻 開発者：鍵ごとの「使えるサイト」（v0.99.524） =====
+     // 【権威】2026-12-17「定石を調べて最高峰を調べてコイル（こよみる）にカスタマイズして」→ Google Maps の参照元制限にならう。鍵は1本のまま
+     // 決まりの正は DB（koyomiru_api_norm_origin・koyomiru_api_origin_ok、27とおり確認済み）。ここでは画面の写しが同じ答えを出すことと、画面の流れを見る
+     (function() {
+       var _x = [];
+       try {
+         var N = window.koyomiDevNormSite;
+         [['Example.com', 'example.com'], ['https://Example.com/path?x=1#y', 'https://example.com'], ['*.example.com', '*.example.com'], ['localhost:03000', 'localhost:3000'],
+          ['127.0.0.1', '127.0.0.1'], ['  ', ''], ['ftp://example.com', null], ['example', null], ['*.com', null], ['1.2.3.4', null], ['a@example.com', null],
+          ['example.com:0', null], ['example.com:70000', null], ['exa mple.com', null], ['javascript:void(0)', null]].forEach(function(c) {
+           if (N(c[0]) !== c[1]) _x.push('norm:' + c[0] + '→' + N(c[0]));
+         });
+         var C = window.koyomiDevCheckSites;
+         var r1 = C('example.com\nEXAMPLE.com\n\n https://a.example.jp/x \nlocalhost:3000');
+         if (r1.err !== '' || r1.sites.join(',') !== 'example.com,https://a.example.jp,localhost:3000') _x.push('check-ok:' + r1.sites.join(','));
+         var r2 = C('example.com\nftp://x.com');
+         if (r2.err !== 'bad_site' || r2.bad[0] !== 'ftp://x.com') _x.push('check-bad');
+         var many = []; for (var i = 0; i < 11; i++) many.push('s' + i + '.example.com');
+         if (C(many.join('\n')).err !== 'too_many_sites' || C(many.slice(0, 10).join('\n')).err !== '') _x.push('check-10');
+         if (C('').err !== '' || C('').sites.length !== 0) _x.push('check-empty');
+         var O = window.koyomiDevSiteOk;
+         [[null, 'https://x.example', true], [['example.com'], 'https://example.com', true], [['example.com'], 'http://example.com:8080', true], [['example.com'], 'https://www.example.com', false],
+          [['*.example.com'], 'https://a.b.example.com', true], [['*.example.com'], 'https://example.com', false], [['*.example.com'], 'https://badexample.com', false],
+          [['*.example.com'], 'https://example.com.evil.com', false], [['https://example.com'], 'http://example.com', false], [['example.com:443'], 'https://example.com', true],
+          [['example.com:443'], 'http://example.com', false], [['localhost'], 'http://localhost:5173', true], [['localhost:3000'], 'http://localhost:5173', false],
+          [['example.com'], '', false], [['example.com'], 'null', false], [['example.com'], 'javascript:x', false], [['a.jp', 'Example.COM'], 'HTTPS://EXAMPLE.COM/', true]].forEach(function(c) {
+           if (O(c[1], c[0]) !== c[2]) _x.push('ok:' + JSON.stringify(c));
+         });
+         var S = window.koyomiDevSitesHtml;
+         var b1 = document.createElement('div'); b1.innerHTML = S({ prefix: 'kym_aaaaaaaa', sites: ['<b>x</b>.example.com', 'localhost:3000'] }, true);
+         if (b1.querySelectorAll('[data-dev-site]').length !== 2 || b1.querySelector('b') || !b1.querySelector('[data-dev-sites-edit="kym_aaaaaaaa"]')) _x.push('sites-html');
+         var b2 = document.createElement('div'); b2.innerHTML = S({ prefix: 'kym_bbbbbbbb', sites: [] }, false);
+         if (!b2.querySelector('[data-dev-site-any]') || b2.querySelector('[data-dev-sites-edit]')) _x.push('sites-any');
+         var hp = window.koyomiDevSitesHelpHtml();
+         if (hp.indexOf('サイト制限はブラウザでの盗用を防ぐもので、サーバーからの悪用は上限と停止で守ります') === -1 || hp.indexOf('*.example.com') === -1) _x.push('help');
+         if (window.koyomiDevErrorText({ message: 'bad_site' }).indexOf('example.com') === -1 || window.koyomiDevErrorText({ message: 'too_many_sites' }).indexOf('10件') === -1) _x.push('err-text');
+         // 一覧の1行にも出る（自分の鍵・全員の鍵）
+         var bk = document.createElement('div'); bk.innerHTML = window.koyomiDevKeysHtml({ keys: [{ prefix: 'kym_cccccccc', name: 'A', status: 'active', sites: ['example.com'], today: 0, d30: 0 }] });
+         if (!bk.querySelector('[data-dev-sites="kym_cccccccc"] [data-dev-site]')) _x.push('in-list');
+       } catch (e) { _x.push('例外:' + e.message); }
+       _x.length === 0 ? ok('ST-865·①: 使えるサイト。書き方をそろえる・10件まで・照合は DB と同じ答え・一覧に出す・説明（ブラウザでの盗用を防ぐ／上限と停止で守る）') : ng('ST-865·①: 使えるサイト', _x.join(' / '));
+     })();
+     enqueueSmokeAsyncTest('ST-865·②', function() {
+       var tick = function() { return new Promise(function(r) { setTimeout(r, 0); }); };
+       var ticks = function() { return tick().then(tick).then(tick).then(tick); };
+       var st = { calls: [], args: [], sites: [] };
+       var client = { rpc: function(fn, args) {
+         st.calls.push(fn); st.args.push(args || null);
+         if (fn === 'koyomiru_dev_api_keys') return Promise.resolve({ data: { generated_at: 'x', is_admin: false, limits: { max_keys: 2, per_minute: 60, per_day: 1000, max_sites: 10 }, active_count: 1,
+           keys: [{ prefix: 'kym_11111111', name: 'グラス', status: 'active', per_minute: 60, per_day: 1000, today: 0, d30: 0, sites: st.sites.slice() }], all: null }, error: null });
+         if (fn === 'koyomiru_dev_api_set_origins') { st.sites = args.p_origins.slice(); return Promise.resolve({ data: 1, error: null }); }
+         return Promise.resolve({ data: null, error: { message: 'unknown' } });
+       } };
+       var fakeFetch = function() { return Promise.resolve({ status: 200, json: function() { return Promise.resolve({}); } }); };
+       var _x = [], ov = null;
+       var end = function() {
+         var o = document.getElementById('koyomiDevOverlay'); if (o) o.remove();
+         _x.length === 0 ? ok('ST-865·②: 使えるサイトの「変える」→ 書き方が違えば送らずに知らせる → そろえた形で保存 → 一覧に出る → 空にするとどこからでも') : ng('ST-865·②: 使えるサイトの流れ', _x.join(' / '));
+       };
+       var h = window.openKoyomiDevPanel({ client: client, fetch: fakeFetch, userId: 'st865-user' });
+       if (!h) { _x.push('not-opened'); end(); return; }
+       ov = h.overlay;
+       var form = function() { return ov.querySelector('[data-dev-sites-form="kym_11111111"]'); };
+       return h.ready.then(function() {
+         if (!ov.querySelector('[data-dev="siteshelp"]')) _x.push('help-in-panel');
+         if (!ov.querySelector('[data-dev-sites="kym_11111111"] [data-dev-site-any]')) _x.push('any-first');
+         ov.querySelector('[data-dev-sites-edit="kym_11111111"]').onclick();
+         if (!form()) { _x.push('no-form'); return; }
+         form().querySelector('[data-dev-sites-input]').value = 'example.com\nftp://bad';
+         form().querySelector('[data-dev-sites-save]').onclick();
+         if (form().querySelector('[data-dev-sites-err]').style.display === 'none' || st.calls.indexOf('koyomiru_dev_api_set_origins') !== -1) _x.push('bad-sent');
+         form().querySelector('[data-dev-sites-input]').value = 'HTTPS://App.Example.com/\n*.example.jp\nhttps://app.example.com';
+         form().querySelector('[data-dev-sites-save]').onclick();
+         return ticks();
+       }).then(function() {
+         var a = st.args[st.calls.indexOf('koyomiru_dev_api_set_origins')] || {};
+         if (a.p_prefix !== 'kym_11111111' || JSON.stringify(a.p_origins) !== '["https://app.example.com","*.example.jp"]') _x.push('args:' + JSON.stringify(a));
+         if (ov.querySelectorAll('[data-dev-sites="kym_11111111"] [data-dev-site]').length !== 2) _x.push('list-after-save');
+         ov.querySelector('[data-dev-sites-edit="kym_11111111"]').onclick();
+         if (!form() || form().querySelector('[data-dev-sites-input]').value !== 'https://app.example.com\n*.example.jp') _x.push('prefill');
+         form().querySelector('[data-dev-sites-input]').value = '';
+         form().querySelector('[data-dev-sites-save]').onclick();
+         return ticks();
+       }).then(function() {
+         if (st.sites.length !== 0 || !ov.querySelector('[data-dev-sites="kym_11111111"] [data-dev-site-any]')) _x.push('clear');
          end();
        }).catch(function(e) { _x.push('例外:' + ((e && e.message) || e)); end(); });
      });

@@ -9,6 +9,10 @@
   運営は本数の制限なし・上限を指定できる（指定なしは1日1万回）・全員の鍵を見て、どれでも止められる。
   中身は DB の `koyomiru_dev_api_keys()`・`koyomiru_dev_api_issue_key(使い道, メモ[, 1分, 1日])`・`koyomiru_dev_api_revoke_key('kym_xxxxxxxx')`。
   どれもログイン必須（匿名ログインは不可）。本人の鍵（`owner_id`）だけ返す・止める。表は RLS あり・ポリシーなし（直接は読めない）
+- 使えるサイト（v0.99.524〜、Google Maps の参照元の制限にならう）：鍵ごとに `koyomiru_dev_api_set_origins('kym_xxxxxxxx', array['example.com','*.example.com','localhost:3000'])`（本人の使える鍵だけ・運営はどれでも・10件まで・空でどこからでも）。
+  書き方は `[http(s)://]ホスト[:ポート]`。`*.example.com` はサブドメインだけ（example.com 自体は入らない）。方式とポートは書いたときだけ見る。
+  入口は `koyomiru_api_check_v2(ハッシュ, origin)` を呼ぶ。origin は Origin ヘッダー、無ければ Referer の origin。サイトを登録した鍵で合わなければ `origin_not_allowed`（403）で、回数に数えない。
+  サイト制限はブラウザでの盗用を防ぐもので、サーバーからの悪用は上限と停止で守る。
 - SQL Editor から出すとき：`select koyomiru_api_issue_key('名前');`（鍵は1回だけ表示）／止める：`select koyomiru_api_revoke_key('kym_xxxxxxxx');`
 - 全部止める：Supabaseの秘密 `KOYOMI_API_MODE=closed`
 - デプロイ：verify_jwt を切る（鍵は自前で確かめる）

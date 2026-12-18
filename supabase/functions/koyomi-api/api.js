@@ -239,6 +239,7 @@ const MSG = {
   invalid_api_key: [401, 'API key is not valid.', 'APIキーが正しくありません。'],
   key_revoked: [403, 'This API key has been revoked.', 'このAPIキーは止められています。'],
   key_expired: [403, 'This API key has expired.', 'このAPIキーは期限が切れています。'],
+  origin_not_allowed: [403, 'This API key cannot be used from this site. Add the site to the key\'s allowed sites.', 'このAPIキーは、このサイトからは使えません（鍵の「使えるサイト」に登録されていません）。'],
   rate_limited: [429, 'Too many requests per minute. Retry after the time in the Retry-After header.', '1分あたりの回数の上限です。Retry-After の秒数のあとで、もう一度送ってください。'],
   quota_exceeded: [429, 'Daily request quota exceeded. It resets at 00:00 JST.', '1日の回数の上限です。日本時間の0時に戻ります。'],
   invalid_date: [400, 'date must be a real calendar date in YYYY-MM-DD format.', 'date は YYYY-MM-DD の形の、ある日付にしてください。'],
@@ -277,7 +278,18 @@ export async function sha256Hex(s) {
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-// deps: { mode():string, checkKey(hash):Promise<object>, now():number, log(obj), audioManifest():Promise<object|null> }
+// v0.99.524 呼んできたサイト。Origin を先に、無ければ Referer の頭（https://host:port）。"null" や読めないものは ''。
+// 鍵に「使えるサイト」があるときだけ DB が見る。ブラウザでの盗用を防ぐもので、サーバーからは名乗りを変えられる（上限と停止で守る）。
+export function requestOrigin(headers) {
+  const get = (n) => (headers && typeof headers.get === 'function' ? headers.get(n) : (headers || {})[n]) || '';
+  const o = String(get('origin')).trim();
+  if (o && o.toLowerCase() !== 'null') return o.slice(0, 300);
+  const r = String(get('referer')).trim();
+  if (!r) return '';
+  try { const u = new URL(r); return (u.protocol === 'http:' || u.protocol === 'https:') ? u.origin : ''; } catch (e) { return ''; }
+}
+
+// deps: { mode():string, checkKey(hash, origin):Promise<object>, now():number, log(obj), audioManifest():Promise<object|null> }
 export function createHandler(deps) {
   const now = deps.now || (() => Date.now());
   const log = deps.log || (() => {});
@@ -334,7 +346,7 @@ export function createHandler(deps) {
       }
 
       let c;
-      try { c = await deps.checkKey(await sha256Hex(key)); }
+      try { c = await deps.checkKey(await sha256Hex(key), requestOrigin(req.headers)); }
       catch (e) { log({ rid, at: 'checkKey', e: String(e && e.message || e) }); res = err('service_unavailable', rid, { 'Retry-After': '60' }); return res; }
       const rl = {};
       if (c && c.limit_min != null) {
