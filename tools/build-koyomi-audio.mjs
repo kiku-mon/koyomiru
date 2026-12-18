@@ -42,13 +42,28 @@ for (let i = 0; i <= ahead; i++) {
   if (sameVoice && man.files[d] === h && fs.existsSync(mp3)) continue;
   jobs.push({ date: d, hash: h, kana: sp.kana, text: sp.text, mp3 });
 }
-console.log('作る日：' + jobs.length + '（' + from + ' から ' + ahead + ' 日先まで）');
+// セクション別（七十二候・旧暦・次の節気）。ファイル名は文のハッシュ。同じ文の日は1つを使い回す
+const oldParts = new Set(sameVoice && Array.isArray(man.parts) ? man.parts : []);
+const partJobs = new Map();
+for (let i = 0; i <= ahead; i++) {
+  const d = iso(t0 + i * DAY);
+  if (d > A.MAX_DATE) break;
+  const parts = A.speechJa(A.koyomiDay(d)).parts;
+  for (const k of A.SPEECH_PARTS) {
+    const h = await A.speechHash(parts[k].kana, VOICE.id);
+    const mp3 = path.join(OUT, 'parts', h + '.mp3');
+    if (partJobs.has(h) || (oldParts.has(h) && fs.existsSync(mp3))) continue;
+    partJobs.set(h, { date: 'part ' + k + ' ' + d, hash: h, kana: parts[k].kana, text: parts[k].text, mp3, part: true });
+  }
+}
+jobs.push(...partJobs.values());
+console.log('作る日：' + (jobs.length - partJobs.size) + '、セクション別：' + partJobs.size + '（' + from + ' から ' + ahead + ' 日先まで）');
 if (dry) { for (const j of jobs.slice(0, 5)) console.log(j.date, j.text, '\n   ', j.kana); process.exit(0); }
 
 if (jobs.length) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'koyomi-audio-'));
   try {
-    for (const j of jobs) j.wav = path.join(tmp, j.date + '.wav');
+    jobs.forEach((j, i) => { j.wav = path.join(tmp, 'j' + i + '.wav'); });
     fs.writeFileSync(path.join(tmp, 'jobs.json'), JSON.stringify(jobs.map((j) => ({ kana: j.kana, wav: j.wav }))));
     execFileSync('python3', [path.join(ROOT, 'tools', 'koyomi_tts.py'), path.join(tmp, 'jobs.json')], { stdio: 'inherit' });
     for (const j of jobs) {
@@ -56,10 +71,10 @@ if (jobs.length) {
       // 頭に0.25秒の無音（鳴り始めが切れる機械のため）、音量をそろえる、24kHz・モノラル・32kbps
       execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', j.wav,
         '-af', 'adelay=250,loudnorm=I=-16:TP=-1.5:LRA=11', '-ac', '1', '-ar', '24000', '-c:a', 'libmp3lame', '-b:a', '32k',
-        '-metadata', 'title=こよみる ' + j.date, '-metadata', 'artist=こよみる', '-metadata', 'comment=' + VOICE.credit,
+        '-metadata', 'title=こよみる ' + (j.part ? j.text : j.date), '-metadata', 'artist=こよみる', '-metadata', 'comment=' + VOICE.credit,
         '-id3v2_version', '3', j.mp3]);
       if (fs.statSync(j.mp3).size < 2000) throw new Error('mp3 が小さすぎる ' + j.date);
-      man.files[j.date] = j.hash;
+      if (j.part) oldParts.add(j.hash); else man.files[j.date] = j.hash;
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
@@ -71,7 +86,7 @@ const dates = Object.keys(files);
 // until＝今日から切れ目なく揃っている最後の日
 let until = null;
 for (let i = 0; ; i++) { const d = iso(t0 + i * DAY); if (!files[d]) break; until = d; }
-const next = { version: 1, voice: VOICE, base_url: A.AUDIO_BASE, format: 'audio/mpeg', until, first: dates[0] || null, count: dates.length, files };
+const next = { version: 1, voice: VOICE, base_url: A.AUDIO_BASE, format: 'audio/mpeg', until, first: dates[0] || null, count: dates.length, files, parts: [...oldParts].sort() };
 const before = fs.existsSync(MAN) ? fs.readFileSync(MAN, 'utf8') : '';
 const body = JSON.stringify(next, null, 1) + '\n';
 if (body !== before) { fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(MAN, body); }

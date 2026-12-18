@@ -216,7 +216,32 @@ export function speechJa(r) {
   const n = r.next_sekki;
   if (n.days_until === 1) { T.push('明日は' + n.name + '。'); S.push('あしたは、' + n.reading + '。'); }
   else { T.push(n.name + 'まで、あと' + n.days_until + '日。'); S.push(n.reading + 'まで、あと、' + DAY_KANA[n.days_until] + '。'); }
-  return { text: T.join(''), kana: S.join('') };
+  return { text: T.join(''), kana: S.join(''), parts: speechPartsJa(r) };
+}
+
+// セクション別の短い文（Rokid などで、選んだ欄だけを読むため）。2026-12-18 追加
+//   kou：七十二候、lunar：旧暦、next_sekki：次の節気。ファイルは文のハッシュで1つ（同じ文の日は同じファイル）
+export function speechPartsJa(r) {
+  const mean = r.kou.meaning.replace(/[。．]$/, '');
+  const kou = { text: '七十二候は' + r.kou.phase + '、' + r.kou.name + '（' + r.kou.reading + '）。' + mean + 'です。',
+    kana: 'しちじゅうにこうは、' + r.kou.phase_reading + '、' + r.kou.reading + '。' + fixReading(mean) + 'です。' };
+  const lu = r.lunar;
+  const lunar = lu.leap
+    ? { text: '旧暦は閏' + kanjiNum(lu.month) + '月' + kanjiNum(lu.day) + '日です。', kana: 'きゅうれきは、うるう' + MONTH_KANA[lu.month] + '、' + DAY_KANA[lu.day] + 'です。' }
+    : { text: '旧暦は' + lu.month_name + kanjiNum(lu.day) + '日です。', kana: 'きゅうれきは、' + lu.month_name_reading + '、' + DAY_KANA[lu.day] + 'です。' };
+  const n = r.next_sekki, nm = +n.date.slice(5, 7), nd = +n.date.slice(8, 10);
+  const next_sekki = n.days_until === 1
+    ? { text: '次の節気は' + n.name + '。あした、' + nm + '月' + nd + '日です。', kana: 'つぎのせっきは、' + n.reading + '。あした、' + MONTH_KANA[nm] + '、' + DAY_KANA[nd] + 'です。' }
+    : { text: '次の節気は' + n.name + '。' + nm + '月' + nd + '日、あと' + n.days_until + '日です。', kana: 'つぎのせっきは、' + n.reading + '。' + MONTH_KANA[nm] + '、' + DAY_KANA[nd] + '、あと、' + DAY_KANA[n.days_until] + 'です。' };
+  return { kou, lunar, next_sekki };
+}
+export const SPEECH_PARTS = ['kou', 'lunar', 'next_sekki'];
+// セクション別のファイルの置き場：audio/ja/parts/ハッシュ.mp3（一覧の parts にハッシュが載っているものだけ出す）
+const partSets = new WeakMap();
+function partSet(man) {
+  if (!man || !Array.isArray(man.parts)) return null;
+  let s = partSets.get(man); if (!s) { s = new Set(man.parts); partSets.set(man, s); }
+  return s;
 }
 // 一覧（manifest）の値と同じ作り方。声が変わればハッシュも変わる＝作り直しの印になる
 export async function speechHash(kana, voiceId) { return (await sha256Hex(voiceId + '\n' + kana)).slice(0, 12); }
@@ -229,8 +254,20 @@ export async function audioFor(r, man) {
     const h = man && man.files && man.voice && man.files[r.date];
     if (h && h === await speechHash(sp.kana, man.voice.id)) url = AUDIO_BASE + r.date.slice(0, 4) + '/' + r.date + '.mp3?v=' + h;
   } catch (e) { url = null; }
-  const v = (url && man.voice) || {};
-  return { audio_url: url, audio: { ja: { url, format: url ? 'audio/mpeg' : null, text: sp.text, voice: v.name || null, credit: v.credit || null } } };
+  const sections = {};
+  let anyPart = false;
+  for (const k of SPEECH_PARTS) {
+    const p = sp.parts[k];
+    let u = null;
+    try {
+      const set = man && man.voice && partSet(man);
+      if (set) { const h = await speechHash(p.kana, man.voice.id); if (set.has(h)) u = AUDIO_BASE + 'parts/' + h + '.mp3'; }
+    } catch (e) { u = null; }
+    if (u) anyPart = true;
+    sections[k] = { url: u, text: p.text };
+  }
+  const v = ((url || anyPart) && man.voice) || {};
+  return { audio_url: url, audio: { ja: { url, format: (url || anyPart) ? 'audio/mpeg' : null, text: sp.text, voice: v.name || null, credit: v.credit || null, sections } } };
 }
 
 // ---------- HTTP ----------

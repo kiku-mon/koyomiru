@@ -35,3 +35,8 @@ index.html の暦を直したら、写しを作り直して出し直す（`--che
 - 残り日数の見張り：`/v1/health` の `audio_ja_ahead_days`
 - 声を変えるときは build-koyomi-audio.mjs の `VOICE.id` を変える（全部作り直し。作り直すまでの日は null）
 - 声の表記（CC BY 3.0）：`audio.ja.credit` をそのまま出してもらう
+
+### セクション別の読み上げ（v1.3、2026-12-18〜）
+- `audio.ja.sections.kou` / `.lunar` / `.next_sekki`：それぞれ `{ url, text }`。七十二候・旧暦・次の節気だけを読む短い文（Rokid の「選んだ欄だけ読む」ため）
+- ファイルは `audio/ja/parts/ハッシュ.mp3`。同じ文の日は同じファイル（七十二候は5日ほど同じ）。一覧の `parts` にハッシュがあるものだけURLを出し、無ければ null
+- その日の1本（`audio_url`）はそのまま
