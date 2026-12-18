@@ -54,6 +54,37 @@ index.html の暦を直したら、写しを作り直して出し直す（`--che
 - 今日の回数：`select subject, kind, count from koyomiru_api_public_usage where kind in ('all','cli') and bucket = date_trunc('day', now() at time zone 'Asia/Tokyo') at time zone 'Asia/Tokyo';`
 - IPの見出しの形を確かめる：`X-Koyomiru-Debug-Ip: 1` を付けて呼ぶと、ログに見出しの数と一致だけを書く（IPの値は書かない）
 
+## 月 moon（v1.4、2026-12-18〜）
+
+`/v1/day`・`/v1/days`・`/v1/public/day` の1日分に `moon` が入る（足しただけ。前からの項目は変えない）。計算はアプリ（index.html）の物を写して使う。
+
+```json
+"moon": {
+  "age": 9.1, "age_time": "2026-12-18T12:00+09:00",
+  "lunar_day": 10, "name": "十日月", "reading": "とおかづき",
+  "emoji": "🌓", "phase": "first_quarter",
+  "event": null,
+  "view": {
+    "at": "2026-12-18T18:30+09:00", "basis": "night",
+    "place": { "name": "東京", "lat": 35.6895, "lng": 139.6917 },
+    "illumination": 0.619, "waxing": true, "tilt_deg": -24.7,
+    "altitude_deg": 61.4, "azimuth_deg": 182.7, "direction": "南"
+  },
+  "display": { "line": "月齢9.1・十日月" }
+}
+```
+
+- `age`：その日の正午（日本時間）の月齢（国立天文台と同じ決め方）。`name` は旧暦の日で決まる名前（アプリと同じ表）
+- `phase`：new / waxing_crescent / first_quarter / waxing_gibbous / full / waning_gibbous / last_quarter / waning_crescent（8つ）
+- `event`：その日（日本時間）に新月・上弦・満月・下弦の瞬間があれば `{ type, name, time }`、なければ null
+- `view`：月を見る時刻の値。見る場所は東京
+  - `at` の決め方（アプリと同じ）：日付の指定あり・`/v1/days` → その夜、空が暗く（太陽-6度以下）月がいちばん高い時刻。夜に出ない日はその日の昼のいちばん高い時刻。日付の指定なし（今）→ 今、月が5度以上出ていれば今
+  - `basis`：`now`（今の空）・`night`（その夜）・`daytime`（夜に出ない日の昼）
+  - `illumination`：光っている割合 0〜1。`tilt_deg`：明るい側の向き。0＝右、90＝上、-90＝下、±180＝左（地平線から測る）
+- 描くとき：円を描き、光っている割合ぶんだけ、`tilt_deg` の向きの側を明るくする（計算はしない）
+- 照らし合わせ（2026-12〜2027-05 の毎日）：astronomy-engine と比べて月齢0.04日以内、光る割合0.002以内、傾き平均0.1度・最大0.5度。朔弦望の時刻は1分ほど
+- 声の文（`audio`）には月を入れていない（MP3を作り直さないため）
+
 ## 月の使用量の見張り（2026-12-18〜）
 
 Supabase 無料プランの Edge Function 呼び出し（月50万回）を超えないための見張り。毎時（時計 `koyomiru-api-budget-hourly`、毎時7分）に DB の `koyomiru_api_budget_tick()` が動く。

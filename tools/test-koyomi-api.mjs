@@ -291,6 +291,7 @@ await t('名札：小文字にそろえる・形が違えば unknown・?client= 
     assert.equal(r.h.get('x-ratelimit-remaining'), '59'); assert.equal(r.h.get('x-quota-remaining'), '1999'); assert.match(r.h.get('cache-control'), /^public, max-age=3600/);
     assert.equal(r.h.get('access-control-allow-origin'), '*');
   });
+  await t('鍵なし：月も返る', async () => { const r = await callP('/v1/public/day?date=2026-12-18'); assert.equal(r.j.moon.display.line, '月齢9.1・十日月'); assert.equal(typeof r.j.moon.view.tilt_deg, 'number'); });
   await t('鍵なし：日付なし＝その地域の今日・名札なしは unknown', async () => {
     pubCalls = []; const r = await callP('/v1/public/day?tz=America/Los_Angeles'); assert.equal(r.j.date, '2026-12-16'); assert.match(r.h.get('cache-control'), /max-age=300/);
     assert.deepEqual(pubCalls, [['', 'unknown']]);
@@ -335,4 +336,49 @@ await t('名札：小文字にそろえる・形が違えば unknown・?client= 
     assert.ok(logs.some((l) => l.includes('"ipdebug"') && l.includes('"cf_first":true'))); assert.ok(!logs.some((l) => l.includes('198.51.100.7') || l.includes('10.0.0.1')));
   });
 }
+// ---- 月（v1.4、2026-12-18。アプリの計算の写し。値は astronomy-engine・国立天文台の朔弦望と照らして決めた） ----
+const inNight = (iso, at) => { const ms = Date.parse(at), s = A.jstDayStartMs(iso); return ms >= s + 16 * 3600000 && ms <= s + 32 * 3600000; };
+await t('月：2026-12-24 満月（10:28）・旧暦十六日＝十六夜', () => {
+  const m = A.moonOf('2026-12-24', null);
+  assert.equal(m.age, 15.1); assert.equal(m.age_time, '2026-12-24T12:00+09:00'); assert.equal(m.lunar_day, 16);
+  assert.equal(m.name, '十六夜'); assert.equal(m.reading, 'いざよい'); assert.equal(m.phase, 'full'); assert.equal(m.emoji, '🌕');
+  assert.deepEqual(m.event, { type: 'full', name: '満月', time: '2026-12-24T10:28+09:00' });
+  assert.equal(m.view.basis, 'night'); assert.ok(inNight('2026-12-24', m.view.at)); assert.ok(m.view.illumination > 0.99);
+  assert.equal(m.display.line, '月齢15.1・十六夜・満月');
+});
+await t('月：2026-12-18 夕方の上弦すぎは右が光る', () => {
+  const m = A.moonOf('2026-12-18', null);
+  assert.equal(m.age, 9.1); assert.equal(m.name, '十日月'); assert.equal(m.phase, 'first_quarter'); assert.equal(m.event, null);
+  assert.equal(m.view.at, '2026-12-18T18:30+09:00'); assert.equal(m.view.basis, 'night'); assert.equal(m.view.waxing, true);
+  assert.ok(Math.abs(m.view.illumination - 0.62) < 0.01); assert.ok(m.view.tilt_deg > -45 && m.view.tilt_deg < 0, '右下が光る');
+  assert.deepEqual(m.view.place, { name: '東京', lat: 35.6895, lng: 139.6917 }); assert.equal(m.view.direction, '南');
+  assert.equal(m.display.line, '月齢9.1・十日月');
+});
+await t('月：2027-01-01 明け方の下弦すぎは左が光る', () => {
+  const m = A.moonOf('2027-01-01', null); assert.equal(m.view.waxing, false); assert.ok(Math.abs(m.view.tilt_deg) > 120); assert.equal(m.phase, 'last_quarter');
+});
+await t('月：新月の日（2026-12-09）は昼のいちばん高い時刻', () => {
+  const m = A.moonOf('2026-12-09', null); assert.equal(m.event.name, '新月'); assert.equal(m.event.time, '2026-12-09T09:52+09:00');
+  assert.equal(m.view.basis, 'daytime'); assert.ok(m.view.at.startsWith('2026-12-09T')); assert.ok(m.view.illumination < 0.01);
+});
+await t('月：今（日付なし）は、月が出ていれば今・出ていなければ今夜', () => {
+  const up = Date.UTC(2026, 11, 17, 11, 0);   // 日本時間 20:00（上弦の月が高い）
+  let m = A.moonOf('2026-12-17', up); assert.equal(m.view.basis, 'now'); assert.equal(m.view.at, '2026-12-17T20:00+09:00');
+  const down = Date.UTC(2026, 11, 17, 0, 0);   // 日本時間 9:00（まだ出ていない）
+  m = A.moonOf('2026-12-17', down); assert.notEqual(m.view.basis, 'now'); assert.ok(inNight('2026-12-17', m.view.at));
+});
+await t('月：はじと終わりの日も止まらない・値の範囲', () => {
+  for (const iso of ['1900-01-01', '2000-02-29', '2100-12-31']) {
+    const m = A.moonOf(iso, null);
+    assert.ok(m.age >= 0 && m.age < 30.5); assert.ok(m.lunar_day >= 1 && m.lunar_day <= 30 && m.name);
+    assert.ok(Number.isFinite(m.view.tilt_deg) && m.view.tilt_deg >= -180 && m.view.tilt_deg <= 180);
+    assert.ok(m.view.illumination >= 0 && m.view.illumination <= 1); assert.match(m.view.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d\+09:00$/);
+  }
+});
+await t('月：koyomiDay（声の文のもと）には入れない', () => { assert.equal(A.koyomiDay('2026-12-24').moon, undefined); assert.ok(!A.speechJa(A.koyomiDay('2026-12-24')).text.includes('月齢')); });
+await t('HTTP：/v1/day・/v1/days に月', async () => {
+  let r = await call('/v1/day?date=2026-12-24', 'kym_good'); assert.equal(r.j.moon.name, '十六夜'); assert.equal(r.j.moon.view.basis, 'night'); assert.equal(r.j.kou.name, A.koyomiDay('2026-12-24').kou.name);
+  r = await call('/v1/days?from=2026-12-01&to=2026-12-03', 'kym_good'); assert.ok(r.j.days.every((d) => d.moon && d.moon.view && d.moon.view.basis !== 'now'));
+  r = await call('/v1/day', 'kym_good'); assert.equal(r.j.date, '2026-12-17'); assert.ok(r.j.moon.view.at);   // 今（日本時間 12:00）
+});
 console.log('暦APIの点検：' + n + '件 OK');

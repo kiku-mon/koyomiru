@@ -22,9 +22,17 @@ const NAMES = [
   '_sekkiJdCache', 'calcNijushiSekkiJulianDate', 'convertDateToJulianDateForKou', 'getCurrentShichijuniKou',
   '_rkNewMoonJD', '_rkToJD', '_rkSunLon', '_koyomiDeltaTDays', '_koyomiSunApparentLon', '_koyomiDayNum',
   '_koyomiNewMoonDay', '_koyomiSunLonAtDayStart', '_koyomiWinterSolsticeDay', '_koyomiMonth11K',
-  '_koyomiLunarCache', 'koyomiLunarDate'
+  '_koyomiLunarCache', 'koyomiLunarDate',
+  // 月（v0.99.525）：月齢・名前・朔弦望・光る割合・傾き。アプリと同じ計算を写す
+  '_TOKYO_GEO', '_moonGeoPosition', '_calcMoonTiltDeg', '_moonSunAltDeg', '_moonViewTime',
+  '_naojGetNearestNewMoon', 'calcMoonAgeNAOJ', 'KOYOMI_MOON_DAY_NAMES', 'koyomiMoonEmoji',
+  '_KOYOMI_MOON_L_TERMS', '_koyomiMoonLonTT', '_KOYOMI_MOON_B_TERMS', '_koyomiMoonLatDistTT',
+  '_koyomiEclToHorizon', '_koyomiRefract', 'koyomiSkyBodies', 'koyomiDirName',
+  '_moonPhaseJDE', '_DT_TABLE', '_deltaTSeconds', 'MOON_PHASE_NAMES', 'MOON_PHASE_ICONS',
+  '_moonPhaseCache', '_p2z', '_jstDateTime', 'getMoonPhaseEvents'
 ];
-const EXPORTS = ['NIJUSHISEKKI_ORDER', 'NIJUSHISEKKI_SOLAR_LONGITUDE', 'SHICHIJUNI_KOU', 'NIJUSHISEKKI_INTL', 'SHICHIJUNI_KOU_INTL', 'getNijushiSekkiReading', 'getNijushiSekkiDesc', 'getCurrentShichijuniKou', 'koyomiLunarDate', 'calcNijushiSekkiJulianDate', '_rkNewMoonJD', '_koyomiDeltaTDays'];
+const EXPORTS = ['NIJUSHISEKKI_ORDER', 'NIJUSHISEKKI_SOLAR_LONGITUDE', 'SHICHIJUNI_KOU', 'NIJUSHISEKKI_INTL', 'SHICHIJUNI_KOU_INTL', 'getNijushiSekkiReading', 'getNijushiSekkiDesc', 'getCurrentShichijuniKou', 'koyomiLunarDate', 'calcNijushiSekkiJulianDate', '_rkNewMoonJD', '_koyomiDeltaTDays',
+  '_TOKYO_GEO', '_calcMoonTiltDeg', '_moonSunAltDeg', '_moonViewTime', 'calcMoonAgeNAOJ', 'KOYOMI_MOON_DAY_NAMES', 'koyomiMoonEmoji', 'koyomiSkyBodies', 'koyomiDirName', 'getMoonPhaseEvents'];
 
 // 宣言の終わりを探す（文字列・コメントの中の括弧は数えない）
 function endOf(src, start, isFunc) {

@@ -181,6 +181,78 @@ export function koyomiDay(iso) {
   return r;
 }
 
+// ---------- 月（v1.4、2026-12-18） ----------
+// 【権威】2026-12-18 きくモンさん「すごい計算手間かけたし、傾きも再現したじゃん」「ＡＰＩにたすし…りょうほうやってみて」
+// 決めたこと：
+//   ・計算はアプリ（index.html）の物を写して使う（koyomi-core.gen.js）。ここで新しく書き起こさない
+//   ・月齢は国立天文台と同じ「その日の正午（日本時間）の月齢」。名前は旧暦の日（KOYOMI_MOON_DAY_NAMES、アプリと同じ）
+//   ・光っている割合・傾き・高さは「月を見る時刻」の値。見る場所は東京（アプリで位置を許していない人と同じ）
+//   ・見る時刻の決め方はアプリの _currentMoonTiltDeg と同じ：
+//       日付の指定あり → その夜、空が暗く月がいちばん高い時刻（夜に出ないときはその日の昼のいちばん高い時刻）
+//       日付の指定なし（今） → 今、月が5度以上出ていれば今。出ていなければ今日の夜の見る時刻
+//   ・傾き tilt_deg は「明るい側がどちらを向いているか」。0＝右、90＝上、-90＝下、±180＝左（地平線から測る）
+//   ・声の文（speechJa）は変えない（MP3のハッシュが変わるため）。月は koyomiDay の結果には入れず、外から足す
+const MOON_PHASE_KEYS = ['new', 'waxing_crescent', 'first_quarter', 'waxing_gibbous', 'full', 'waning_gibbous', 'last_quarter', 'waning_crescent'];
+const MOON_EMOJI_ORDER = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'];
+const MOON_EVENT_KEYS = ['new', 'first_quarter', 'full', 'last_quarter'];
+const HOUR = 3600000;
+const jstIso = (ms) => new Date(Math.round(ms / 60000) * 60000 + 9 * HOUR).toISOString().slice(0, 16) + '+09:00';
+const round = (x, n) => { const f = Math.pow(10, n); return Math.round(x * f) / f; };
+export function jstDayStartMs(iso) { return Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - 9 * HOUR; }
+const moonBaseCache = new Map();
+function moonBase(iso) {
+  if (moonBaseCache.has(iso)) return moonBaseCache.get(iso);
+  const start = jstDayStartMs(iso);
+  const noon = start + 12 * HOUR;
+  const age = K.calcMoonAgeNAOJ(new Date(noon));
+  const lunarDay = koyomiDay(iso).lunar.day;
+  const nm = K.KOYOMI_MOON_DAY_NAMES[lunarDay] || null;
+  const emoji = K.koyomiMoonEmoji(age);
+  const ev = K.getMoonPhaseEvents(+iso.slice(0, 4)).find((e) => e.date === iso) || null;
+  const viewNight = K._moonViewTime(null, K._TOKYO_GEO, start).getTime();
+  const b = {
+    age, age_time: jstIso(noon), lunar_day: lunarDay,
+    name: nm ? nm[0] : null, reading: nm ? nm[1] : null,
+    emoji, phase: MOON_PHASE_KEYS[MOON_EMOJI_ORDER.indexOf(emoji)],
+    event: ev ? { type: MOON_EVENT_KEYS[ev.type], name: ev.name, time: jstIso(ev.ms) } : null,
+    viewNight
+  };
+  if (moonBaseCache.size > 5000) moonBaseCache.clear();
+  moonBaseCache.set(iso, b);
+  return b;
+}
+export function moonOf(iso, nowMs) {
+  const b = moonBase(iso);
+  const g = K._TOKYO_GEO;
+  let when = b.viewNight;
+  if (typeof nowMs === 'number' && K._moonSunAltDeg(new Date(nowMs), g).moon >= 5) when = nowMs;
+  const a = K._moonSunAltDeg(new Date(when), g);
+  const basis = when === nowMs ? 'now' : (a.sun <= -6 && a.moon >= 5 ? 'night' : 'daytime');
+  const sky = K.koyomiSkyBodies(when, g.lat, g.lng).moon;
+  return {
+    age: b.age,
+    age_time: b.age_time,
+    lunar_day: b.lunar_day,
+    name: b.name,
+    reading: b.reading,
+    emoji: b.emoji,
+    phase: b.phase,
+    event: b.event,
+    view: {
+      at: jstIso(when),
+      basis,
+      place: { name: '東京', lat: g.lat, lng: g.lng },
+      illumination: round(sky.lit, 3),
+      waxing: sky.waxing,
+      tilt_deg: round(K._calcMoonTiltDeg(new Date(when), g), 1),
+      altitude_deg: round(sky.alt, 1),
+      azimuth_deg: round(sky.az, 1),
+      direction: K.koyomiDirName(sky.az)
+    },
+    display: { line: '月齢' + b.age.toFixed(1) + (b.name ? '・' + b.name : '') + (b.event ? '・' + b.event.name : '') }
+  };
+}
+
 // ---------- 日本語の読み上げ（v1.2、2026-12-18） ----------
 // 【権威】2026-12-18 きくモンさん「こよみるで、MP3つくって、APIかURLでわたすんだろ？むりょうでつくれ」「2ねんごはどうなるの？おれにつくらせるの？じどうかできる？」
 // 決めたこと：
@@ -449,7 +521,7 @@ export function createHandler(deps) {
         const headers = Object.assign({ 'X-Request-Id': rid, 'Cache-Control': day.fixed ? 'public, max-age=3600' : 'public, max-age=300' }, rl);
         const man = await loadManifest();
         const r = koyomiDay(day.date);
-        res = json(200, Object.assign({}, r, await audioFor(r, man), { meta }), headers);
+        res = json(200, Object.assign({}, r, await audioFor(r, man), { moon: moonOf(day.date, day.fixed ? null : now()) }, { meta }), headers);
         return res;
       }
       if (p !== '/v1/day' && p !== '/v1/days') { res = err('not_found', rid); return res; }
@@ -504,7 +576,8 @@ export function createHandler(deps) {
       const fixed = p === '/v1/days' || (q.get('date') || '') !== '';
       const headers = Object.assign({ 'X-Request-Id': rid, 'Cache-Control': fixed ? 'private, max-age=86400' : 'private, max-age=300' }, rl);
       const man = await loadManifest();
-      const withAudio = async (d) => { const r = koyomiDay(d); return Object.assign({}, r, await audioFor(r, man)); };
+      const nowForMoon = fixed ? null : now();   // 日付の指定がないときだけ「今の月」
+      const withAudio = async (d) => { const r = koyomiDay(d); return Object.assign({}, r, await audioFor(r, man), { moon: moonOf(d, nowForMoon) }); };
       if (p === '/v1/day') res = json(200, Object.assign(await withAudio(dates[0]), { meta }), headers);
       else res = json(200, { from: dates[0], to: dates[dates.length - 1], days: await Promise.all(dates.map(withAudio)), meta }, headers);
       return res;

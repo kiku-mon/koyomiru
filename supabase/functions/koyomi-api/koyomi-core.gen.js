@@ -544,5 +544,388 @@ function koyomiLunarDate(dateOrStr, tz) {
   } catch (e) { return null; }
 }
 
-export const DATA_VERSION = '14f7c71de185';
-export { NIJUSHISEKKI_ORDER, NIJUSHISEKKI_SOLAR_LONGITUDE, SHICHIJUNI_KOU, NIJUSHISEKKI_INTL, SHICHIJUNI_KOU_INTL, getNijushiSekkiReading, getNijushiSekkiDesc, getCurrentShichijuniKou, koyomiLunarDate, calcNijushiSekkiJulianDate, _rkNewMoonJD, _koyomiDeltaTDays };
+var _TOKYO_GEO = { lat: 35.6895, lng: 139.6917 };
+
+function _moonGeoPosition(jd) {
+  var rad = Math.PI / 180;
+  var T = (jd - 2451545.0) / 36525;
+  var Lp = 218.3164477 + 481267.88123421 * T;   // 月の平均黄経
+  var D  = (297.8501921 + 445267.1114034 * T) * rad;   // 月と太陽の離れ
+  var M  = (357.5291092 + 35999.0502909 * T) * rad;    // 太陽の平均近点角
+  var Mp = (134.9633964 + 477198.8675055 * T) * rad;   // 月の平均近点角
+  var F  = (93.2720950 + 483202.0175233 * T) * rad;    // 月の昇交点からの離れ
+  var lon = Lp + 6.288774 * Math.sin(Mp) + 1.274027 * Math.sin(2 * D - Mp) + 0.658314 * Math.sin(2 * D) + 0.213618 * Math.sin(2 * Mp)
+    - 0.185116 * Math.sin(M) - 0.114332 * Math.sin(2 * F) + 0.058793 * Math.sin(2 * D - 2 * Mp) + 0.057066 * Math.sin(2 * D - M - Mp)
+    + 0.053322 * Math.sin(2 * D + Mp) + 0.045758 * Math.sin(2 * D - M);
+  var lat = 5.128122 * Math.sin(F) + 0.280602 * Math.sin(Mp + F) + 0.277693 * Math.sin(Mp - F) + 0.173237 * Math.sin(2 * D - F)
+    + 0.055413 * Math.sin(2 * D - F + Mp) + 0.046271 * Math.sin(2 * D - F - Mp);
+  var distKm = 385000.56 - 20905.355 * Math.cos(Mp) - 3699.111 * Math.cos(2 * D - Mp) - 2955.968 * Math.cos(2 * D) - 569.925 * Math.cos(2 * Mp);
+  return { lon: lon, lat: lat, parallax: Math.asin(6378.14 / distKm) };   // parallax はラジアン（地上から見たずれの大きさ）
+}
+
+function _calcMoonTiltDeg(date, geo) {
+      var rad = Math.PI / 180, deg = 180 / Math.PI;
+      var g = (geo && typeof geo.lat === 'number') ? geo : _TOKYO_GEO;
+      var d = (date instanceof Date) ? date : new Date();
+      // ユリウス日（UTC基準）
+      var jd = d.getTime() / 86400000 + 2440587.5;
+      var T = (jd - 2451545.0) / 36525;
+
+      // 太陽の黄経（低精度）
+      var L0 = 280.46646 + 36000.76983 * T;
+      var M  = 357.52911 + 35999.05029 * T;
+      var C  = (1.914602 - 0.004817 * T) * Math.sin(M * rad) + 0.019993 * Math.sin(2 * M * rad);
+      var sunLon = (L0 + C) % 360;
+
+      // 月の黄経・黄緯（v0.58.13: 補正の項を足した共通の道具から）
+      var _mp = _moonGeoPosition(jd);
+      var moonLon = _mp.lon, moonLat = _mp.lat;
+
+      var eps = 23.439 - 0.0000004 * (jd - 2451545.0);   // 地軸の傾き
+
+      // 黄道座標 → 赤道座標
+      function toEquatorial(lon, lat) {
+        var l = lon * rad, b = lat * rad, e = eps * rad;
+        var ra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l));
+        var dec = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+        return { ra: ra, dec: dec };
+      }
+      var S = toEquatorial(sunLon, 0);
+      var Mo = toEquatorial(moonLon, moonLat);
+
+      // グリニッジ恒星時 → その土地の恒星時 → 月の時角
+      // 時角は -180〜180 に収める。収めないと視差角が大きく狂う
+      // （373度のような値のまま計算し、上弦の向きが100度近くずれていた）。
+      var gmst = 280.46061837 + 360.98564736629 * (jd - 2451545.0);
+      var lstDeg = ((gmst + g.lng) % 360 + 360) % 360;
+      var Hdeg = ((lstDeg - Mo.ra * deg + 540) % 360) - 180;
+      var H = Hdeg * rad;
+      // v0.58.13: 地上から見たずれ（視差）。月は近いので、地球の中心から見た位置と、地上から見た位置が最大で約1度ずれる（ミーウス第40章）
+      (function() {
+        var phi = g.lat * rad, sp = Math.sin(_mp.parallax);
+        var den = Math.cos(Mo.dec) - Math.cos(phi) * sp * Math.cos(H);
+        var dA = Math.atan2(-Math.cos(phi) * sp * Math.sin(H), den);
+        var decT = Math.atan2((Math.sin(Mo.dec) - Math.sin(phi) * sp) * Math.cos(dA), den);
+        Mo = { ra: Mo.ra + dA, dec: decT };
+        H = H - dA;
+      })();
+
+      // ① 太陽の向き（月から見て、天の北極を0度として東回りに測る角度）
+      // 分子は「太陽の赤経が月よりどれだけ東にあるか」。
+      // ra の引き算の向きを逆にすると、明るい側が左右反対になる。
+      // 上弦の夕方（南の空・右が光る）で 0度付近になることを確かめてある。
+      var chi = Math.atan2(
+        Math.cos(S.dec) * Math.sin(Mo.ra - S.ra),
+        Math.sin(S.dec) * Math.cos(Mo.dec) - Math.cos(S.dec) * Math.sin(Mo.dec) * Math.cos(Mo.ra - S.ra)
+      );
+      // ② 天の北極が、地平線に対してどれだけ傾いているか（視差角）
+      var q = Math.atan2(
+        Math.sin(H),
+        Math.tan(g.lat * rad) * Math.cos(Mo.dec) - Math.sin(Mo.dec) * Math.cos(H)
+      );
+      // ③ 地平線から測った「明るい側の向き」
+      // chi と q は測る向きが逆なので、引くのではなく足す。
+      // 引く形にしていたときは、上弦の夕方が70度ずれていた。
+      var tilt = (chi + q) * deg;
+      // 0度＝右が光る、90度＝上、-90度＝下。-180〜180 に収める
+      var out = 90 - tilt;
+      while (out > 180) out -= 360;
+      while (out < -180) out += 360;
+      return out;
+    }
+
+function _moonSunAltDeg(date, geo) {
+      var rad = Math.PI / 180, deg = 180 / Math.PI;
+      var g = (geo && typeof geo.lat === 'number') ? geo : _TOKYO_GEO;
+      var jd = date.getTime() / 86400000 + 2440587.5;
+      var T = (jd - 2451545.0) / 36525;
+      var L0 = 280.46646 + 36000.76983 * T, M = 357.52911 + 35999.05029 * T;
+      var C = (1.914602 - 0.004817 * T) * Math.sin(M * rad) + 0.019993 * Math.sin(2 * M * rad);
+      var sunLon = L0 + C;
+      var _mp = _moonGeoPosition(jd);   // v0.58.13: 補正の項を足した共通の道具から
+      var moonLon = _mp.lon, moonLat = _mp.lat;
+      var e = 23.439 * rad, p = g.lat * rad;
+      var gmst = 280.46061837 + 360.98564736629 * (jd - 2451545.0);
+      var lst = (((gmst + g.lng) % 360) + 360) % 360 * rad;
+      function alt(lon, lat) {
+        var l = lon * rad, b = lat * rad;
+        var ra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l));
+        var dec = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+        var H = lst - ra;
+        return Math.asin(Math.sin(dec) * Math.sin(p) + Math.cos(dec) * Math.cos(H) * Math.cos(p)) * deg;
+      }
+      var mAlt = alt(moonLon, moonLat);
+      mAlt -= (_mp.parallax * deg) * Math.cos(mAlt * rad);   // v0.58.13: 地上から見ると、月は少し低く見える（視差）
+      return { moon: mAlt, sun: alt(sunLon, 0) };
+    }
+
+function _moonViewTime(date, geo, dayStartMs) {
+      var base = (typeof dayStartMs === 'number' && isFinite(dayStartMs)) ? new Date(dayStartMs)
+        : new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0);
+      var best = null, bestAlt = -99;
+      for (var m = 16 * 60; m <= 32 * 60; m += 15) {     // その日16時〜翌朝8時
+        var t = new Date(base.getTime() + m * 60000);
+        var a = _moonSunAltDeg(t, geo);
+        if (a.sun <= -6 && a.moon >= 5 && a.moon > bestAlt) { bestAlt = a.moon; best = t; }
+      }
+      if (best) return best;
+      for (var m2 = 0; m2 < 24 * 60; m2 += 15) {          // 夜に出ないときは、その日の昼
+        var t2 = new Date(base.getTime() + m2 * 60000);
+        var a2 = _moonSunAltDeg(t2, geo);
+        if (a2.moon > bestAlt) { bestAlt = a2.moon; best = t2; }
+      }
+      return best || new Date(base.getTime() + 12 * 3600000);
+    }
+
+function _naojGetNearestNewMoon(ts) {
+  // v0.63.8: 表ではなく計算で、ts より前の、いちばん近い新月の時刻（ミリ秒）を返す。期限なし
+  var jd = ts / 86400000 + 2440587.5;
+  var k = Math.floor((jd - 2451550.09766) / 29.530588861) + 1;
+  for (var i = 0; i < 4; i++, k--) {
+    var ut = _rkNewMoonJD(k) - _koyomiDeltaTDays(2000 + k / 12.3685);
+    if (ut <= jd) return Math.round((ut - 2440587.5) * 86400000);
+  }
+  return null;
+}
+
+function calcMoonAgeNAOJ(date) {
+  // v0.63.8: 新月を計算で出して数える（前は表で、2027年12月で切れ、そのあとは平均の周期で数える予備の計算だった）。
+  // 今この瞬間の月齢（リアルタイム）。正午の月齢がほしい所は、呼ぶ側で正午の時刻を渡す
+  if (!date) date = new Date();
+  var ts = date.getTime();
+  var nm = _naojGetNearestNewMoon(ts);
+  if (nm === null) return null;
+  return Math.round((ts - nm) / 86400000 * 10) / 10;
+}
+
+var KOYOMI_MOON_DAY_NAMES = [null,
+  ['新月', 'しんげつ'], ['二日月', 'ふつかづき'], ['三日月', 'みかづき'], ['四日月', 'よっかづき'], ['五日月', 'いつかづき'],
+  ['六日月', 'むいかづき'], ['七日月', 'なのかづき'], ['八日月', 'ようかづき'], ['九日月', 'ここのかづき'], ['十日月', 'とおかづき'],
+  ['十一日月', 'じゅういちにちづき'], ['十二日月', 'じゅうににちづき'], ['十三夜月', 'じゅうさんやづき'], ['小望月', 'こもちづき'], ['十五夜', 'じゅうごや'],
+  ['十六夜', 'いざよい'], ['立待月', 'たちまちづき'], ['居待月', 'いまちづき'], ['寝待月', 'ねまちづき'], ['更待月', 'ふけまちづき'],
+  ['二十一日月', 'にじゅういちにちづき'], ['二十二日月', 'にじゅうににちづき'], ['二十三夜月', 'にじゅうさんやづき'], ['二十四日月', 'にじゅうよっかづき'], ['二十五日月', 'にじゅうごにちづき'],
+  ['二十六夜月', 'にじゅうろくやづき'], ['有明月', 'ありあけづき'], ['有明月', 'ありあけづき'], ['晦日月', 'みそかづき'], ['晦日月', 'みそかづき']];
+
+function koyomiMoonEmoji(age, southern) {
+  var i = Math.round(((age % 29.530588) / 29.530588) * 8) % 8;
+  var north = ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'], south = ['🌑', '🌘', '🌗', '🌖', '🌕', '🌔', '🌓', '🌒'];
+  return (southern ? south : north)[i];
+}
+
+var _KOYOMI_MOON_L_TERMS=[[0,0,1,0,6288774],[2,0,-1,0,1274027],[2,0,0,0,658314],[0,0,2,0,213618],[0,1,0,0,-185116],[0,0,0,2,-114332],[2,0,-2,0,58793],[2,-1,-1,0,57066],[2,0,1,0,53322],[2,-1,0,0,45758],[0,1,-1,0,-40923],[1,0,0,0,-34720],[0,1,1,0,-30383],[2,0,0,-2,15327],[0,0,1,2,-12528],[0,0,1,-2,10980],[4,0,-1,0,10675],[0,0,3,0,10034],[4,0,-2,0,8548],[2,1,-1,0,-7888],[2,1,0,0,-6766],[1,0,-1,0,-5163],[1,1,0,0,4987],[2,-1,1,0,4036],[2,0,2,0,3994],[4,0,0,0,3861],[2,0,-3,0,3665],[0,1,-2,0,-2689],[2,0,-1,2,-2602],[2,-1,-2,0,2390],[1,0,1,0,-2348],[2,-2,0,0,2236],[0,1,2,0,-2120],[0,2,0,0,-2069],[2,-2,-1,0,2048],[2,0,1,-2,-1773],[2,0,0,2,-1595],[4,-1,-1,0,1215],[0,0,2,2,-1110],[3,0,-1,0,-892],[2,1,1,0,-810],[4,-1,-2,0,759],[0,2,-1,0,-713],[2,2,-1,0,-700],[2,1,-2,0,691],[2,-1,0,-2,596],[4,0,1,0,549],[0,0,4,0,537],[4,-1,0,0,520],[1,0,-2,0,-487],[2,1,0,-2,-399],[0,0,2,-2,-381],[1,1,1,0,351],[3,0,-2,0,-340],[4,0,-3,0,330],[2,-1,2,0,327],[0,2,1,0,-323],[1,1,-1,0,299],[2,0,3,0,294]];
+
+function _koyomiMoonLonTT(jde){
+  var r=Math.PI/180, T=(jde-2451545)/36525;
+  var Lp=218.3164477+481267.88123421*T-0.0015786*T*T+T*T*T/538841-T*T*T*T/65194000;
+  var D=297.8501921+445267.1114034*T-0.0018819*T*T+T*T*T/545868-T*T*T*T/113065000;
+  var M=357.5291092+35999.0502909*T-0.0001536*T*T+T*T*T/24490000;
+  var Mp=134.9633964+477198.8675055*T+0.0087414*T*T+T*T*T/69699-T*T*T*T/14712000;
+  var F=93.2720950+483202.0175233*T-0.0036539*T*T-T*T*T/3526000+T*T*T*T/863310000;
+  var A1=119.75+131.849*T, A2=53.09+479264.290*T, E=1-0.002516*T-0.0000074*T*T;
+  var s=0; _KOYOMI_MOON_L_TERMS.forEach(function(t){ var arg=(t[0]*D+t[1]*M+t[2]*Mp+t[3]*F)*r; var c=t[4]; if(Math.abs(t[1])===1)c*=E; else if(Math.abs(t[1])===2)c*=E*E; s+=c*Math.sin(arg); });
+  s+=3958*Math.sin(A1*r)+1962*Math.sin((Lp-F)*r)+318*Math.sin(A2*r);
+  // 章動（黄経）
+  var om=(125.04452-1934.136261*T)*r, Ls=(280.4665+36000.7698*T)*r, Lm=(218.3165+481267.8813*T)*r;
+  var dpsi=(-17.20*Math.sin(om)-1.32*Math.sin(2*Ls)-0.23*Math.sin(2*Lm)+0.21*Math.sin(2*om))/3600;
+  return (((Lp+s/1e6+dpsi)%360)+360)%360;
+}
+
+var _KOYOMI_MOON_B_TERMS = [[0,0,0,1,5128122],[0,0,1,1,280602],[0,0,1,-1,277693],[2,0,0,-1,173237],[2,0,-1,1,55413],[2,0,-1,-1,46271],
+  [2,0,0,1,32573],[0,0,2,1,17198],[2,0,1,-1,9266],[0,0,2,-1,8822],[2,-1,0,-1,8216],[2,0,-2,-1,4324],[2,0,1,1,4200]];
+
+function _koyomiMoonLatDistTT(jde) {
+  var r = Math.PI / 180, T = (jde - 2451545) / 36525;
+  var Lp = 218.3164477 + 481267.88123421 * T, D = 297.8501921 + 445267.1114034 * T, M = 357.5291092 + 35999.0502909 * T;
+  var Mp = 134.9633964 + 477198.8675055 * T, F = 93.2720950 + 483202.0175233 * T, E = 1 - 0.002516 * T;
+  var A1 = 119.75 + 131.849 * T, A3 = 313.45 + 481266.484 * T, b = 0;
+  _KOYOMI_MOON_B_TERMS.forEach(function(t) { var c = t[4]; if (Math.abs(t[1]) === 1) c *= E; b += c * Math.sin((t[0] * D + t[1] * M + t[2] * Mp + t[3] * F) * r); });
+  b += -2235 * Math.sin(Lp * r) + 382 * Math.sin(A3 * r) + 175 * Math.sin((A1 - F) * r) + 175 * Math.sin((A1 + F) * r) + 127 * Math.sin((Lp - Mp) * r) - 115 * Math.sin((Lp + Mp) * r);
+  var dist = 385000.56 - 20905.355 * Math.cos(Mp * r) - 3699.111 * Math.cos((2 * D - Mp) * r) - 2955.968 * Math.cos(2 * D * r) - 569.925 * Math.cos(2 * Mp * r);
+  return { lat: b / 1e6, dist: dist };
+}
+
+function _koyomiEclToHorizon(lonDeg, latDeg, jdUT, lat, lng, parallaxDeg) {
+  var r = Math.PI / 180, T = (jdUT - 2451545.0) / 36525;
+  var eps = (23.439291 - 0.0130042 * T + 0.00256 * Math.cos((125.04 - 1934.136 * T) * r)) * r;
+  var l = lonDeg * r, b = latDeg * r;
+  var ra = Math.atan2(Math.sin(l) * Math.cos(eps) - Math.tan(b) * Math.sin(eps), Math.cos(l));
+  var dec = Math.asin(Math.sin(b) * Math.cos(eps) + Math.cos(b) * Math.sin(eps) * Math.sin(l));
+  var lst = ((280.46061837 + 360.98564736629 * (jdUT - 2451545.0) + lng) % 360 + 360) % 360;
+  var H = (lst * r - ra), phi = lat * r;
+  var alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)) / r;
+  var az = (Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)) / r + 180 + 360) % 360;
+  if (parallaxDeg) alt -= parallaxDeg * Math.cos(alt * r);   // 地球の表面から見たときのずれ（月だけ大きい）
+  return { alt: alt, az: az };
+}
+
+function _koyomiRefract(alt) {   // 大気で浮き上がって見えるぶん（度）。地平線で約0.5度
+  if (alt < -2) return alt;
+  var h = Math.max(alt, -1.9);
+  return alt + (1.02 / Math.tan((h + 10.3 / (h + 5.11)) * Math.PI / 180)) / 60;
+}
+
+function koyomiSkyBodies(ms, lat, lng) {
+  var jd = ms / 86400000 + 2440587.5, jde = jd + _koyomiDeltaTDays(2000 + (jd - 2451545) / 365.25);
+  var sLon = _koyomiSunApparentLon(jd);
+  var sun = _koyomiEclToHorizon(sLon, 0, jd, lat, lng, 0.0024);
+  var mLon = _koyomiMoonLonTT(jde), ml = _koyomiMoonLatDistTT(jde);
+  var moon = _koyomiEclToHorizon(mLon, ml.lat, jd, lat, lng, Math.asin(6378.14 / ml.dist) * 180 / Math.PI);
+  var r = Math.PI / 180;
+  var cosE = Math.cos(ml.lat * r) * Math.cos((mLon - sLon) * r);   // 太陽と月の離れ具合
+  var elong = ((mLon - sLon) % 360 + 360) % 360;
+  return {
+    sun: { alt: _koyomiRefract(sun.alt), az: sun.az, trueAlt: sun.alt },
+    moon: { alt: _koyomiRefract(moon.alt), az: moon.az, trueAlt: moon.alt, distKm: ml.dist,
+            lit: (1 - cosE) / 2, waxing: elong < 180, elong: elong }
+  };
+}
+
+function koyomiDirName(az) {
+  var n = ['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
+  return n[Math.round((((az % 360) + 360) % 360) / 22.5) % 16];
+}
+
+function _moonPhaseJDE(k, type) {
+      var rad = Math.PI / 180;
+      var T = k / 1236.85, T2 = T * T, T3 = T2 * T, T4 = T3 * T;
+      var jde = 2451550.09766 + 29.530588861 * k + 0.00015437 * T2 - 0.000000150 * T3 + 0.00000000073 * T4;
+      var E = 1 - 0.002516 * T - 0.0000074 * T2;
+      var M  = (2.5534 + 29.10535670 * k - 0.0000014 * T2 - 0.00000011 * T3) * rad;
+      var Mp = (201.5643 + 385.81693528 * k + 0.0107582 * T2 + 0.00001238 * T3 - 0.000000058 * T4) * rad;
+      var F  = (160.7108 + 390.67050284 * k - 0.0016118 * T2 - 0.00000227 * T3 + 0.000000011 * T4) * rad;
+      var Om = (124.7746 - 1.56375588 * k + 0.0020672 * T2 + 0.00000215 * T3) * rad;
+      var s = Math.sin, c = Math.cos, x = 0;
+      if (type === 0 || type === 2) {
+        var nm = (type === 0);
+        x += (nm ? -0.40720 : -0.40614) * s(Mp);
+        x += (nm ?  0.17241 :  0.17302) * E * s(M);
+        x += (nm ?  0.01608 :  0.01614) * s(2 * Mp);
+        x += (nm ?  0.01039 :  0.01043) * s(2 * F);
+        x += (nm ?  0.00739 :  0.00734) * E * s(Mp - M);
+        x += (nm ? -0.00514 : -0.00515) * E * s(Mp + M);
+        x += (nm ?  0.00208 :  0.00209) * E * E * s(2 * M);
+        x += -0.00111 * s(Mp - 2 * F);
+        x += -0.00057 * s(Mp + 2 * F);
+        x +=  0.00056 * E * s(2 * Mp + M);
+        x += -0.00042 * s(3 * Mp);
+        x +=  0.00042 * E * s(M + 2 * F);
+        x +=  0.00038 * E * s(M - 2 * F);
+        x += -0.00024 * E * s(2 * Mp - M);
+        x += -0.00017 * s(Om);
+        x += -0.00007 * s(Mp + 2 * M);
+        x +=  0.00004 * s(2 * Mp - 2 * F);
+        x +=  0.00004 * s(3 * M);
+        x +=  0.00003 * s(Mp + M - 2 * F);
+        x +=  0.00003 * s(2 * Mp + 2 * F);
+        x += -0.00003 * s(Mp + M + 2 * F);
+        x +=  0.00003 * s(Mp - M + 2 * F);
+        x += -0.00002 * s(Mp - M - 2 * F);
+        x += -0.00002 * s(3 * Mp + M);
+        x +=  0.00002 * s(4 * Mp);
+      } else {
+        x += -0.62801 * s(Mp);
+        x +=  0.17172 * E * s(M);
+        x += -0.01183 * E * s(Mp + M);
+        x +=  0.00862 * s(2 * Mp);
+        x +=  0.00804 * s(2 * F);
+        x +=  0.00454 * E * s(Mp - M);
+        x +=  0.00204 * E * E * s(2 * M);
+        x += -0.00180 * s(Mp - 2 * F);
+        x += -0.00070 * s(Mp + 2 * F);
+        x += -0.00040 * s(3 * Mp);
+        x += -0.00034 * E * s(2 * Mp - M);
+        x +=  0.00032 * E * s(M + 2 * F);
+        x +=  0.00032 * E * s(M - 2 * F);
+        x += -0.00028 * E * E * s(Mp + 2 * M);
+        x +=  0.00027 * E * s(2 * Mp + M);
+        x += -0.00017 * s(Om);
+        x += -0.00005 * s(Mp - M - 2 * F);
+        x +=  0.00004 * s(2 * Mp + 2 * F);
+        x += -0.00004 * s(Mp + M + 2 * F);
+        x +=  0.00004 * s(Mp - 2 * M);
+        x +=  0.00003 * s(Mp + M - 2 * F);
+        x +=  0.00003 * s(3 * M);
+        x +=  0.00002 * s(2 * Mp - 2 * F);
+        x +=  0.00002 * s(Mp - M + 2 * F);
+        x += -0.00002 * s(3 * Mp + M);
+        var W = 0.00306 - 0.00038 * E * c(M) + 0.00026 * c(Mp) - 0.00002 * c(Mp - M) +
+                0.00002 * c(Mp + M) + 0.00002 * c(2 * F);
+        x += (type === 1) ? W : -W;
+      }
+      // 惑星による小さな補正
+      var A = [
+        299.77 + 0.107408 * k - 0.009173 * T2, 251.88 + 0.016321 * k, 251.83 + 26.651886 * k,
+        349.42 + 36.412478 * k, 84.66 + 18.206239 * k, 141.74 + 53.303771 * k, 207.14 + 2.453732 * k,
+        154.84 + 7.306860 * k, 34.52 + 27.261239 * k, 207.19 + 0.121824 * k, 291.34 + 1.844379 * k,
+        161.72 + 24.198154 * k, 239.56 + 25.513099 * k, 331.55 + 3.592518 * k
+      ];
+      var Ac = [0.000325, 0.000165, 0.000164, 0.000126, 0.000110, 0.000062, 0.000060,
+                0.000056, 0.000047, 0.000042, 0.000040, 0.000037, 0.000035, 0.000023];
+      for (var i = 0; i < 14; i++) x += Ac[i] * s(A[i] * rad);
+      return jde + x;
+    }
+
+var _DT_TABLE = [[1990,56.86],[1995,60.79],[2000,63.83],[2005,64.69],[2010,66.07],[2015,67.64],[2020,69.36],[2025,69.20]];
+
+function _deltaTSeconds(year) {
+      if (year >= 1990 && year < 2025) {
+        for (var i = 0; i < _DT_TABLE.length - 1; i++) {
+          var a0 = _DT_TABLE[i], a1 = _DT_TABLE[i + 1];
+          if (year >= a0[0] && year <= a1[0]) return a0[1] + (a1[1] - a0[1]) * (year - a0[0]) / (a1[0] - a0[0]);
+        }
+      }
+      if (year >= 2025 && year < 2050) return 69.20 + 0.1 * (year - 2025);
+      var t;
+      if (year >= 2005 && year < 2050) { t = year - 2000; return 62.92 + 0.32217 * t + 0.005589 * t * t; }
+      if (year >= 1986 && year < 2005) {
+        t = year - 2000;
+        return 63.86 + 0.3345 * t - 0.060374 * t * t + 0.0017275 * t * t * t +
+               0.000651814 * Math.pow(t, 4) + 0.00002373599 * Math.pow(t, 5);
+      }
+      if (year >= 1961 && year < 1986) { t = year - 1975; return 45.45 + 1.067 * t - t * t / 260 - t * t * t / 718; }
+      if (year >= 2050 && year < 2150) { t = (year - 1820) / 100; return -20 + 32 * t * t - 0.5628 * (2150 - year); }
+      t = (year - 1820) / 100; return -20 + 32 * t * t;
+    }
+
+var MOON_PHASE_NAMES = ['新月', '上弦', '満月', '下弦'];
+
+var MOON_PHASE_ICONS = ['🌑', '🌓', '🌕', '🌗'];
+
+var _moonPhaseCache = {};
+
+function _p2z(v) { return String(v).padStart(2, '0'); }
+
+function _jstDateTime(utMs) {
+      var jst = new Date(utMs + 9 * 3600000);
+      var date = jst.getUTCFullYear() + '-' + _p2z(jst.getUTCMonth() + 1) + '-' + _p2z(jst.getUTCDate());
+      var r = new Date(Math.round((utMs + 9 * 3600000) / 60000) * 60000);
+      var sameDay = r.getUTCDate() === jst.getUTCDate();
+      var time = sameDay ? (_p2z(r.getUTCHours()) + ':' + _p2z(r.getUTCMinutes())) : '23:59';
+      return { date: date, time: time, year: jst.getUTCFullYear() };
+    }
+
+function getMoonPhaseEvents(year) {
+      if (_moonPhaseCache[year]) return _moonPhaseCache[year];
+      var out = [];
+      var k0 = Math.floor((year - 2000) * 12.3685) - 2;
+      for (var kk = k0; kk <= k0 + 16; kk++) {
+        for (var type = 0; type < 4; type++) {
+          var jde = _moonPhaseJDE(kk + type * 0.25, type);
+          var utMs = (jde - 2440587.5) * 86400000 - _deltaTSeconds(year) * 1000;
+          // v0.47.53: 日付は本当の瞬間で決め、表示の時刻だけ四捨五入する（_jstDateTime）。
+          // 先に四捨五入すると、23:59台の新月が翌日の印になってしまう。
+          var dt = _jstDateTime(utMs);
+          if (dt.year !== year) continue;
+          out.push({
+            type: type, name: MOON_PHASE_NAMES[type], icon: MOON_PHASE_ICONS[type],
+            date: dt.date, time: dt.time, ms: utMs
+          });
+        }
+      }
+      out.sort(function(a, b) { return a.ms - b.ms; });
+      _moonPhaseCache[year] = out;
+      return out;
+    }
+
+export const DATA_VERSION = 'f821b044cc54';
+export { NIJUSHISEKKI_ORDER, NIJUSHISEKKI_SOLAR_LONGITUDE, SHICHIJUNI_KOU, NIJUSHISEKKI_INTL, SHICHIJUNI_KOU_INTL, getNijushiSekkiReading, getNijushiSekkiDesc, getCurrentShichijuniKou, koyomiLunarDate, calcNijushiSekkiJulianDate, _rkNewMoonJD, _koyomiDeltaTDays, _TOKYO_GEO, _calcMoonTiltDeg, _moonSunAltDeg, _moonViewTime, calcMoonAgeNAOJ, KOYOMI_MOON_DAY_NAMES, koyomiMoonEmoji, koyomiSkyBodies, koyomiDirName, getMoonPhaseEvents };
