@@ -53,3 +53,16 @@ index.html の暦を直したら、写しを作り直して出し直す（`--che
 - 止める：秘密 `KOYOMI_PUBLIC_MODE=closed`（この入口だけ）。`KOYOMI_API_MODE=closed` は全部。`/v1/health` の `public_day` が open／closed
 - 今日の回数：`select subject, kind, count from koyomiru_api_public_usage where kind in ('all','cli') and bucket = date_trunc('day', now() at time zone 'Asia/Tokyo') at time zone 'Asia/Tokyo';`
 - IPの見出しの形を確かめる：`X-Koyomiru-Debug-Ip: 1` を付けて呼ぶと、ログに見出しの数と一致だけを書く（IPの値は書かない）
+
+## 月の使用量の見張り（2026-12-18〜）
+
+Supabase 無料プランの Edge Function 呼び出し（月50万回）を超えないための見張り。毎時（時計 `koyomiru-api-budget-hourly`、毎時7分）に DB の `koyomiru_api_budget_tick()` が動く。
+
+- 数えるもの：時計（pg_cron）から Edge Function を呼んだ回数（毎分の通知など、1日約1,440回）＋暦APIのDBの数（鍵つき・鍵なし・鍵なしで断った数）。日ごとに表 `koyomiru_api_usage_daily` へ
+- 数えられないもの：画面からの通知の試し・決済・Claude連携・暦APIの401や `/v1/health`。2026-12-18 に Supabase のログ（24時間）と照合し、見積もりは実際より約5%少なかった（1,507／1,578）
+- 予算（正は表 `koyomiru_api_budget` の1行）：`month_budget` 475,000（50万から約5%を引いた）、`levels` {70,85,95}
+- 今月の合計が予算の各割合を初めて超えたら、管理者へ通知（notify-send の op=admin）。同じ月・同じ割合は1回だけ（表 `koyomiru_api_budget_alerts`）。一度に2段上がったら上の段だけ送り、下の段も送ったことにする
+- 今の数を見る（書かない・送らない）：`select public.koyomiru_api_budget_tick(true);`
+- 予算を変える：`update public.koyomiru_api_budget set month_budget = 400000, updated_at = now() where id = 1;`
+- 2026-12-01〜11 はログが消えていたため1日1,440回の見積もり（`estimated` = true）
+- Supabase 全体の正しい呼び出し数・DBの大きさ・転送量は、プロジェクトの中からは取れない（Supabase の管理用の鍵が要る）。ダッシュボードの Usage で見る
