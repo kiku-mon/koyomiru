@@ -21,3 +21,13 @@ index.html の暦を直したら、写しを作り直して出し直す（`--che
 ## 点検
 
 `node tools/test-koyomi-api.mjs`（暦の値・境目・閏月・2000〜2100年の全日・HTTPの形）
+
+## 日本語の読み上げ（v1.2、2026-12-18〜）
+
+- `/v1/day`・`/v1/days` の各日に `audio_url`（MP3のURL、無い日は null）と `audio.ja`（url・format・text・voice・credit）を足した
+- MP3は `audio/ja/年/日付.mp3`（koyomiru.com で配る）。一覧は `audio/ja/manifest.json`（日付→文のハッシュ）。API は文のハッシュが合う日だけURLを返す
+- 作る：`node tools/build-koyomi-audio.mjs [--from YYYY-MM-DD] [--ahead 400]`（要 python3＋pyopenjtalk、ffmpeg）。文は api.js の `speechJa`
+- 自動：`.github/workflows/koyomi-audio.yml` が毎週月曜3:00（日本時間）に先400日ぶんの足りない日を作って main に入れる
+- 残り日数の見張り：`/v1/health` の `audio_ja_ahead_days`
+- 声を変えるときは build-koyomi-audio.mjs の `VOICE.id` を変える（全部作り直し。作り直すまでの日は null）
+- 声の表記（CC BY 3.0）：`audio.ja.credit` をそのまま出してもらう

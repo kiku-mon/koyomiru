@@ -145,4 +145,72 @@ await t('ない道 404・POST 405・OPTIONS 204', async () => {
 await t('health は鍵なしで 200', async () => { const r = await call('/v1/health'); assert.equal(r.s, 200); assert.equal(r.j.status, 'ok'); });
 await t('DB が落ちたら 503', async () => { fail = true; const r = await call('/v1/day', 'kym_good'); fail = false; isErr(r, 503, 'service_unavailable'); });
 await t('止めるスイッチ 503', async () => { mode = 'closed'; isErr(await call('/v1/day', 'kym_good'), 503, 'service_unavailable'); isErr(await call('/v1/health'), 503, 'service_unavailable'); mode = 'open'; });
+// ---- 日本語の読み上げ（v1.2、2026-12-18〜。v1 に足しただけ） ----
+await t('読み上げの文 2026-12-18', () => {
+  const sp = A.speechJa(A.koyomiDay('2026-12-18'));
+  assert.equal(sp.text, '12月18日、金曜日。二十四節気は大雪。七十二候は末候、鱖魚群（さけのうおむらがる）。鮭が川を遡る頃です。旧暦では霜月十日。冬至まで、あと4日。');
+  assert.equal(sp.kana, 'じゅうにがつ、じゅうはちにち、きんようび。にじゅうしせっきは、たいせつ。しちじゅうにこうは、まっこう、さけのうおむらがる。鮭が川を遡る頃です。きゅうれきでは、しもつき、とおか。とうじまで、あと、よっか。');
+});
+await t('読み上げ：節気の初日・あした・閏月・ついたち', () => {
+  assert.match(A.speechJa(A.koyomiDay('2026-12-22')).text, /今日から冬至。/);
+  assert.match(A.speechJa(A.koyomiDay('2026-12-22')).kana, /きょうから、とうじ。/);
+  assert.match(A.speechJa(A.koyomiDay('2026-12-21')).kana, /あしたは、とうじ。$/);
+  const lp = A.speechJa(A.koyomiDay('2025-07-25')); assert.match(lp.text, /旧暦では閏六月一日。/); assert.match(lp.kana, /きゅうれきでは、うるうろくがつ、ついたち。/);
+  assert.match(A.speechJa(A.koyomiDay('2027-01-01')).kana, /^いちがつ、ついたち、きんようび。/);
+  assert.match(A.speechJa(A.koyomiDay('2028-02-29')).kana, /^にがつ、にじゅうくにち、/);
+  assert.match(A.speechJa(A.koyomiDay('2027-02-04')).kana, /しちじゅうにこうは、しょこう、はるかぜこおりをとく。/);
+});
+await t('読み上げ：読みまちがえる語を直してある（72候すべて）', () => {
+  for (let i = 0; i < 366; i++) {
+    const d = new Date(Date.UTC(2027, 0, 1) + i * 86400000).toISOString().slice(0, 10);
+    const k = A.speechJa(A.koyomiDay(d)).kana;
+    for (const w of ['燕', 'V字', '熟す', '蓮の花', '綿の実', '大鹿の角', '黄金色', '紅葉']) assert.ok(!k.includes(w), d + ' ' + w);
+  }
+});
+await t('読み上げ：1900〜2100年の全日で文が欠けない', () => {
+  for (let ms = Date.UTC(1900, 0, 1); ms <= Date.UTC(2100, 11, 31); ms += 86400000) {
+    const d = new Date(ms).toISOString().slice(0, 10), sp = A.speechJa(A.koyomiDay(d));
+    if (/undefined|NaN|null/.test(sp.text + sp.kana) || /、、|、。/.test(sp.kana)) throw new Error(d + ' ' + sp.kana);
+    if (/[0-9]/.test(sp.kana)) throw new Error(d + ' 数字が残る ' + sp.kana);
+  }
+});
+const V = { id: 'test-voice', name: 'テストの声', credit: 'テストの表記' };
+const manOf = async (dates, voiceId = V.id) => { const files = {}; for (const d of dates) files[d] = await A.speechHash(A.speechJa(A.koyomiDay(d)).kana, voiceId); return { version: 1, voice: V, until: dates[dates.length - 1], files }; };
+await t('audio：一覧と合えば URL、合わなければ null', async () => {
+  const r = A.koyomiDay('2026-12-18'), m = await manOf(['2026-12-18']);
+  const a = await A.audioFor(r, m);
+  assert.equal(a.audio_url, 'https://koyomiru.com/audio/ja/2026/2026-12-18.mp3?v=' + m.files['2026-12-18']);
+  assert.deepEqual(a.audio.ja, { url: a.audio_url, format: 'audio/mpeg', text: A.speechJa(r).text, voice: 'テストの声', credit: 'テストの表記' });
+  assert.equal((await A.audioFor(r, Object.assign({}, m, { files: { '2026-12-18': 'aaaaaaaaaaaa' } }))).audio_url, null, '文が変わった日');
+  assert.equal((await A.audioFor(r, await manOf(['2026-12-18'], 'other-voice'))).audio_url, null, '声が変わった日');
+  assert.equal((await A.audioFor(A.koyomiDay('2026-12-19'), m)).audio_url, null, '一覧に無い日');
+  const z = await A.audioFor(r, null); assert.equal(z.audio_url, null); assert.equal(z.audio.ja.text, A.speechJa(r).text); assert.equal(z.audio.ja.credit, null);
+  assert.equal((await A.audioFor(r, { files: 'x' })).audio_url, null, '壊れた一覧');
+});
+{
+  let manMode = 'ok';
+  const man = await manOf(['2026-12-17', '2026-12-18']);
+  const H2 = A.createHandler({ mode: () => 'open', now: () => Date.UTC(2026, 11, 17, 3, 0), checkKey: async () => keys.good,
+    audioManifest: async () => { if (manMode === 'fail') throw new Error('down'); return manMode === 'none' ? null : man; } });
+  const call2 = async (path) => { const r = await H2(new Request('https://ref.supabase.co/koyomi-api' + path, { headers: { 'x-api-key': 'kym_good' } })); return { s: r.status, j: await r.json() }; };
+  await t('HTTP：/v1/day に audio_url', async () => {
+    const r = await call2('/v1/day?date=2026-12-18'); assert.equal(r.s, 200); assert.match(r.j.audio_url, /^https:\/\/koyomiru\.com\/audio\/ja\/2026\/2026-12-18\.mp3\?v=[0-9a-f]{12}$/);
+    assert.equal(r.j.audio.ja.voice, 'テストの声'); assert.equal(r.j.kou.name, '鱖魚群', '前からの項目はそのまま');
+    assert.equal((await call2('/v1/day?date=2026-12-25')).j.audio_url, null);
+  });
+  await t('HTTP：一覧が読めなくても暦は返す（audio_url は null）', async () => {
+    manMode = 'fail'; const r = await call2('/v1/day?date=2026-12-18'); manMode = 'ok';
+    assert.equal(r.s, 200); assert.equal(r.j.audio_url, null); assert.equal(r.j.sekki.name, '大雪'); assert.ok(r.j.audio.ja.text);
+  });
+  await t('HTTP：/v1/days も1日ずつ audio', async () => {
+    const r = await call2('/v1/days?from=2026-12-17&to=2026-12-19'); assert.equal(r.j.days.length, 3);
+    assert.ok(r.j.days[0].audio_url && r.j.days[1].audio_url); assert.equal(r.j.days[2].audio_url, null);
+  });
+  await t('HTTP：health に読み上げの残り日数', async () => {
+    const r = await call2('/v1/health'); assert.equal(r.j.audio_ja_until, '2026-12-18'); assert.equal(r.j.audio_ja_ahead_days, 1);
+    manMode = 'none'; const z = await call2('/v1/health'); manMode = 'ok'; assert.equal(z.j.audio_ja_until, null); assert.equal(z.j.audio_ja_ahead_days, null);
+  });
+  await t('HTTP：一覧なし（前の版と同じ呼び方）でも audio_url は null', async () => { const r = await call('/v1/day?date=2026-12-18', 'kym_good'); assert.equal(r.s, 200); assert.equal(r.j.audio_url, null); });
+  await t('覚えている暦の答えに audio を混ぜない', () => assert.ok(!('audio' in A.koyomiDay('2026-12-18')) && !('audio_url' in A.koyomiDay('2026-12-18'))));
+}
 console.log('暦APIの点検：' + n + '件 OK');

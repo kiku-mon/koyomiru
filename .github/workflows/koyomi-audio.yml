@@ -1,0 +1,51 @@
+# 暦の読み上げMP3を作り足す（2026-12-18〜）。毎週月曜 3:00（日本時間）に、先400日ぶんの足りない日だけ作って main に入れる。
+# 【権威】2026-12-18 きくモンさん「2ねんごはどうなるの？おれにつくらせるの？じどうかできる？」→ 自動で作り足す
+# 失敗したら GitHub が赤い×とメールで知らせる。残り日数は暦APIの /v1/health の audio_ja_ahead_days でも見られる。
+# 手で流すとき：GitHub の Actions → koyomi-audio → Run workflow
+name: koyomi-audio
+on:
+  schedule:
+    - cron: '0 18 * * 0'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/koyomi-api/api.js'
+      - 'supabase/functions/koyomi-api/koyomi-core.gen.js'
+      - 'tools/build-koyomi-audio.mjs'
+      - 'tools/koyomi_tts.py'
+permissions:
+  contents: write
+concurrency:
+  group: koyomi-audio
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: python -m pip install --quiet pyopenjtalk==0.4.1 numpy
+      - run: node tools/test-koyomi-api.mjs
+      - run: node tools/build-koyomi-audio.mjs --ahead 400
+      - name: commit
+        run: |
+          git add audio/ja
+          if git diff --cached --quiet; then echo "変わりなし"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "読み上げMP3を作り足す（自動）"
+          for i in 1 2 3; do
+            git pull -q --rebase --depth=50 origin main && git push -q origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1

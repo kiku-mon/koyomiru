@@ -22,7 +22,27 @@ async function checkKey(hash: string) {
   } finally { clearTimeout(timer); }
 }
 
+// 読み上げの一覧（koyomiru.com の audio/ja/manifest.json）。10分覚えておき、読めないときは前のを使う
+const MANIFEST_URL = 'https://koyomiru.com/audio/ja/manifest.json';
+let manCache: { at: number; v: unknown } | null = null;
+async function audioManifest() {
+  if (manCache && Date.now() - manCache.at < 600000) return manCache.v;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 3000);
+  try {
+    const r = await fetch(MANIFEST_URL, { signal: ctl.signal });
+    if (!r.ok) throw new Error('manifest ' + r.status);
+    const v = await r.json();
+    manCache = { at: Date.now(), v };
+    return v;
+  } catch (e) {
+    if (manCache) { manCache.at = Date.now() - 540000; return manCache.v; }   // 1分後にもう一度試す
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
 const handler = createHandler({
+  audioManifest,
   mode: () => Deno.env.get('KOYOMI_API_MODE') || 'open',
   checkKey,
   log: (o: unknown) => console.log(JSON.stringify(o))

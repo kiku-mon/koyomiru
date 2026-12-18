@@ -181,6 +181,58 @@ export function koyomiDay(iso) {
   return r;
 }
 
+// ---------- 日本語の読み上げ（v1.2、2026-12-18） ----------
+// 【権威】2026-12-18 きくモンさん「こよみるで、MP3つくって、APIかURLでわたすんだろ？むりょうでつくれ」「2ねんごはどうなるの？おれにつくらせるの？じどうかできる？」
+// 決めたこと：
+//   ・その日の暦を1本の文にして、MP3を前もって作る（tools/build-koyomi-audio.mjs。GitHub Actions が毎週、先400日ぶんの足りない日だけ作る）
+//   ・置き場は https://koyomiru.com/audio/ja/年/日付.mp3。作った日の一覧は audio/ja/manifest.json（日付→文のハッシュ）
+//   ・APIは文のハッシュが一覧と合うときだけ audio_url を返す。無い日・合わない日・一覧が読めないときは null（読み上げは静かに飛ばしてもらう）
+//   ・読みまちがいを避けるため、合成には読み（かな）を渡す。text は画面に出せる漢字まじりの同じ文
+export const AUDIO_BASE = 'https://koyomiru.com/audio/ja/';
+const WEEK_JA = ['日', '月', '火', '水', '木', '金', '土'];
+const WEEK_KANA = ['にちようび', 'げつようび', 'かようび', 'すいようび', 'もくようび', 'きんようび', 'どようび'];
+const MONTH_KANA = ['', 'いちがつ', 'にがつ', 'さんがつ', 'しがつ', 'ごがつ', 'ろくがつ', 'しちがつ', 'はちがつ', 'くがつ', 'じゅうがつ', 'じゅういちがつ', 'じゅうにがつ'];
+// 日付の「〜日」と、日数の「〜日」（1だけちがう。日数の1日は使わない＝「あした」と言う）
+const DAY_KANA = ['', 'ついたち', 'ふつか', 'みっか', 'よっか', 'いつか', 'むいか', 'なのか', 'ようか', 'ここのか', 'とおか',
+  'じゅういちにち', 'じゅうににち', 'じゅうさんにち', 'じゅうよっか', 'じゅうごにち', 'じゅうろくにち', 'じゅうしちにち', 'じゅうはちにち', 'じゅうくにち', 'はつか',
+  'にじゅういちにち', 'にじゅうににち', 'にじゅうさんにち', 'にじゅうよっか', 'にじゅうごにち', 'にじゅうろくにち', 'にじゅうしちにち', 'にじゅうはちにち', 'にじゅうくにち', 'さんじゅうにち', 'さんじゅういちにち'];
+// 候の意味の文で、Open JTalk が読みまちがえる語（2026-12-18 に72件すべて読みを出して確かめた）
+const SPEECH_FIX = [['燕', 'つばめ'], ['V字', 'ブイじ'], ['Ｖ字', 'ブイじ'], ['熟す', 'じゅくす'], ['蓮の花', 'はすのはな'], ['綿の実', 'わたのみ'], ['大鹿の角', 'おおしかのつの'], ['黄金色', 'こがねいろ'], ['紅葉', 'もみじ']];
+function fixReading(s) { for (const [a, b] of SPEECH_FIX) s = s.split(a).join(b); return s; }
+
+// r は koyomiDay の答え。{ text: 画面向けの文, kana: 合成に渡す文 }
+export function speechJa(r) {
+  const m = +r.date.slice(5, 7), d = +r.date.slice(8, 10), w = new Date(msOf(r.date)).getUTCDay();
+  const T = [], S = [];
+  T.push(m + '月' + d + '日、' + WEEK_JA[w] + '曜日。'); S.push(MONTH_KANA[m] + '、' + DAY_KANA[d] + '、' + WEEK_KANA[w] + '。');
+  if (r.sekki.day === 1) { T.push('今日から' + r.sekki.name + '。'); S.push('きょうから、' + r.sekki.reading + '。'); }
+  else { T.push('二十四節気は' + r.sekki.name + '。'); S.push('にじゅうしせっきは、' + r.sekki.reading + '。'); }
+  T.push('七十二候は' + r.kou.phase + '、' + r.kou.name + '（' + r.kou.reading + '）。'); S.push('しちじゅうにこうは、' + r.kou.phase_reading + '、' + r.kou.reading + '。');
+  const mean = r.kou.meaning.replace(/[。．]$/, '');
+  T.push(mean + 'です。'); S.push(fixReading(mean) + 'です。');
+  const lu = r.lunar;
+  if (lu.leap) { T.push('旧暦では閏' + kanjiNum(lu.month) + '月' + kanjiNum(lu.day) + '日。'); S.push('きゅうれきでは、うるう' + MONTH_KANA[lu.month] + '、' + DAY_KANA[lu.day] + '。'); }
+  else { T.push('旧暦では' + lu.month_name + kanjiNum(lu.day) + '日。'); S.push('きゅうれきでは、' + lu.month_name_reading + '、' + DAY_KANA[lu.day] + '。'); }
+  const n = r.next_sekki;
+  if (n.days_until === 1) { T.push('明日は' + n.name + '。'); S.push('あしたは、' + n.reading + '。'); }
+  else { T.push(n.name + 'まで、あと' + n.days_until + '日。'); S.push(n.reading + 'まで、あと、' + DAY_KANA[n.days_until] + '。'); }
+  return { text: T.join(''), kana: S.join('') };
+}
+// 一覧（manifest）の値と同じ作り方。声が変わればハッシュも変わる＝作り直しの印になる
+export async function speechHash(kana, voiceId) { return (await sha256Hex(voiceId + '\n' + kana)).slice(0, 12); }
+
+// man は audio/ja/manifest.json（読めないときは null）
+export async function audioFor(r, man) {
+  const sp = speechJa(r);
+  let url = null;
+  try {
+    const h = man && man.files && man.voice && man.files[r.date];
+    if (h && h === await speechHash(sp.kana, man.voice.id)) url = AUDIO_BASE + r.date.slice(0, 4) + '/' + r.date + '.mp3?v=' + h;
+  } catch (e) { url = null; }
+  const v = (url && man.voice) || {};
+  return { audio_url: url, audio: { ja: { url, format: url ? 'audio/mpeg' : null, text: sp.text, voice: v.name || null, credit: v.credit || null } } };
+}
+
 // ---------- HTTP ----------
 const MSG = {
   missing_api_key: [401, 'API key is required. Send it in the X-API-Key header.', 'APIキーがありません。X-API-Key ヘッダーで送ってください。'],
@@ -225,10 +277,12 @@ export async function sha256Hex(s) {
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-// deps: { mode():string, checkKey(hash):Promise<object>, now():number, log(obj) }
+// deps: { mode():string, checkKey(hash):Promise<object>, now():number, log(obj), audioManifest():Promise<object|null> }
 export function createHandler(deps) {
   const now = deps.now || (() => Date.now());
   const log = deps.log || (() => {});
+  // 読み上げの一覧。失敗しても暦の答えは止めない（null＝読み上げなし）
+  const loadManifest = async () => { try { return deps.audioManifest ? await deps.audioManifest() : null; } catch (e) { log({ at: 'audioManifest', e: String(e && e.message || e) }); return null; } };
   return async function handle(req) {
     const rid = crypto.randomUUID();
     const url = new URL(req.url);
@@ -240,7 +294,13 @@ export function createHandler(deps) {
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
       if ((deps.mode() || 'open') === 'closed') { res = err('service_unavailable', rid, { 'Retry-After': '3600' }); return res; }
       if (req.method !== 'GET' && req.method !== 'HEAD') { res = err('method_not_allowed', rid, { Allow: 'GET, OPTIONS' }); return res; }
-      if (p === '/v1/health') { res = json(200, { status: 'ok', api_version: API_VERSION, data_version: K.DATA_VERSION }, { 'X-Request-Id': rid, 'Cache-Control': 'no-store' }); return res; }
+      if (p === '/v1/health') {
+        const man = await loadManifest();
+        // 読み上げが先の何日ぶん揃っているか（見張り用。揃っていない・読めないときは null）
+        const until = man && man.until || null;
+        const ahead = until ? diffDays(todayIn(DEFAULT_TZ, now()), until) : null;
+        res = json(200, { status: 'ok', api_version: API_VERSION, data_version: K.DATA_VERSION, audio_ja_until: until, audio_ja_ahead_days: ahead }, { 'X-Request-Id': rid, 'Cache-Control': 'no-store' }); return res;
+      }
       if (p !== '/v1/day' && p !== '/v1/days') { res = err('not_found', rid); return res; }
 
       // 鍵
@@ -294,8 +354,10 @@ export function createHandler(deps) {
       const meta = { api_version: API_VERSION, data_version: K.DATA_VERSION, calendar: 'ja', tz };
       const fixed = p === '/v1/days' || (q.get('date') || '') !== '';
       const headers = Object.assign({ 'X-Request-Id': rid, 'Cache-Control': fixed ? 'private, max-age=86400' : 'private, max-age=300' }, rl);
-      if (p === '/v1/day') res = json(200, Object.assign({}, koyomiDay(dates[0]), { meta }), headers);
-      else res = json(200, { from: dates[0], to: dates[dates.length - 1], days: dates.map(koyomiDay), meta }, headers);
+      const man = await loadManifest();
+      const withAudio = async (d) => { const r = koyomiDay(d); return Object.assign({}, r, await audioFor(r, man)); };
+      if (p === '/v1/day') res = json(200, Object.assign(await withAudio(dates[0]), { meta }), headers);
+      else res = json(200, { from: dates[0], to: dates[dates.length - 1], days: await Promise.all(dates.map(withAudio)), meta }, headers);
       return res;
     } catch (e) {
       log({ rid, at: 'handle', e: String(e && e.message || e) });
