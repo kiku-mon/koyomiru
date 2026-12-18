@@ -257,4 +257,82 @@ await t('audio：一覧と合えば URL、合わなければ null', async () => 
 });
 await t('覚えている暦の答えに audio を混ぜない', () => assert.ok(!('audio' in A.koyomiDay('2026-12-18')) && !('audio_url' in A.koyomiDay('2026-12-18'))));
 }
+// ---- 鍵なしの入口 /v1/public/day（2026-12-18〜） ----
+await t('IPのまとめ方（IPv4・IPv6は/64・包んだ形・読めないもの）', () => {
+  const c = { '1.2.3.4': '1.2.3.4', '1.2.3.4:80': '1.2.3.4', '256.1.1.1': '', '::ffff:1.2.3.4': '1.2.3.4', '::FFFF:0102:0304': '1.2.3.4',
+    '2001:db8::1': '2001:db8:0:0::/64', '2001:db8:0:0:ffff::9': '2001:db8:0:0::/64', '[2001:db8::1]:443': '2001:db8:0:0::/64', 'fe80::1%eth0': 'fe80:0:0:0::/64',
+    '1::2::3': '', 'abc': '', '': '', '2001:db8:1:2:3:4:5:6:7': '' };
+  for (const [k, v] of Object.entries(c)) assert.equal(A.ipBucket(k), v, k);
+  const h = (o) => new Headers(o);
+  assert.equal(A.clientIp(h({ 'x-forwarded-for': '9.9.9.9, 1.1.1.1', 'cf-connecting-ip': '2.2.2.2' })), '2.2.2.2');
+  assert.equal(A.clientIp(h({ 'x-forwarded-for': '3.3.3.3, 1.1.1.1' })), '3.3.3.3');
+  assert.equal(A.clientIp(h({})), '');
+});
+await t('名札：小文字にそろえる・形が違えば unknown・?client= でも', () => {
+  const h = (o) => new Headers(o);
+  assert.equal(A.clientTag(h({ 'x-koyomiru-client': 'Rokid-Glasses' })), 'rokid-glasses');
+  assert.equal(A.clientTag(h({}), new URLSearchParams('client=web.app')), 'web.app');
+  assert.equal(A.clientTag(h({ 'x-koyomiru-client': 'bad tag' })), 'unknown');
+  assert.equal(A.clientTag(h({})), 'unknown');
+  assert.equal(A.clientTag(h({ 'x-koyomiru-client': 'a'.repeat(41) })), 'unknown');
+});
+{
+  let pmode = 'open', amode = 'open', pub = { ok: true, limit_min: 60, remaining_min: 59, reset_min_sec: 20, limit_day: 2000, remaining_day: 1999, reset_day_sec: 5000 }, pubCalls = [], keyCalls = 0, pfail = false;
+  const HP = A.createHandler({ mode: () => amode, publicMode: () => pmode, now: () => Date.UTC(2026, 11, 17, 3, 0),
+    checkKey: async () => { keyCalls++; return keys.good; },
+    checkPublic: async (ip, client) => { pubCalls.push([ip, client]); if (pfail) throw new Error('db down'); return pub; } });
+  const callP = async (path, headers = {}, method = 'GET') => { const r = await HP(new Request('https://ref.supabase.co/koyomi-api' + path, { method, headers })); const tx = await r.text(); return { s: r.status, h: r.headers, j: tx ? JSON.parse(tx) : null }; };
+  await t('鍵なし：/v1/day と同じ中身が鍵なしで返る（名札・IPを DB へ）', async () => {
+    pubCalls = []; const kc = keyCalls;
+    const r = await callP('/v1/public/day?date=2026-12-17', { 'x-koyomiru-client': 'rokid-glasses', 'cf-connecting-ip': '203.0.113.9' });
+    assert.equal(r.s, 200); assert.equal(r.j.kou.name, '鱖魚群'); assert.equal(r.j.meta.access, 'public'); assert.equal(r.j.meta.api_version, '1');
+    const k = await call('/v1/day?date=2026-12-17', 'kym_good'); const { meta: _a, ...pj } = r.j; const { meta: _b, ...kj } = k.j; assert.deepEqual(pj, kj, '中身は鍵つきと同じ');
+    assert.deepEqual(pubCalls, [['203.0.113.9', 'rokid-glasses']]); assert.equal(keyCalls, kc, '鍵の確かめはしない');
+    assert.equal(r.h.get('x-ratelimit-remaining'), '59'); assert.equal(r.h.get('x-quota-remaining'), '1999'); assert.match(r.h.get('cache-control'), /^public, max-age=3600/);
+    assert.equal(r.h.get('access-control-allow-origin'), '*');
+  });
+  await t('鍵なし：日付なし＝その地域の今日・名札なしは unknown', async () => {
+    pubCalls = []; const r = await callP('/v1/public/day?tz=America/Los_Angeles'); assert.equal(r.j.date, '2026-12-16'); assert.match(r.h.get('cache-control'), /max-age=300/);
+    assert.deepEqual(pubCalls, [['', 'unknown']]);
+  });
+  await t('鍵なし：X-API-Key が付いていても鍵は見ない', async () => { const kc = keyCalls; assert.equal((await callP('/v1/public/day', { 'x-api-key': 'kym_bad' })).s, 200); assert.equal(keyCalls, kc); });
+  await t('鍵なし：まちがった呼び出しは数えない', async () => {
+    pubCalls = []; isErr(await callP('/v1/public/day?date=2026-02-30'), 400, 'invalid_date'); isErr(await callP('/v1/public/day?tz=Mars/Base'), 400, 'invalid_timezone');
+    isErr(await callP('/v1/public/day?date=2101-01-01'), 400, 'date_out_of_range'); assert.equal(pubCalls.length, 0);
+  });
+  await t('鍵なし：1日分だけ（/v1/public/days は無い）', async () => isErr(await callP('/v1/public/days?from=2026-12-01&to=2026-12-02'), 404, 'not_found'));
+  await t('鍵なし：IPの1分 429・1日 429・全体 429（Retry-After つき）', async () => {
+    pub = { ok: false, code: 'rate_limited', limit_min: 60, remaining_min: 0, reset_min_sec: 17, limit_day: 2000, remaining_day: 1500, reset_day_sec: 5000 };
+    let r = await callP('/v1/public/day'); isErr(r, 429, 'rate_limited'); assert.equal(r.h.get('retry-after'), '17'); assert.equal(r.h.get('x-ratelimit-remaining'), '0');
+    pub = { ok: false, code: 'quota_exceeded', limit_min: 60, remaining_min: 10, reset_min_sec: 17, limit_day: 2000, remaining_day: 0, reset_day_sec: 5000 };
+    r = await callP('/v1/public/day'); isErr(r, 429, 'quota_exceeded'); assert.equal(r.h.get('retry-after'), '5000');
+    pub = { ok: false, code: 'capacity_exceeded', reset_day_sec: 4321 };
+    r = await callP('/v1/public/day'); isErr(r, 429, 'capacity_exceeded'); assert.equal(r.h.get('retry-after'), '4321'); assert.equal(r.h.get('x-ratelimit-limit'), null);
+    pub = { ok: false, code: 'weird' }; r = await callP('/v1/public/day'); isErr(r, 503, 'service_unavailable');
+    pub = { ok: true, limit_min: 60, remaining_min: 59, reset_min_sec: 20, limit_day: 2000, remaining_day: 1999, reset_day_sec: 5000 };
+  });
+  await t('鍵なし：DB が落ちたら 503（Retry-After 60）', async () => { pfail = true; const r = await callP('/v1/public/day'); pfail = false; isErr(r, 503, 'service_unavailable'); assert.equal(r.h.get('retry-after'), '60'); });
+  await t('止める：KOYOMI_PUBLIC_MODE=closed は鍵なしだけ 503、鍵つきは動く', async () => {
+    pmode = 'closed'; pubCalls = [];
+    const r = await callP('/v1/public/day'); isErr(r, 503, 'service_unavailable'); assert.equal(r.h.get('retry-after'), '3600'); assert.equal(pubCalls.length, 0);
+    assert.equal((await HP(new Request('https://ref.supabase.co/koyomi-api/v1/day?date=2026-12-17', { headers: { 'x-api-key': 'kym_good' } }))).status, 200);
+    assert.equal((await callP('/v1/health')).j.public_day, 'closed');
+    pmode = 'open'; assert.equal((await callP('/v1/health')).j.public_day, 'open');
+  });
+  await t('止める：KOYOMI_API_MODE=closed は鍵なしも 503', async () => { amode = 'closed'; const r = await callP('/v1/public/day'); amode = 'open'; isErr(r, 503, 'service_unavailable'); });
+  await t('鍵なし：OPTIONS で名札の見出しを許す・HEAD も通る', async () => {
+    const r = await HP(new Request('https://ref.supabase.co/koyomi-api/v1/public/day', { method: 'OPTIONS' })); assert.equal(r.status, 204);
+    assert.match(r.headers.get('access-control-allow-headers'), /X-Koyomiru-Client/);
+    assert.equal((await HP(new Request('https://ref.supabase.co/koyomi-api/v1/public/day', { method: 'HEAD' }))).status, 200);
+    isErr(await callP('/v1/public/day', {}, 'POST'), 405, 'method_not_allowed');
+  });
+  await t('鍵なし：checkPublic の無い入口（古い呼び方）は 503・health は unavailable', async () => {
+    isErr(await call('/v1/public/day'), 503, 'service_unavailable'); assert.equal((await call('/v1/health')).j.public_day, 'unavailable');
+  });
+  await t('鍵なし：IPの形だけを残すデバッグはIPの値を書かない', async () => {
+    const logs = []; const HL = A.createHandler({ mode: () => 'open', checkPublic: async () => pub, log: (o) => logs.push(JSON.stringify(o)) });
+    await HL(new Request('https://ref.supabase.co/koyomi-api/v1/public/day', { headers: { 'x-koyomiru-debug-ip': '1', 'x-forwarded-for': '198.51.100.7, 10.0.0.1', 'cf-connecting-ip': '198.51.100.7' } }));
+    assert.ok(logs.some((l) => l.includes('"ipdebug"') && l.includes('"cf_first":true'))); assert.ok(!logs.some((l) => l.includes('198.51.100.7') || l.includes('10.0.0.1')));
+  });
+}
 console.log('暦APIの点検：' + n + '件 OK');

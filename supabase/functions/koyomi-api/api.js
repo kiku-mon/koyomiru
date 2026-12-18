@@ -279,6 +279,7 @@ const MSG = {
   origin_not_allowed: [403, 'This API key cannot be used from this site. Add the site to the key\'s allowed sites.', 'このAPIキーは、このサイトからは使えません（鍵の「使えるサイト」に登録されていません）。'],
   rate_limited: [429, 'Too many requests per minute. Retry after the time in the Retry-After header.', '1分あたりの回数の上限です。Retry-After の秒数のあとで、もう一度送ってください。'],
   quota_exceeded: [429, 'Daily request quota exceeded. It resets at 00:00 JST.', '1日の回数の上限です。日本時間の0時に戻ります。'],
+  capacity_exceeded: [429, 'The keyless endpoint has reached its total daily limit. It resets at 00:00 JST. Use an API key, or retry later.', '鍵なしの入口は、今日の全体の上限に達しました。日本時間の0時に戻ります。鍵を使うか、あとでもう一度お試しください。'],
   invalid_date: [400, 'date must be a real calendar date in YYYY-MM-DD format.', 'date は YYYY-MM-DD の形の、ある日付にしてください。'],
   date_out_of_range: [400, 'date must be between ' + MIN_DATE + ' and ' + MAX_DATE + '.', 'date は ' + MIN_DATE + ' から ' + MAX_DATE + ' までです。'],
   invalid_timezone: [400, 'tz must be an IANA time zone name such as Asia/Tokyo.', 'tz は Asia/Tokyo のような名前にしてください。'],
@@ -294,7 +295,7 @@ const MSG = {
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'X-API-Key, Authorization, Content-Type',
+  'Access-Control-Allow-Headers': 'X-API-Key, Authorization, Content-Type, X-Koyomiru-Client',
   'Access-Control-Expose-Headers': 'X-Request-Id, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Quota-Limit, X-Quota-Remaining, Retry-After',
   'Access-Control-Max-Age': '86400'
 };
@@ -326,12 +327,72 @@ export function requestOrigin(headers) {
   try { const u = new URL(r); return (u.protocol === 'http:' || u.protocol === 'https:') ? u.origin : ''; } catch (e) { return ''; }
 }
 
-// deps: { mode():string, checkKey(hash, origin):Promise<object>, now():number, log(obj), audioManifest():Promise<object|null> }
+// ---------- 鍵なしの入口（/v1/public/day、2026-12-18〜） ----------
+// 【権威】2026-12-18 きくモンさん「それで作って」（最高峰会議の結論）＋条件「全体上限はIP制限より優先」「日次上限の超過時は429」
+//   「停止スイッチによる停止は503」「識別ヘッダーは認証ではありません」
+// 目的：Rokid などのアプリのコードに秘密の鍵を入れずに済むようにする。中身は /v1/day と同じ（暦を2か所で作らない）。1日分だけ。
+// 守り方：IPごとの1分・1日の回数と、入口全体の1日の回数。数えるのも上限の値も DB（koyomiru_api_public_check・表 koyomiru_api_public_config）。
+// 止める：Supabaseの秘密 KOYOMI_PUBLIC_MODE=closed で、この入口だけ 503。KOYOMI_API_MODE=closed は全部止める。
+export const PUBLIC_DAY_PATH = '/v1/public/day';
+
+// IPv6 は /64 にまとめる（1つの家や携帯は /64 をまるごと持つのがふつう。末尾を変えて上限をすり抜けられないように）。
+// IPv4 に包んだ形（::ffff:1.2.3.4）は IPv4 に戻す。読めないものは ''。
+export function ipBucket(ip) {
+  let s = String(ip || '').trim().toLowerCase();
+  if (!s || s.length > 100) return '';
+  const br = /^\[([^\]]+)\](?::\d+)?$/.exec(s); if (br) s = br[1];   // [2001:db8::1]:443
+  const pct = s.indexOf('%'); if (pct >= 0) s = s.slice(0, pct);         // fe80::1%eth0
+  const v4 = (x) => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(x); return m && m.slice(1).every((n) => +n <= 255) ? m.slice(1).map(Number) : null; };
+  const hp = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(s); if (hp) s = hp[1];   // 1.2.3.4:5678
+  const a4 = v4(s); if (a4) return a4.join('.');
+  if (s.indexOf(':') < 0 || !/^[0-9a-f:.]+$/.test(s)) return '';
+  // 末尾が IPv4 の形（::ffff:1.2.3.4 など）は16進の2組に直す
+  const tm = /:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (tm) { const q = v4(tm[1]); if (!q) return ''; s = s.slice(0, -tm[1].length) + ((q[0] << 8) | q[1]).toString(16) + ':' + ((q[2] << 8) | q[3]).toString(16); }
+  const halves = s.split('::'); if (halves.length > 2) return '';
+  const L = halves[0] ? halves[0].split(':') : [], R = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  let g;
+  if (halves.length === 2) { const fill = 8 - L.length - R.length; if (fill < 1) return ''; g = L.concat(Array(fill).fill('0'), R); }
+  else g = L;
+  if (g.length !== 8 || g.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return '';
+  const n = g.map((x) => parseInt(x, 16));
+  if (n.slice(0, 5).every((x) => x === 0) && n[5] === 0xffff) return [n[6] >> 8, n[6] & 255, n[7] >> 8, n[7] & 255].join('.');   // IPv4 に包んだ形
+  return n.slice(0, 4).map((x) => x.toString(16)).join(':') + '::/64';
+}
+// 呼んできた人のIP。Supabase の前に立つ仕組みが付ける見出しを使う（cf-connecting-ip → x-real-ip → x-forwarded-for の先頭）。
+// 数えるためだけに使い、DB には日替わりで伏せた値しか置かない。ログにも書かない。
+export function clientIp(headers) {
+  const get = (n) => String((headers && typeof headers.get === 'function' ? headers.get(n) : (headers || {})[n]) || '').trim();
+  for (const v of [get('cf-connecting-ip'), get('x-real-ip'), get('x-forwarded-for').split(',')[0]]) {
+    const b = ipBucket(v); if (b) return b;
+  }
+  return '';
+}
+// 名札（X-Koyomiru-Client、無ければ ?client=）。数える・見分けるためだけ。まねできるので認証には使わない。
+// 英小文字・数字・. _ - の40文字まで。無い・形が違うときは unknown（断らない）。
+export function clientTag(headers, params) {
+  const get = (n) => String((headers && typeof headers.get === 'function' ? headers.get(n) : (headers || {})[n]) || '').trim();
+  const v = (get('x-koyomiru-client') || (params && params.get && params.get('client')) || '').trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9._-]{0,39}$/.test(v) ? v : 'unknown';
+}
+
+// deps: { mode():string, publicMode():string, checkKey(hash, origin):Promise<object>, checkPublic(ip, client):Promise<object>,
+//         now():number, log(obj), audioManifest():Promise<object|null> }
 export function createHandler(deps) {
   const now = deps.now || (() => Date.now());
   const log = deps.log || (() => {});
   // 読み上げの一覧。失敗しても暦の答えは止めない（null＝読み上げなし）
   const loadManifest = async () => { try { return deps.audioManifest ? await deps.audioManifest() : null; } catch (e) { log({ at: 'audioManifest', e: String(e && e.message || e) }); return null; } };
+  // 1日分の問い合わせ（date・tz）。/v1/day と /v1/public/day で同じ決まり
+  const parseDayQuery = (q) => {
+    const tz = q.get('tz') || DEFAULT_TZ;
+    if (!validTz(tz)) return { error: 'invalid_timezone' };
+    const raw = q.get('date');
+    const d = raw == null || raw === '' ? todayIn(tz, now()) : parseDate(raw);
+    if (!d) return { error: 'invalid_date' };
+    if (d < MIN_DATE || d > MAX_DATE) return { error: 'date_out_of_range' };
+    return { date: d, tz, fixed: !(raw == null || raw === '') };
+  };
   return async function handle(req) {
     const rid = crypto.randomUUID();
     const url = new URL(req.url);
@@ -348,7 +409,48 @@ export function createHandler(deps) {
         // 読み上げが先の何日ぶん揃っているか（見張り用。揃っていない・読めないときは null）
         const until = man && man.until || null;
         const ahead = until ? diffDays(todayIn(DEFAULT_TZ, now()), until) : null;
-        res = json(200, { status: 'ok', api_version: API_VERSION, data_version: K.DATA_VERSION, audio_ja_until: until, audio_ja_ahead_days: ahead }, { 'X-Request-Id': rid, 'Cache-Control': 'no-store' }); return res;
+        const pub = !deps.checkPublic ? 'unavailable' : ((deps.publicMode && deps.publicMode()) || 'open') === 'closed' ? 'closed' : 'open';
+        res = json(200, { status: 'ok', api_version: API_VERSION, data_version: K.DATA_VERSION, audio_ja_until: until, audio_ja_ahead_days: ahead, public_day: pub }, { 'X-Request-Id': rid, 'Cache-Control': 'no-store' }); return res;
+      }
+      if (p === PUBLIC_DAY_PATH) {
+        // 鍵なしの入口。X-API-Key が付いていても見ない（鍵の回数も減らさない）
+        if (!deps.checkPublic || ((deps.publicMode && deps.publicMode()) || 'open') === 'closed') { res = err('service_unavailable', rid, { 'Retry-After': '3600' }); return res; }
+        const q = url.searchParams;
+        const day = parseDayQuery(q);
+        if (day.error) { res = err(day.error, rid); return res; }
+        const client = clientTag(req.headers, q);
+        keyPrefix = 'public:' + client;
+        if (req.headers.get('x-koyomiru-debug-ip') === '1') {
+          // 見出しの形だけを残す（IPの値そのものは書かない）
+          const xff = String(req.headers.get('x-forwarded-for') || '').split(',').map((x) => x.trim()).filter(Boolean);
+          const cf = String(req.headers.get('cf-connecting-ip') || '').trim(), xr = String(req.headers.get('x-real-ip') || '').trim();
+          log({ rid, at: 'ipdebug', xff_n: xff.length, has_cf: !!cf, has_xr: !!xr, cf_first: !!cf && cf === xff[0], cf_last: !!cf && cf === xff[xff.length - 1],
+            xr_first: !!xr && xr === xff[0], xr_last: !!xr && xr === xff[xff.length - 1], cf_xr: !!cf && cf === xr });
+        }
+        let c;
+        try { c = await deps.checkPublic(clientIp(req.headers), client); }
+        catch (e) { log({ rid, at: 'checkPublic', e: String(e && e.message || e) }); res = err('service_unavailable', rid, { 'Retry-After': '60' }); return res; }
+        const rl = {};
+        if (c && c.limit_min != null) {
+          rl['X-RateLimit-Limit'] = String(c.limit_min);
+          rl['X-RateLimit-Remaining'] = String(Math.max(0, c.remaining_min));
+          rl['X-RateLimit-Reset'] = String(c.reset_min_sec);
+          rl['X-Quota-Limit'] = String(c.limit_day);
+          rl['X-Quota-Remaining'] = String(Math.max(0, c.remaining_day));
+        }
+        if (!c || !c.ok) {
+          const code = c && ['rate_limited', 'quota_exceeded', 'capacity_exceeded'].includes(c.code) ? c.code : 'service_unavailable';
+          if (code === 'rate_limited') rl['Retry-After'] = String(c.reset_min_sec || 60);
+          else if (code === 'quota_exceeded' || code === 'capacity_exceeded') rl['Retry-After'] = String(c.reset_day_sec || 3600);
+          else rl['Retry-After'] = '60';
+          res = err(code, rid, rl); return res;
+        }
+        const meta = { api_version: API_VERSION, data_version: K.DATA_VERSION, calendar: 'ja', tz: day.tz, access: 'public' };
+        const headers = Object.assign({ 'X-Request-Id': rid, 'Cache-Control': day.fixed ? 'public, max-age=3600' : 'public, max-age=300' }, rl);
+        const man = await loadManifest();
+        const r = koyomiDay(day.date);
+        res = json(200, Object.assign({}, r, await audioFor(r, man), { meta }), headers);
+        return res;
       }
       if (p !== '/v1/day' && p !== '/v1/days') { res = err('not_found', rid); return res; }
 
@@ -366,11 +468,9 @@ export function createHandler(deps) {
       if (!validTz(tz)) { res = err('invalid_timezone', rid); return res; }
       let dates;
       if (p === '/v1/day') {
-        const raw = q.get('date');
-        const d = raw == null || raw === '' ? todayIn(tz, now()) : parseDate(raw);
-        if (!d) { res = err('invalid_date', rid); return res; }
-        if (d < MIN_DATE || d > MAX_DATE) { res = err('date_out_of_range', rid); return res; }
-        dates = [d];
+        const day = parseDayQuery(q);
+        if (day.error) { res = err(day.error, rid); return res; }
+        dates = [day.date];
       } else {
         const f = q.get('from'), t = q.get('to');
         if (!f || !t) { res = err('missing_parameter', rid); return res; }

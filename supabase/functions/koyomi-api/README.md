@@ -40,3 +40,16 @@ index.html の暦を直したら、写しを作り直して出し直す（`--che
 - `audio.ja.sections.kou` / `.lunar` / `.next_sekki`：それぞれ `{ url, text }`。七十二候・旧暦・次の節気だけを読む短い文（Rokid の「選んだ欄だけ読む」ため）
 - ファイルは `audio/ja/parts/ハッシュ.mp3`。同じ文の日は同じファイル（七十二候は5日ほど同じ）。一覧の `parts` にハッシュがあるものだけURLを出し、無ければ null
 - その日の1本（`audio_url`）はそのまま
+
+## 鍵なしの入口 /v1/public/day（2026-12-18〜、アプリ向け）
+
+- Rokid などのアプリのコードに秘密の鍵を入れずに済むための入口。中身は `/v1/day` と同じ（`date`・`tz` も同じ。1日分だけ）。`meta.access` が `public`
+- 名札：`X-Koyomiru-Client: rokid-glasses`（無ければ `?client=`）。数える・見分けるためだけ。まねできるので認証ではない。無い・形が違えば `unknown`
+- 回数（正は表 `koyomiru_api_public_config` の1行）：IPごとに1分60回・1日2,000回、入口全体で1日1万回（Supabase無料プランの Edge Function 月50万回から逆算）。IPv6 は /64 ごと
+  - 変える：`update public.koyomiru_api_public_config set all_day = 20000, updated_at = now() where id = 1;`
+  - 数えるのは DB の `koyomiru_api_public_check`（全体がもう上限なら何も数えずに断る → IPの1分 → IPの1日 → 全体を「上限未満のときだけ +1」）。同時に来ても全体の上限は超えない
+  - IPは生のまま置かない（秘密＋日付でHMACした先頭32文字。日が変わると別の値）
+- 答え：超えたら 429（`rate_limited`／`quota_exceeded`／`capacity_exceeded`、Retry-After つき）。止めたとき・DBが落ちたときは 503
+- 止める：秘密 `KOYOMI_PUBLIC_MODE=closed`（この入口だけ）。`KOYOMI_API_MODE=closed` は全部。`/v1/health` の `public_day` が open／closed
+- 今日の回数：`select subject, kind, count from koyomiru_api_public_usage where kind in ('all','cli') and bucket = date_trunc('day', now() at time zone 'Asia/Tokyo') at time zone 'Asia/Tokyo';`
+- IPの見出しの形を確かめる：`X-Koyomiru-Debug-Ip: 1` を付けて呼ぶと、ログに見出しの数と一致だけを書く（IPの値は書かない）
