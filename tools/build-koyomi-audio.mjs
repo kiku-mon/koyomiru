@@ -18,7 +18,7 @@ const MAN = path.join(OUT, 'manifest.json');
 export const VOICE = {
   id: 'openjtalk-mei-normal-v1',
   name: 'Open JTalk（Mei）',
-  credit: '音声合成：Open JTalk／HTS Voice "Mei" (c) Nagoya Institute of Technology, CC BY 3.0'
+  credit: '音声合成：Open JTalk（Modified BSD License）／声：HTS Voice "Mei" © 2009-2013 Nagoya Institute of Technology（MMDAgent Project Team）, CC BY 3.0'
 };
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
