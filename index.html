@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.525 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.526 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,8 +302,8 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.525';
-  const APP_LAST_UPDATED = '2026-12-18'; // ★ バージョン更新時は必ずセットで更新
+    const APP_VERSION = 'v0.99.526';
+  const APP_LAST_UPDATED = '2026-12-19'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
     // DOMContentLoaded の中に書いていたため、旗が立つのはページ読み込みが
@@ -6829,6 +6829,20 @@ function _showInviteWelcome() {
 </style>
 
 <script>
+// v0.99.526: 通知から開いたURLか（行き先の形は notify-send と koyomiru_notify_due が作る）。純粋な関数
+function koyomiIsNotifyQuery(q) {
+  if (!q || typeof q.get !== 'function') return false;
+  if (q.get('invest') === '1' || q.get('n') === '1') return true;
+  return !!(q.get('d') && (q.get('t') || q.get('list') === '1'));
+}
+window.koyomiIsNotifyQuery = koyomiIsNotifyQuery;
+// 通知から来た直後か（ページを開き直したとき、または開いているこよみるに通知の行き先が届いてから10秒）
+function koyomiJustFromNotify() {
+  return !!(window._koyomiLaunchFromNotify || (window._koyomiFromNotifyAt && Date.now() - window._koyomiFromNotifyAt < 10000));
+}
+window.koyomiJustFromNotify = koyomiJustFromNotify;
+</script>
+<script>
 // ===== v0.56.2: 起動のときに自動で開く画面は、1つずつ順番に出す =====
 // 【権威】2026-10-13、今日の暦がお知らせにかぶる → 直したら今度は季節の風だよりとお知らせがかぶる、との指摘。
 // 起動のときに自動で開く画面（お知らせ・今日の暦・季節の風だより）が3つあり、互いを待たずに開いていた。
@@ -6837,7 +6851,14 @@ function _showInviteWelcome() {
 (function() {
   var IDS = ['setupOverlay', 'tutorialOverlay', 'tokiWizardOverlay', 'oshiraseModal', 'kazedayoriModal', 'koyomiOrderOverlay', 'koyomiLifeSwipe', 'koyomiMorningOverlay'];   // v0.99.118: 朝の確認も   // v0.59.3: 払う画面も   // v0.58.0: 注文票も（v0.59.0: 今日の暦のカードは無くした）
   // v0.99.101: 通知を押して来たときは、本題（一覧・その予定）が先。起動の画面（季節の風だよりなど）は、それが済むまで待つ
-  try { var _nq = new URLSearchParams(location.search); if (_nq.get('d') && (_nq.get('t') || _nq.get('list') === '1')) { window._koyomiFromNotify = true; window._koyomiFromNotifyAt = Date.now(); } } catch (eNq) {}
+  // v0.99.526: 【権威】2026-12-19「通知を開きました。そしたら…出発とかいう風な起動アニメーションになっちゃう…通知の意味なくない」
+  //   → 通知から開いたページ（予定の少し前・まとめ・試し＝?d=&t= か &list=1、💹＝?invest=1、管理者＝?n=1）では、起動アニメ（宇宙船ツアー）も季節の風だよりも出さない。
+  //   その日の「出発をもう流した」印も付けない（あとで普通に開いたときに見られる）。この印はこのページを開いている間だけ（保存しない）
+  try {
+    var _nq = new URLSearchParams(location.search);
+    if (koyomiIsNotifyQuery(_nq)) { window._koyomiFromNotify = true; window._koyomiFromNotifyAt = Date.now(); window._koyomiLaunchFromNotify = true; }
+    if (_nq.get('n') === '1') { _nq.delete('n'); history.replaceState(null, '', location.pathname + (_nq.toString() ? '?' + _nq.toString() : '') + location.hash); }   // 管理者への知らせは行き先がないので、印だけ外す
+  } catch (eNq) {}
   function notifyBusy() {
     if (!window._koyomiFromNotify) return false;
     if (Date.now() - (window._koyomiFromNotifyAt || 0) < 8000) return true;
@@ -6894,6 +6915,19 @@ function _showInviteWelcome() {
       };
       _goSky(0);
     }
+    return;
+  }
+
+  // v0.99.526: 通知から開いたときは、夜空・宇宙船ツアー・季節の風だよりを出さない。目的は「通知の中身を見る」の一点（行き先は _koyomiOpenDateFromNotify が開く）。
+  //   koyomiruSplashSeen は立てないので、初めての人は、あとで普通に開いたときに一度だけ見られる
+  if (window._koyomiLaunchFromNotify) {
+    var _sNt = document.getElementById('ycSplash');
+    if (_sNt && _sNt.parentNode) _sNt.parentNode.removeChild(_sNt);
+    var _ntChips = function() {
+      try { renderKoyomiChips(); bindKoyomiChipOrderGesture(); } catch (eC) {}
+      try { if (typeof renderDailyFocusBanner === 'function') renderDailyFocusBanner(); } catch (eB) {}
+    };
+    if (document.readyState === 'complete') setTimeout(_ntChips, 0); else window.addEventListener('load', function() { setTimeout(_ntChips, 0); }, { once: true });
     return;
   }
 
@@ -11460,9 +11494,9 @@ function _showInviteWelcome() {
         <div style="font-size:0.8em;color:#888;font-weight:700;letter-spacing:.08em;margin:18px 0 6px;">🚪 起動したときに開くもの</div>
         <select id="launchOpenSelect" onchange="if(!allSettings.ui)allSettings.ui={};allSettings.ui.launchOpen=this.value;saveAllSettings();"
           style="width:100%;padding:9px 10px;border:1px solid #ddd;border-radius:8px;font-size:0.88em;font-family:inherit;background:#fff;">
-          <option value="sky">🌌 今の空（今日のツアー）</option><option value="kaze">🍃 季節の風だより</option><option value="order">🍵 注文票 → 季節の風だより</option><option value="none">なにも開かない</option>
+          <option value="sky">🚀 宇宙船ツアー → 季節の風だより</option><option value="kaze">🍃 季節の風だより</option><option value="order">🍵 注文票 → 季節の風だより</option><option value="none">なにも開かない</option>
         </select>
-        <div style="font-size:0.75em;color:#aaa;line-height:1.8;margin:4px 0 4px;">今の空は、いつでも「カレンダーへ ›」で抜けられます。注文票と季節の風だよりは、今の空の最後のボタンからも開けます。</div>
+        <div style="font-size:0.75em;color:#aaa;line-height:1.8;margin:4px 0 4px;">宇宙船ツアーは、その日はじめて開いたときだけ。終わると季節の風だよりが出ます（「次へ」で飛ばせます）。通知から開いたときは、どちらも出さずに通知の中身へ行きます。</div>
         <!-- v0.99.183: 今の空の場所（覚えた場所を東京に戻す） -->
         <div style="font-size:0.8em;color:#888;font-weight:700;letter-spacing:.08em;margin:18px 0 6px;">📍 今の空の場所</div>
         <div id="skyPlaceRow" style="font-size:0.85em;color:#333;"></div>
@@ -28943,7 +28977,8 @@ function koyomiMoonViewNote() {
 window.koyomiMoonViewNote = koyomiMoonViewNote;
 // 問いの箱を並べる（revealed：答えを出すか）
 // v0.60.13: onlyIndex を渡すと、その箱1つだけを作る（1つずつめくるとき、めくった箱だけを差し替えるため）
-function koyomiQaHtml(questions, v, order, esc, revealed, onlyIndex) {
+// v0.99.526: qopts.noMoonCanvas … 月の答えの箱に絵を入れない（答えの面では、いちばん上の大きな月の絵で見せるので二重にしない）
+function koyomiQaHtml(questions, v, order, esc, revealed, onlyIndex, qopts) {
   var _kouDayAsked = questions.indexOf(KOYOMI_Q.kouDay) !== -1;
   return questions.map(function(q, i) {
     if (typeof onlyIndex === 'number' && i !== onlyIndex) return '';
@@ -28953,7 +28988,7 @@ function koyomiQaHtml(questions, v, order, esc, revealed, onlyIndex) {
     if (revealed && a.moon) {
       return '<div data-qa="' + key + '" style="background:rgba(255,255,255,0.6);border-radius:14px;padding:10px 14px;margin:0 0 8px;text-align:center;">' +
         '<div style="font-size:0.85em;font-weight:700;opacity:0.8;text-align:left;">' + (i + 1) + '. ' + esc(q) + '</div>' +
-        '<canvas id="kazeQaMoonCanvas" width="160" height="160" style="width:150px;height:150px;border-radius:50%;margin:8px auto 4px;display:block;"></canvas>' +
+        ((qopts && qopts.noMoonCanvas) ? '<div style="height:4px;"></div>' : '<canvas id="kazeQaMoonCanvas" width="160" height="160" style="width:150px;height:150px;border-radius:50%;margin:8px auto 4px;display:block;"></canvas>') +
         '<div style="font-size:1.5em;font-weight:800;line-height:1.25;">' + a.main + '</div>' +
         (a.sub ? '<div style="font-size:0.8em;opacity:0.75;line-height:1.5;margin-top:2px;">' + a.sub + '</div>' : '') +
         (a.view ? '<div style="font-size:0.78em;opacity:0.7;margin-top:4px;">' + a.view + '</div>' : '') + '</div>';
@@ -29058,7 +29093,9 @@ function renderKazeKoyomi(col, opts) {
   var parts = koyomiKazeParts(v, order, esc);
   // v0.59.9: 問いがある注文なら、問いの面と同じ箱に答えを入れる（答えを探さなくてよい）。問わない注文（あっさり・問いの数なし）は今までの並び
   var _qaOn = order.richness !== 'light' && questions.length > 0;
-  topEl.innerHTML = _greetHtml + (_qaOn ? '<div style="margin:4px 0 12px;">' + koyomiQaHtml(questions, v, order, esc, true) + '</div>' : parts.top) + parts.sentence;
+  var _moonAsked = _qaOn && questions.indexOf(KOYOMI_Q.moon) !== -1;
+  var _moonTop = _moonAsked && order.moon !== 'none';   // v0.99.526: 月の形を問うた日も、答えの面では月の絵をいちばん上に（箱の中には絵を入れない）
+  topEl.innerHTML = _greetHtml + (_qaOn ? '<div style="margin:4px 0 12px;">' + koyomiQaHtml(questions, v, order, esc, true, undefined, { noMoonCanvas: _moonTop }) + '</div>' : parts.top) + parts.sentence;
   var _sp = topEl.querySelector('[data-kz="speak"]');
   if (_sp) _sp.onclick = function() { speakKoyomiText(_sp.getAttribute('data-speech')); };
   var _si = topEl.querySelector('[data-kz="sentence-image"]');   // v0.62.5
@@ -29090,8 +29127,7 @@ function renderKazeKoyomi(col, opts) {
   try { koyomiRenderUsagiNotice(botEl); } catch (eUsa) {}   // v0.99.218: 月の丸い夜の、恋診断のお知らせ
   // v0.70.0: 儀式（室礼）。紹介より上・締めの一言より上
   try { koyomiRenderRituals(botEl, (typeof esc === 'function') ? esc : function(x) { return String(x); }, new Date()); } catch (eRt) {}
-  var _moonAsked = _qaOn && questions.indexOf(KOYOMI_Q.moon) !== -1;
-  if (_moonAsked) {
+  if (_moonAsked && !_moonTop) {
     // 月の形を問うたときは、月の絵を答えの箱の中に入れ、大きな月の絵は出さない（二重にしない）
     setTimeout(function() { try { if (document.getElementById('kazeQaMoonCanvas') && typeof _drawMoonCanvas === 'function') _drawMoonCanvas('kazeQaMoonCanvas', v.moonAge, (typeof _currentMoonTiltDeg === 'function') ? _currentMoonTiltDeg() : 0); } catch (eQm) {} }, 0);
   }
@@ -29104,8 +29140,12 @@ function renderKazeKoyomi(col, opts) {
       if (m && m.style.display !== 'none') koyomiLifeAutoOpen({ onClose: _rerender });
     }, 450);
   }
-  if (order.moon === 'none' || _moonAsked) { show(moonRow, false); show(moonLabel, false); }
+  if (order.moon === 'none' || (_moonAsked && !_moonTop)) { show(moonRow, false); show(moonLabel, false); }
   else if (order.moon === 'half' && moonLabel) moonLabel.textContent = v.moonName;
+  // v0.99.526: 問いの面で伏せていた大きな月の絵を、答えの面で見せる。見えない間に描いた絵は崩れるので、見えてから描き直す（v0.45.1399 と同じ理由）
+  if (_moonTop && cv && typeof _drawMoonCanvas === 'function') {
+    try { _drawMoonCanvas('kazedayoriMoonCanvas', (typeof calcMoonAgeNAOJ === 'function') ? calcMoonAgeNAOJ(new Date()) : v.moonAge, (typeof _currentMoonTiltDeg === 'function') ? _currentMoonTiltDeg() : null); } catch (eMt) {}
+  }
   // v0.60.6: 問いの箱があるときは、進み具合が箱の中に入ったので、畳む所（と、その中の締めの一言）は出さない
   if (_qaOn) { show(toggle, false); if (textArea) textArea.style.display = 'none'; }
   else { var _ft = document.getElementById('kazedayoriFooter'); if (_ft) _ft.style.display = 'none'; }   // 締めは下のいちばん後ろに出すので、畳む中の締めは重ねない
@@ -29227,6 +29267,14 @@ window._koyomiAnyOverlayOpen = _koyomiAnyOverlayOpen;
       var last = ''; try { last = localStorage.getItem(KOYOMI_TODAY_KEY) || ''; } catch (eL) {}
       if (!koyomiKazeResumeShould(getKoyomiOrder(), away, last === getLocalDateStr(new Date()))) return;
       if (_koyomiAnyOverlayOpen()) return;
+      // v0.99.526: 【権威】2026-12-19「通知が来ました。いきなり起動アニメーションをさ、やったら通知の意味なくない」
+      //   通知を押して戻ってきたときは、戻った合図（ここ）が通知の行き先より先に来ることがある。少し待ってから決め、通知から来ていたら何も出さない
+      setTimeout(function() { try { _koyomiResumeOpen(); } catch (eRo) {} }, 900);
+    } catch (e) {}
+  });
+  function _koyomiResumeOpen() {
+      if (window._koyomiPageLeaving || (typeof koyomiJustFromNotify === 'function' && koyomiJustFromNotify())) return;
+      if (_koyomiAnyOverlayOpen()) return;
       // v0.99.175: しばらくして戻ってきたときも、起動したときに開くものに合わせる（今の空／風だより／注文票→風だより／なにも開かない）
       var _loR = typeof koyomiLaunchOpen === 'function' ? koyomiLaunchOpen() : 'order';
       if (_loR === 'none') return;
@@ -29247,8 +29295,7 @@ window._koyomiAnyOverlayOpen = _koyomiAnyOverlayOpen;
         if (typeof window.koyomiSaigaiStartupInstead === 'function' && window.koyomiSaigaiStartupInstead()) return;
         showKazedayoriModal();
       });
-    } catch (e) {}
-  });
+  }
 })();
 function _koyomiMarkKazeShown() {
   window._koyomiTodayShownNow = true;   // 同じ日の「新しい候へ」のトーストは控える
@@ -53392,8 +53439,7 @@ window.addEventListener('afterprint', function() {
       <div id="kazedayoriScroll" style="padding:28px 24px 16px;overflow-y:auto;flex:1;border-radius:28px 28px 0 0;scrollbar-width:thin;scrollbar-gutter:stable;">
         <div style="font-size:1.35em;font-weight:800;letter-spacing:0.06em;margin-bottom:6px;" id="kazedayoriLabel">🌸 季節の風だより</div>
         <div style="font-size:0.85em;font-weight:500;margin-bottom:18px;opacity:0.75;" id="kazedayoriDate"></div>
-        <!-- v0.59.0: こよみの注文の暦（月の絵の上：問いの面、または節気と候） -->
-        <div id="kazedayoriKoyomiTop"></div>
+        <!-- v0.99.526: 【権威】2026-12-19「季節の風だより出したら、月齢は上の方に、やるようにしよう。月の形見せたいから」→ 月の絵と月齢を日付のすぐ下へ（前は注文の暦の下） -->
         <!-- v0.45.1400: 【権威】2026-07-25、月の絵の「夜空の黒い円」が、季節ごとに色が
              変わる暖色系の背景の上で浮いて見えるという指摘を受けた。季節の風だより自体の
              色は変えず、月の周りに柔らかいグロー（box-shadow）を足して馴染ませる。 -->
@@ -53403,7 +53449,9 @@ window.addEventListener('afterprint', function() {
         <!-- v0.45.1400: 月齢・月相名は「一目で分かる数値・ラベル」であり、時間をかけて
              読む「文章」とは性質が違う。天気アプリの気温表示のように常に見せ、
              挨拶・長文だけを折りたたみの対象にする。 -->
-        <div id="kazedayoriMoonLabel" style="text-align:center;font-size:0.85em;font-weight:700;margin-bottom:16px;opacity:0.85;"></div>
+        <div id="kazedayoriMoonLabel" style="text-align:center;font-size:0.85em;font-weight:700;margin-bottom:14px;opacity:0.85;"></div>
+        <!-- v0.59.0: こよみの注文の暦（問いの面、または節気と候）。v0.99.526 から月の絵の下 -->
+        <div id="kazedayoriKoyomiTop"></div>
         <!-- v0.59.0: こよみの注文の暦（月の名前の下：月の続き・年・予定・どう生きる？） -->
         <div id="kazedayoriKoyomiBottom" style="margin-bottom:14px;"></div>
         <div id="kazedayoriTextToggleRow" style="text-align:center;margin-bottom:4px;">
@@ -60974,7 +61022,7 @@ window.koyomiArFov = koyomiArFov;
 // 【権威】2026-12-01「注文票の前に、今日の。今の空を見せちゃえば？そのあとで、注文票なり、何かで、微調整したい人はする」
 //   「いや、毎回アニメ見せろ。洗脳する。ｗ」→ 起動したら毎回、今の空の短い番組「🍵 今日のお点前」（4場面・30秒ほど）。いつでも「カレンダーへ ›」で抜けられる
 //   注文票・季節の風だよりは自動では開かない。最後の場面のボタンから（微調整したい人だけ）。設定の「起動したときに開くもの」で変えられる
-var KOYOMI_LAUNCH_OPENS = [['sky', '🌌 今の空（今日のツアー）'], ['kaze', '🍃 季節の風だより'], ['order', '🍵 注文票 → 季節の風だより'], ['none', 'なにも開かない']];
+var KOYOMI_LAUNCH_OPENS = [['sky', '🚀 宇宙船ツアー → 季節の風だより'], ['kaze', '🍃 季節の風だより'], ['order', '🍵 注文票 → 季節の風だより'], ['none', 'なにも開かない']];
 window.KOYOMI_LAUNCH_OPENS = KOYOMI_LAUNCH_OPENS;
 function koyomiLaunchOpen() {
   var v = typeof allSettings !== 'undefined' && allSettings && allSettings.ui && allSettings.ui.launchOpen;
@@ -64158,6 +64206,21 @@ function koyomiRideResume() {
   } catch (e) {}
   return v;
 }
+// v0.99.526: 【権威】2026-12-19「起動アニメーションしてから、ちょっとこってりなんだけど、その後に季節の風だより出してもらいたい」
+//   → 起動の出発（宇宙船ツアー）から戻ったら、前回の画面の上に季節の風だよりを出す。出すかは注文票の「出てくる時」に合わせる（「札を押したときだけ」なら出さない）
+//   ツアー一覧から自分で選んだ宇宙船ツアーのあとは出さない（起動のときだけ。印 koyomiRideLaunch はこのタブの中だけ）
+function koyomiAfterRideKaze() {
+  if (window._isTesting || typeof showKazedayoriModal !== 'function') return false;
+  if (typeof koyomiKazeAutoDecision === 'function' && !koyomiKazeAutoDecision()) return false;
+  whenStartupClear(function() {
+    if (document.getElementById('koyomiSkyView')) return;
+    if (typeof _koyomiMarkKazeShown === 'function') _koyomiMarkKazeShown();
+    if (typeof window.koyomiSaigaiStartupInstead === 'function' && window.koyomiSaigaiStartupInstead()) return;   // 被災した町の掲示板の案内は、安全のため先
+    showKazedayoriModal();
+  });
+  return true;
+}
+window.koyomiAfterRideKaze = koyomiAfterRideKaze;
 window.koyomiRideShouldPlay = koyomiRideShouldPlay; window.koyomiRideNote = koyomiRideNote; window.koyomiRideResume = koyomiRideResume;
 // ===== END v0.99.491 =====
 function openKoyomiSkyView(opts) {
@@ -64168,13 +64231,18 @@ function openKoyomiSkyView(opts) {
   // v0.99.415: 【権威】2026-12-11「全体的な不具合とかあったら直しといて」。新しい環境で全体テストを走らせると、テストが一瞬 _isTesting を下ろした隙に
   //   起動のオープニングが走って宇宙船ツアーのページへ移り、テストごと止まっていた。全体テストの最中（保存を仮の箱に受け流している間）は出さない。
   //   テストが終わってパネルを閉じると読み込み直すので、ふだんの起動には関わらない
-  try { if (opts.opening && sessionStorage.getItem('koyomiRideBack')) { sessionStorage.removeItem('koyomiRideBack'); window._koyomiRideTrackOn = true; if (!opts.share) koyomiRideResume(); return; } } catch (eRB) {}   // v0.99.491: 戻ったら前回の画面へ   // v0.99.266: 宇宙船から戻ったときは、今日のツアーをくり返さない
+  try { if (opts.opening && sessionStorage.getItem('koyomiRideBack')) {
+    sessionStorage.removeItem('koyomiRideBack'); window._koyomiRideTrackOn = true;
+    var _rideLaunch = sessionStorage.getItem('koyomiRideLaunch') === '1'; sessionStorage.removeItem('koyomiRideLaunch');
+    if (!opts.share) { koyomiRideResume(); if (_rideLaunch) koyomiAfterRideKaze(); }   // v0.99.526: 起動の出発から戻ったら、季節の風だより
+    return; } } catch (eRB) {}   // v0.99.491: 戻ったら前回の画面へ   // v0.99.266: 宇宙船から戻ったときは、今日のツアーをくり返さない
   // v0.99.269: 【権威】2026-12-07 きくモンさん「すごくいい。これをメインにしよう」→ A：アプリを開いたら、すぐ宇宙船ツアー（日の出・日の入り・月の出は宇宙船の中で一言ずつ）
   //   見せる用のリンク（share）は今日のツアーのまま。ツアー一覧の「🌏 今日のツアー」も、これまでどおり（宇宙 → 町 → 宇宙船）
   if (opts.opening && !opts.share && !window._isTesting) {
     window._koyomiRideTrackOn = true;
+    if (window._koyomiPageLeaving || (typeof koyomiJustFromNotify === 'function' && koyomiJustFromNotify())) return;   // v0.99.526: 通知から来たら出発しない（その日の印も付けない）
     if (!koyomiRideShouldPlay()) return;   // v0.99.491: 出発は、その日はじめて開いたときだけ。2回目からは、すぐ入る
-    try { koyomiRideMarkPlayed(); var gR = koyomiSkyGeo(); sessionStorage.setItem('koyomiRideBack', '1'); sessionStorage.setItem('koyomiRideGeo', JSON.stringify({ lat: Math.round(gR.lat * 100) / 100, lng: Math.round(gR.lng * 100) / 100, here: koyomiSkyPlaceWord(gR.here) }));
+    try { koyomiRideMarkPlayed(); var gR = koyomiSkyGeo(); sessionStorage.setItem('koyomiRideBack', '1'); sessionStorage.setItem('koyomiRideLaunch', '1'); sessionStorage.setItem('koyomiRideGeo', JSON.stringify({ lat: Math.round(gR.lat * 100) / 100, lng: Math.round(gR.lng * 100) / 100, here: koyomiSkyPlaceWord(gR.here) }));
       location.href = '/ride/?v=' + encodeURIComponent(APP_VERSION) + '&go=1&end=' + koyomiRideEnd(); return; } catch (eGo) {}
   }
   var geo = koyomiSkyGeo();
@@ -67485,8 +67553,10 @@ function _koyomiOpenDateFromNotify(urlStr, _tries) {
 window._koyomiOpenDateFromNotify = _koyomiOpenDateFromNotify;
 try {
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function(ev) {
-    if (ev.data && ev.data.type === 'koyomi-open') _koyomiOpenDateFromNotify(ev.data.url);
+    if (ev.data && ev.data.type === 'koyomi-open') { window._koyomiFromNotify = true; window._koyomiFromNotifyAt = Date.now(); _koyomiOpenDateFromNotify(ev.data.url); }   // v0.99.526: 戻ってきた時の起動アニメより、通知の中身が先
   });
+  window.addEventListener('pagehide', function() { window._koyomiPageLeaving = true; });   // v0.99.526: 通知の行き先へ移る途中で、起動アニメを始めない
+  window.addEventListener('pageshow', function() { window._koyomiPageLeaving = false; });
 } catch (eSWm) {}
 
 // ---- 設定の画面（🔔 予定の通知） ----
@@ -75144,6 +75214,7 @@ async function unifiedPullSettings() {
     try {
       ((allSettings.calendar && allSettings.calendar.list) || []).forEach(function(c) { if (c && c.id) _localCalsById[c.id] = JSON.parse(JSON.stringify(c)); });
     } catch (eLc) {}
+    var _localRideDay = (allSettings.ui && typeof allSettings.ui.rideDay === 'string') ? allSettings.ui.rideDay : '';   // v0.99.526
     var _localExcludedBackup = {};
     _SETTINGS_SYNC_EXCLUDE_PATHS.forEach(function(path) {
       var parts = path.split('.');
@@ -75167,6 +75238,10 @@ async function unifiedPullSettings() {
       for (var i = 0; i < parts.length - 1; i++) { if (!obj) return; obj = obj[parts[i]]; }
       if (obj) obj[parts[parts.length - 1]] = _localExcludedBackup[path];
     });
+    // v0.99.526: 出発（宇宙船ツアー）を流した日は、新しい方を残す。流した直後に別のページ（/ride/）へ移るので、クラウドへ送る前にページが変わり、
+    //   戻ったあとクラウドの古い日付で上書きされて、毎回出発していた（【権威】2026-12-19 起動アニメの話の中で見つけた）
+    var _rideNewer = koyomiRideDayMerge(_localRideDay, allSettings.ui && allSettings.ui.rideDay);
+    if (_rideNewer && allSettings.ui) allSettings.ui.rideDay = _rideNewer.day;
     // v0.60.18: カレンダーは、カレンダーごとに「最後に直した時刻」が新しい方を残す（古い控えで上書きしない）
     var _localNewerCals = 0;
     try { if (allSettings.calendar && Array.isArray(allSettings.calendar.list)) _localNewerCals = koyomiMergeCalendarsByTime(allSettings.calendar.list, _localCalsById); } catch (eMc) {}
@@ -75189,7 +75264,7 @@ async function unifiedPullSettings() {
     var _tombNewer = 0; try { _tombNewer = koyomiMergeCalTombs(_koyomiCalTombMap(), _localTombs || {}); } catch (eTm) {}
     // v0.76.46: 墓石のあるカレンダーは、クラウドの古い一覧から戻ってきても外す。外したら、正しい一覧をクラウドへ送り返す
     var _tombRemoved = 0; try { _tombRemoved = koyomiFilterTombedCalendars(); if (_tombRemoved > 0) saveAllSettings(true); } catch (eTf) {}
-    if (_localNewerCals > 0 || _tombNewer > 0 || _tombRemoved > 0) { try { if (_tombNewer > 0) saveAllSettings(true); setTimeout(function() { unifiedPushSettings(); }, 300); } catch (ePs) {} }
+    if (_localNewerCals > 0 || _tombNewer > 0 || _tombRemoved > 0 || (_rideNewer && _rideNewer.localWins)) { try { if (_tombNewer > 0) saveAllSettings(true); setTimeout(function() { unifiedPushSettings(); }, 300); } catch (ePs) {} }
     if (typeof window._dbgLog === 'function') window._dbgLog('[Unified] 設定プル反映完了');
     if (typeof applyMobileNavPosition === 'function' && allSettings.ui && allSettings.ui.mobileNavPosition) {
       applyMobileNavPosition(allSettings.ui.mobileNavPosition);
@@ -75199,6 +75274,15 @@ async function unifiedPullSettings() {
   return r;
 }
 window.unifiedPullSettings = unifiedPullSettings;
+// v0.99.526: 出発を流した日（allSettings.ui.rideDay、YYYY-MM-DD）の手元とクラウドを比べる。純粋な関数。
+//   戻り値：手元の方が新しい → { day: 手元, localWins: true }／クラウドの方が新しいか同じ → null（クラウドのまま）
+function koyomiRideDayMerge(localDay, cloudDay) {
+  var ok = function(d) { return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d); };
+  if (!ok(localDay)) return null;
+  if (ok(cloudDay) && cloudDay >= localDay) return null;
+  return { day: localDay, localWins: true };
+}
+window.koyomiRideDayMerge = koyomiRideDayMerge;
 // v0.60.18: カレンダーごとに、新しい方を残す（純粋な関数）。list はクラウドの一覧（並びと増減はクラウドのまま）、
 // localById は手元の控え。同じIDのカレンダーで、手元の updatedAt の方が新しければ、手元の中身で上書きする。戻り値：手元を残した数
 function koyomiMergeCalendarsByTime(list, localById) {
@@ -102835,7 +102919,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        // ⑦ v0.59.0：季節の風だよりの中に描く。月の形を問う間は月の絵を伏せる・月の注文が「なし」なら月の絵を出さない・
        //   超こってりは日誌に残す・注文の暦を足している間は32秒で消えない
        var _row = function() { var c = document.getElementById('kazedayoriMoonCanvas'); return c && c.parentNode; };
-       var _f1 = renderKazeKoyomi({ text: '#333333' }, { order: _o({ questionCount: 'three' }), date: new Date(2026, 9, 15, 9, 0, 0) });
+       var _f1 = renderKazeKoyomi({ text: '#333333' }, { order: _o({ questionCount: 'three' }), date: new Date(2026, 9, 15, 9, 0, 0), again: true });   // v0.99.526: 問いの面で確かめる（答えの面では月の絵をいちばん上に出すようにした。ST-866）
        var _hid1 = _row() && _row().style.display === 'none';
        var _f2 = renderKazeKoyomi({ text: '#333333' }, { order: _o({ moon: 'none', richness: 'extraRich' }), date: new Date(2026, 9, 15, 9, 0, 0), answer: true });
        var _hid2 = _row() && _row().style.display === 'none';
@@ -113275,6 +113359,60 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          end();
        }).catch(function(e) { _x.push('例外:' + ((e && e.message) || e)); end(); });
      });
+     // ===== ST-866: 通知から開いたら起動アニメを出さない・出発のあとに季節の風だより・風だよりの月は上（v0.99.526） =====
+     // 【権威】2026-12-19「通知を開きました…出発とかいう風な起動アニメーションになっちゃう」「起動アニメーションしてから…その後に季節の風だより」「月齢は上の方に…月の形見せたいから」
+     (function() {
+       var _x = [];
+       try {
+         var Q = function(s) { return window.koyomiIsNotifyQuery(new URLSearchParams(s)); };
+         [['?d=2026-12-19&t=abc', true], ['?d=2026-12-19&list=1', true], ['?invest=1', true], ['?n=1', true], ['', false], ['?d=2026-12-19', false],
+          ['?list=1', false], ['?t=abc', false], ['?one=done', false], ['?invest=0', false], ['?n=2', false]].forEach(function(c) { if (Q(c[0]) !== c[1]) _x.push('q:' + c[0]); });
+         if (window.koyomiIsNotifyQuery(null) !== false) _x.push('q:null');
+         var M = window.koyomiRideDayMerge;
+         var m1 = M('2026-12-19', '2026-12-15'); if (!m1 || m1.day !== '2026-12-19' || !m1.localWins) _x.push('m:local-newer');
+         if (M('2026-12-15', '2026-12-19') !== null) _x.push('m:cloud-newer');
+         if (M('2026-12-19', '2026-12-19') !== null) _x.push('m:same');
+         var m2 = M('2026-12-19', undefined); if (!m2 || m2.day !== '2026-12-19') _x.push('m:cloud-none');
+         if (M('', '2026-12-19') !== null || M(undefined, undefined) !== null || M('x', '2026-12-01') !== null) _x.push('m:bad-local');
+         var m3 = M('2026-12-19', 'garbage'); if (!m3 || m3.day !== '2026-12-19') _x.push('m:bad-cloud');
+         // 通知から来た直後か
+         var _k = { a: window._koyomiLaunchFromNotify, b: window._koyomiFromNotifyAt };
+         window._koyomiLaunchFromNotify = false; window._koyomiFromNotifyAt = 0;
+         if (window.koyomiJustFromNotify()) _x.push('just:none');
+         window._koyomiFromNotifyAt = Date.now(); if (!window.koyomiJustFromNotify()) _x.push('just:recent');
+         window._koyomiFromNotifyAt = Date.now() - 11000; if (window.koyomiJustFromNotify()) _x.push('just:old');
+         window._koyomiLaunchFromNotify = true; if (!window.koyomiJustFromNotify()) _x.push('just:launch');
+         window._koyomiLaunchFromNotify = _k.a; window._koyomiFromNotifyAt = _k.b;
+         // 起動・戻りの道筋（作りの確認）
+         var sv = openKoyomiSkyView.toString();
+         if (!/koyomiJustFromNotify\(\)\)\) return;[^\n]*\n\s*if \(!koyomiRideShouldPlay\(\)\) return;/.test(sv)) _x.push('sky:notify-before-mark');
+         if (sv.indexOf("sessionStorage.setItem('koyomiRideLaunch', '1')") === -1 || !/if \(_rideLaunch\) koyomiAfterRideKaze\(\)/.test(sv)) _x.push('sky:after-ride-kaze');
+         var html = document.documentElement.outerHTML;
+         if (html.indexOf('if (window._koyomiLaunchFromNotify) {') === -1 || html.indexOf('_koyomiResumeOpen(); } catch (eRo) {} }, 900)') === -1) _x.push('boot/resume');
+         if (typeof window.koyomiAfterRideKaze !== 'function' || window.koyomiAfterRideKaze.toString().indexOf('koyomiKazeAutoDecision') === -1) _x.push('after-ride-fn');
+         if (unifiedPullSettings.toString().indexOf('koyomiRideDayMerge(_localRideDay') === -1) _x.push('pull-merge');
+         if ((window.KOYOMI_LAUNCH_OPENS || [])[0][1].indexOf('宇宙船ツアー → 季節の風だより') === -1) _x.push('label');
+         // 風だより：月の絵と月齢は、注文の暦より上
+         var cv = document.getElementById('kazedayoriMoonCanvas'), top = document.getElementById('kazedayoriKoyomiTop'), lb = document.getElementById('kazedayoriMoonLabel');
+         if (!cv || !top || !lb || !(cv.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING) || !(lb.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING)) _x.push('kaze:moon-top');
+         // 月の形を問う注文の答えの面：大きな月の絵を出し、箱の中には絵を入れない
+         var _o = Object.assign(JSON.parse(JSON.stringify(KOYOMI_ORDER_DEFAULT)), { questionCount: 'all', moon: 'double' });
+         var _r = renderKazeKoyomi({ text: '#333' }, { order: _o, date: new Date(2026, 9, 21, 9, 0, 0), answer: true, noLifeAuto: true });
+         if (_r !== 'answer' || cv.parentNode.style.display === 'none' || lb.style.display === 'none' || document.getElementById('kazeQaMoonCanvas') || !top.querySelector('[data-qa="moon"]')) _x.push('kaze:answer-moon');
+         // 問いの面では、月の形を伏せる（答えを先に見せない）
+         var _r2 = renderKazeKoyomi({ text: '#333' }, { order: _o, date: new Date(2026, 9, 21, 9, 0, 0), again: true, noLifeAuto: true });
+         if (_r2 !== 'question' || cv.parentNode.style.display !== 'none' || lb.style.display !== 'none') _x.push('kaze:question-hides');
+         // 月の形を問わない注文は、今までどおり大きな月の絵
+         var _o3 = Object.assign(JSON.parse(JSON.stringify(KOYOMI_ORDER_DEFAULT)), { questionCount: 'basic', moon: 'basic' });
+         renderKazeKoyomi({ text: '#333' }, { order: _o3, date: new Date(2026, 9, 21, 9, 0, 0), answer: true, noLifeAuto: true });
+         if (cv.parentNode.style.display === 'none') _x.push('kaze:basic-moon');
+         // 月「なし」は出さない
+         renderKazeKoyomi({ text: '#333' }, { order: Object.assign({}, _o, { moon: 'none' }), date: new Date(2026, 9, 21, 9, 0, 0), answer: true, noLifeAuto: true });
+         if (cv.parentNode.style.display !== 'none') _x.push('kaze:moon-none');
+         var _t = document.getElementById('kazedayoriKoyomiTop'), _b = document.getElementById('kazedayoriKoyomiBottom'); if (_t) _t.innerHTML = ''; if (_b) _b.innerHTML = '';
+       } catch (e) { _x.push('例外:' + e.message); }
+       _x.length === 0 ? ok('ST-866·①: 通知から開いたら起動アニメと風だよりを出さない（予定・まとめ・💹・管理者）・出発のあとに季節の風だより・出発の日は新しい方を残す・風だよりの月は上') : ng('ST-866·①: 通知と起動の流れ', _x.join(' / '));
+     })();
      // ===== ST-865: 🧑‍💻 開発者：鍵ごとの「使えるサイト」（v0.99.524） =====
      // 【権威】2026-12-17「定石を調べて最高峰を調べてコイル（こよみる）にカスタマイズして」→ Google Maps の参照元制限にならう。鍵は1本のまま
      // 決まりの正は DB（koyomiru_api_norm_origin・koyomiru_api_origin_ok、27とおり確認済み）。ここでは画面の写しが同じ答えを出すことと、画面の流れを見る
