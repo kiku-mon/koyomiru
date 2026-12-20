@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.542 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.543 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.542';
+    const APP_VERSION = 'v0.99.543';
   const APP_LAST_UPDATED = '2026-12-20'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -21724,13 +21724,13 @@ function renderTodoList() {
       });
     }
     window._monthTasksOf = _monthTasksOf;
-    function _monthCtx(ymd) {
-      var undone = _monthTasksOf(ymd).filter(function(t) { return !(t.completed || t.done); })
+    function _monthCtx(ymd, isOpenRow) {   // v0.99.543: isOpenRow を渡すと「上の組に並べる予定」をそれで決める（日付の一覧で、押した予定をその場に残すため）
+      var undone = _monthTasksOf(ymd).filter(function(t) { return isOpenRow ? isOpenRow(t) : !(t.completed || t.done); })
         .sort(function(a, b) { return _taskSortKey(a) - _taskSortKey(b); });
       return { tasks: undone, cases: _monthCasesOpen(ymd), keyField: 'matrixOrderKeys', tasksFirst: false,
                placeTask: function() {}, placeCase: function() {} };
     }
-    function monthRows(ymd) { return mixedRows(_monthCtx(ymd), ymd); }
+    function monthRows(ymd, isOpenRow) { return mixedRows(_monthCtx(ymd, isOpenRow), ymd); }
     window.monthRows = monthRows;
     function monthDropMove(dragId, targetId, after, ymd) { return mixedDropMove(_monthCtx(ymd), dragId, targetId, after, ymd); }
     window.monthDropMove = monthDropMove;
@@ -34491,6 +34491,21 @@ function linkifyText(s) {
 }
 window.linkifyText = linkifyText;
 
+// ===== v0.99.543: 日付の一覧で、押した予定はその場に残す。下の組へ移すのは、一覧を開き直したときだけ =====
+// 【権威】2026-12-20 きくモンさん「一回押すとできた扱いになっちゃって、下に行っちゃうんだよ…予定が混んでる時ほど、いちいち下になんか行けない」
+//   → コーディネーター案「押した予定はその場に残し、下へ移すのは開き直したときだけ」に「それで直して」
+// どの組（上＝まだ／下＝済み・できなかった）に置くかを、一覧を開いてから最初に描いたときの印で覚える。
+// 押しても・ほかの端末から同期が来ても、開いている間は組が変わらない。新しく入った予定だけ、今の印で置く。
+// 覚えるのは画面の並びだけ（メモリ）。予定のデータ（completed/failed）には何も足さない。
+var _msbHold = null;   // { ymd, m: { id: true（下の組）/ false（上の組） } }
+function msbHoldReset() { _msbHold = null; }
+window.msbHoldReset = msbHoldReset;
+function msbHeldSettled(t, ymd) {
+  if (!_msbHold || _msbHold.ymd !== ymd) _msbHold = { ymd: ymd, m: {} };
+  if (!(t.id in _msbHold.m)) _msbHold.m[t.id] = !!(t.completed || t.done || t.failed);
+  return _msbHold.m[t.id];
+}
+window.msbHeldSettled = msbHeldSettled;
 function renderMonthlySidebarTasks() {
       var el = document.getElementById('monthlySidebarTasks');
       if (!el || !_sidebarDateStr) return;
@@ -34536,7 +34551,7 @@ function renderMonthlySidebarTasks() {
           '👁 表示していないカレンダーに ' + _hiddenCount + '件あります（押すと表示）</button></div>'
         : '';
       // v0.55.14: 予定と、開いている方の案件を1本の並びで出す。どちらも無いときだけ「ありません」
-      var _mixRows = (typeof monthRows === 'function') ? monthRows(_sidebarDateStr) : [];
+      var _mixRows = (typeof monthRows === 'function') ? monthRows(_sidebarDateStr, function(t) { return !msbHeldSettled(t, _sidebarDateStr); }) : [];   // v0.99.543: 押した予定はその場に
       var _caseRowsN = _mixRows.filter(function(r) { return r.type === 'case'; }).length;
       if (!tasks.length && !_caseRowsN) {
         el.innerHTML = '<div class="monthly-sidebar-empty">\u30bf\u30b9\u30af\u306f\u307e\u3060\u3042\u308a\u307e\u305b\u3093</div>' + _hiddenHtml;
@@ -34546,8 +34561,8 @@ function renderMonthlySidebarTasks() {
       // 未完了を上・完了を下にソート（completed優先で判定）
       var _isDone = function(t){ return !!(t.completed || t.done); };
       // v0.55.14: 済んでいないものは升目と同じ基準（_taskSortKey）で並べる（以前は保存された順のままで、升目と食い違っていた）
-      // v0.99.542: 波線（できなかった）は済みと同じ下の組に置く。✓→〰と押し続けても行が跳ばず、同じ所をもう1回押せる
-      var _settled = function(t){ return _isDone(t) || !!t.failed; };
+      // v0.99.542: 波線（できなかった）は済みと同じ下の組に置く。v0.99.543: 組は一覧を開いたときの印で決め、押しても動かさない
+      var _settled = function(t){ return msbHeldSettled(t, _sidebarDateStr); };
       var sorted = tasks.slice().sort(function(a,b){ return ((_settled(a)?1:0)-(_settled(b)?1:0)) || (_taskSortKey(a) - _taskSortKey(b)); });
       var _ymdMsb = _sidebarDateStr;
       var _makeItem = function(t) {
@@ -34558,7 +34573,7 @@ function renderMonthlySidebarTasks() {
         item.dataset.id = taskId;
         item.onclick = function(e) { e && e.stopPropagation(); };
         // v0.55.14: 案件と同じ並びの中で動かせる（パソコンはドラッグ。上半分なら前、下半分なら後ろ・第36条）
-        var _fixedRow = done || !!t.failed;   // v0.99.542: 波線も済みと同じ下の組（並べ替えの外）
+        var _fixedRow = done || !!t.failed;   // v0.99.542: 済み・波線は並べ替えの外（押してその場に残っている間も、指では動かさない）
         if (!_fixedRow) {
           item.draggable = true;
           item.addEventListener('dragstart', function(e) { e.dataTransfer.setData('text/plain', taskId); item.style.opacity = '0.4'; });
@@ -34891,7 +34906,7 @@ function renderMonthlySidebarTasks() {
       });
       var _escM = (typeof _escapeHtml === 'function') ? _escapeHtml : function(x) { return String(x); };
       _mixRows.forEach(function(r) {
-        if (r.type === 'task') { if (!r.item.failed) el.appendChild(_makeItem(r.item)); return; }   // v0.99.542: 波線は下の組で出す
+        if (r.type === 'task') { el.appendChild(_makeItem(r.item)); return; }
         var c = r.item, wrap = document.createElement('div');
         wrap.className = 'msb-case-wrap';
         wrap.setAttribute('data-toki-wrap', c.id);
@@ -35144,6 +35159,7 @@ function openMonthlySidebar(dateStr) {
         }
       } catch(eCmt) {}
       _sidebarDateStr = dateStr;
+      msbHoldReset();   // v0.99.543: 開き直したら、押した予定を済みの組へ並べ直す
       var sb = document.getElementById('monthlySidebar');
       if (!sb) return;
       // v0.45.1752: 開くときは必ず2段目から。
@@ -35402,6 +35418,7 @@ function openMonthlySidebar(dateStr) {
       var ov = document.getElementById('monthlySidebarOverlay');
       if (ov) ov.classList.remove('show');
       _sidebarDateStr = '';
+      msbHoldReset();   // v0.99.543
       closeMsbEdit();
     }
 
@@ -114117,14 +114134,23 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          _a874.failed = false;
          // ③ 月間の日付の一覧の丸を押すと回る（繋がっているか・第76条）。✓→〰で行が跳ばない
          _sidebarDateStr = _d874; window._sidebarShowAllCalendars = true;
+         msbHoldReset();   // 開いたところから
          renderMonthlySidebarTasks();
          var _chk874 = function(id) { return document.querySelector('#monthlySidebarTasks [data-id="' + id + '"] .monthly-sidebar-task-check'); };
          var _ord874 = function() { return Array.prototype.map.call(document.querySelectorAll('#monthlySidebarTasks .monthly-sidebar-task-item'), function(e) { return e.dataset.id; }).filter(function(i) { return /^st874_/.test(i); }).join(','); };
          if (!_chk874('st874_a')) _x874.push('丸が無い');
          else {
+           var _ordOpen = _ord874();   // あ（9時）→ い（10時）
            _chk874('st874_a').click();
            if (koyomiTaskMark(_a874) !== 'done' || !/done/.test(_chk874('st874_a').className)) _x874.push('月間で済み');
            var _ordDone = _ord874();
+           if (_ordDone !== _ordOpen) _x874.push('✓で行が下へ動いた');   // v0.99.543: 押した予定はその場に残す
+           // ほかの端末から「い」が済みになって届いても、開いている間は動かない
+           var _b874 = _g874('st874_b'); _b874.completed = true; _b874.done = true;
+           renderMonthlySidebarTasks();
+           if (_ord874() !== _ordOpen) _x874.push('同期で行が動いた');
+           _b874.completed = false; _b874.done = false;
+           renderMonthlySidebarTasks();
            _chk874('st874_a').click();
            if (koyomiTaskMark(_a874) !== 'failed' || !/failed/.test(_chk874('st874_a').className) || _chk874('st874_a').textContent !== '\u3030') _x874.push('月間で波線');
            if (_ord874() !== _ordDone) _x874.push('行が跳んだ');
@@ -114132,6 +114158,12 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
            if (!_txt874 || !_txt874.classList.contains('koyomi-failed') || !_txt874.querySelector('.koyomi-failed-badge')) _x874.push('月間の波線と振り返りの印');
            _chk874('st874_a').click();
            if (koyomiTaskMark(_a874) !== 'open' || _chk874('st874_a').textContent !== '') _x874.push('月間でまだ');
+           if (_ord874() !== _ordOpen) _x874.push('まだに戻して行が動いた');
+           // 開き直すと、済みは下の組へ
+           _chk874('st874_a').click();
+           msbHoldReset(); renderMonthlySidebarTasks();
+           if (_ord874() !== 'st874_b,st874_a') _x874.push('開き直しても済みが下へ行かない:' + _ord874());
+           if (!/msbHoldReset\(\)/.test(openMonthlySidebar.toString()) || !/msbHoldReset\(\)/.test(closeMonthlySidebar.toString())) _x874.push('開き直しで並べ直す');
          }
          // ④ 週間のタイムラインの本体を押す道も同じ回り方
          if (!/koyomiCycleTaskMark/.test(renderTimelineView.toString())) _x874.push('タイムライン');
@@ -114142,7 +114174,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          _sidebarDateStr = _svDate874; window._sidebarShowAllCalendars = _svAll874;
          try { renderMonthlySidebarTasks(); } catch (eR874) {}
        }
-       _x874.length ? ng('ST-874: 丸ボタンの3つの印', _x874.join(',')) : ok('ST-874: 丸は 未完了→✓→〰できなかった→未完了。印の正は予定の1か所。波線の知らせ・振り返りは残る・朝の確認と重ならない・月間で行が跳ばない');
+       _x874.length ? ng('ST-874: 丸ボタンの3つの印', _x874.join(',')) : ok('ST-874: 丸は 未完了→✓→〰できなかった→未完了。印の正は予定の1か所。波線の知らせ・振り返りは残る・朝の確認と重ならない・日付の一覧で押した予定と同期で変わった予定はその場に残り、開き直すと済みが下へ');
      } catch (e) { ng('ST-874: 例外', e.message); }
      // ===== ST-873: 予定を仲間に届ける（Discordは持ち主が選ぶ・古い端末送りは止める・お誘いの言葉と回数）（v0.99.540） =====
      // 【権威】2026-12-20 きくモンさん「保存したらすぐ届いてほしい」「直して保存し直したら、もう一回届くのは自然」「2A 3A」
