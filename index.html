@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.541 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.542 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.541';
+    const APP_VERSION = 'v0.99.542';
   const APP_LAST_UPDATED = '2026-12-20'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -3881,6 +3881,12 @@ function _showInviteWelcome() {
       background: #4facfe;
       border-color: #4facfe;
       color: #fff;
+    }
+    /* v0.99.542: できなかった（波線）の丸。波線と同じ色 */
+    .monthly-sidebar-task-check.failed {
+      background: #fff4ee;
+      border-color: #c0562e;
+      color: #c0562e;
     }
     .monthly-sidebar-empty {
       text-align: center;
@@ -25023,13 +25029,16 @@ function myDeckApply(idx) {
           // 月間は丸いチェックを左に置いている。同じものを置く。
           // 押す先が2つに分かれるので、どちらも迷わず選べる。
           const chk = document.createElement('span');
-          chk.textContent = task.completed ? '✓' : '';
-          chk.title = task.completed ? '完了を取り消す' : '完了にする';
+          // v0.99.542: 月間と同じ3つの印（まだ／✓できた／〰できなかった）。押すたびに順に変わる
+          const _wFail = !task.completed && !!task.failed;
+          chk.textContent = task.completed ? '✓' : (_wFail ? '〰' : '');
+          chk.title = task.completed ? '押すと「できなかった」（波線）' : (_wFail ? '押すと、まだに戻す' : '押すと、できた');
           chk.style.cssText = 'flex-shrink:0;width:14px;height:14px;line-height:11px;text-align:center;' +
             'border-radius:50%;font-size:10px;font-weight:700;cursor:pointer;margin-right:3px;' +
             (task.completed
               ? 'background:#7fd18c;color:#fff;border:1.5px solid #7fd18c;'
-              : 'background:transparent;color:transparent;border:1.5px solid #c8c8c8;');
+              : (_wFail ? 'background:#fff4ee;color:#c0562e;border:1.5px solid #c0562e;'
+                        : 'background:transparent;color:transparent;border:1.5px solid #c8c8c8;'));
           chk.addEventListener('click', function(e) {
             e.stopPropagation();
             if (typeof toggleTaskById === 'function') toggleTaskById(task.id);
@@ -27149,6 +27158,7 @@ function myDeckApply(idx) {
           (task.completed ? 'text-decoration:line-through;opacity:0.6;' : '');
         var _sym2 = (typeof getCalendarSymbol==='function') ? getCalendarSymbol(task.calendarId) : '';
         titleSpan.textContent = (_sym2 ? _sym2+' ' : '') + task.text;
+        if (!task.completed && task.failed) titleSpan.classList.add('koyomi-failed');   // v0.99.542: できなかった＝波線
         // 鉛筆ボタン（編集）
         var editBtn = document.createElement('span');
         editBtn.textContent = '✏️';
@@ -27171,15 +27181,12 @@ function myDeckApply(idx) {
         taskDiv.addEventListener('click', (function(t, ts, tdiv) {
           return function(e) {
             if (e.target.textContent === '✏️') return;
-            const _wasDone = t.completed;
-            t.completed = !t.completed;
+            const _wasDone = !!t.completed;
+            // v0.99.542: ほかの丸と同じく 未完了 → ✓ → 〰できなかった → 未完了（koyomiCycleTaskMark が updatedAt も更新する・第61条）
+            const _cyc = window.koyomiCycleTaskMark(t);
             t.done = t.completed; // 造営(gantt)のdoneと同期
-            if (t.completed && t.failed) t.failed = false;   // v0.99.118
-            // v0.45.1575: 【権威】2026-08-06、完了トグルでupdatedAtを更新しておらず、
-            // 差分プッシュの対象から漏れてクラウドへ届いていなかった（第61条）。
-            // 共有カレンダーでは「相手が完了にしたのにこちらは未完了のまま」になる。
-            t.updatedAt = new Date().toISOString();
             saveAllTasks();
+            window._koyomiCycleToast(_cyc.now);
             if (typeof recalcAll === 'function') recalcAll(t.id);
             if (!_wasDone && t.completed) {
               onTaskCompleted(t);
@@ -27190,6 +27197,7 @@ function myDeckApply(idx) {
             ts.style.textDecoration = t.completed ? 'line-through' : '';
             ts.style.opacity = t.completed ? '0.6' : '1';
             tdiv.style.opacity = t.completed ? '0.65' : '1';
+            ts.classList.toggle('koyomi-failed', !!t.failed);   // v0.99.542: 波線
           };
         })(task, titleSpan, taskDiv));
         container.appendChild(taskDiv);
@@ -27279,6 +27287,7 @@ function myDeckApply(idx) {
           var itemText = document.createElement('span');
           itemText.textContent = t.text;
           itemText.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+          if (!t.completed && t.failed) itemText.classList.add('koyomi-failed');   // v0.99.542: できなかった＝波線
           item.appendChild(itemText);
           // 鉛筆アイコン（メモあり or 常に表示）
           var editBtn = document.createElement('span');
@@ -27321,6 +27330,7 @@ function myDeckApply(idx) {
               if (t2) {
                 itemEl.style.textDecoration = t2.completed ? 'line-through' : '';
                 itemEl.style.opacity = t2.completed ? '0.55' : '1';
+                var _it2 = itemEl.querySelector('span'); if (_it2) _it2.classList.toggle('koyomi-failed', !t2.completed && !!t2.failed);   // v0.99.542
               }
             });
           })(t.id, item);
@@ -34536,7 +34546,9 @@ function renderMonthlySidebarTasks() {
       // 未完了を上・完了を下にソート（completed優先で判定）
       var _isDone = function(t){ return !!(t.completed || t.done); };
       // v0.55.14: 済んでいないものは升目と同じ基準（_taskSortKey）で並べる（以前は保存された順のままで、升目と食い違っていた）
-      var sorted = tasks.slice().sort(function(a,b){ return ((_isDone(a)?1:0)-(_isDone(b)?1:0)) || (_taskSortKey(a) - _taskSortKey(b)); });
+      // v0.99.542: 波線（できなかった）は済みと同じ下の組に置く。✓→〰と押し続けても行が跳ばず、同じ所をもう1回押せる
+      var _settled = function(t){ return _isDone(t) || !!t.failed; };
+      var sorted = tasks.slice().sort(function(a,b){ return ((_settled(a)?1:0)-(_settled(b)?1:0)) || (_taskSortKey(a) - _taskSortKey(b)); });
       var _ymdMsb = _sidebarDateStr;
       var _makeItem = function(t) {
         var taskId = t.id;
@@ -34546,35 +34558,29 @@ function renderMonthlySidebarTasks() {
         item.dataset.id = taskId;
         item.onclick = function(e) { e && e.stopPropagation(); };
         // v0.55.14: 案件と同じ並びの中で動かせる（パソコンはドラッグ。上半分なら前、下半分なら後ろ・第36条）
-        if (!done) {
+        var _fixedRow = done || !!t.failed;   // v0.99.542: 波線も済みと同じ下の組（並べ替えの外）
+        if (!_fixedRow) {
           item.draggable = true;
           item.addEventListener('dragstart', function(e) { e.dataTransfer.setData('text/plain', taskId); item.style.opacity = '0.4'; });
           item.addEventListener('dragend', function() { item.style.opacity = ''; });
         }
-        _monthBindRowDrop(item, done ? null : taskId, _ymdMsb);   // 済んだ予定に落としたら、並びの最後へ
-        if (done) item.setAttribute('data-mix-fixed', '1'); else item.setAttribute('data-mix-id', taskId);   // v0.55.15: 指で動かす印
+        _monthBindRowDrop(item, _fixedRow ? null : taskId, _ymdMsb);   // 済んだ予定に落としたら、並びの最後へ
+        if (_fixedRow) item.setAttribute('data-mix-fixed', '1'); else item.setAttribute('data-mix-id', taskId);   // v0.55.15: 指で動かす印
         // チェックボタン
         var chk = document.createElement('div');
-        chk.className = 'monthly-sidebar-task-check' + (done ? ' done' : '');
-        chk.innerHTML = done ? '\u2713' : '';
+        // v0.99.542: 丸は3つの印（まだ／✓できた／〰できなかった）。押すたびに順に変わる
+        var _failMark = !done && !!t.failed;
+        chk.className = 'monthly-sidebar-task-check' + (done ? ' done' : (_failMark ? ' failed' : ''));
+        chk.innerHTML = done ? '\u2713' : (_failMark ? '\u3030' : '');
+        chk.title = done ? '押すと「できなかった」（波線）' : (_failMark ? '押すと、まだに戻す' : '押すと、できた');
         _noDragHandle(chk, item);   // v0.55.44: 完了の丸は、押しても行を動かさない
         // v0.45.1976: 会議で「輪郭を足すべき」と提案したが、
       // 調べたら .monthly-sidebar-task-check に既に2pxの輪郭があった。
       // 実装済みのものを提案していた。CSSに任せ、ここでは色と字だけ持つ。
-      chk.style.cssText = 'color:#fff;font-size:15px;font-weight:700;flex-shrink:0;';
+      chk.style.cssText = 'color:' + (_failMark ? '#c0562e' : '#fff') + ';font-size:15px;font-weight:700;flex-shrink:0;';   // v0.99.542: 〰 は波線の色
         chk.onclick = function(e) {
           e.stopPropagation();
-          if (typeof toggleTaskById === 'function') {
-            toggleTaskById(taskId);
-          } else {
-            var _t = allTasks.find(function(x){ return x.id === taskId; });
-            if (_t) {
-              _t.done = !_t.done;
-              _t.completed = _t.done;
-              _t.updatedAt = new Date().toISOString();   // v0.45.1575: 第61条
-              saveAllTasks();
-            }
-          }
+          toggleTaskById(taskId);   // v0.99.542: まだ → ✓ → 〰 → まだ（印の正は予定の completed/failed の1か所）
           renderMonthlySidebarTasks();
           typeof renderMonthlyView === 'function' && renderMonthlyView();
         };
@@ -34885,7 +34891,7 @@ function renderMonthlySidebarTasks() {
       });
       var _escM = (typeof _escapeHtml === 'function') ? _escapeHtml : function(x) { return String(x); };
       _mixRows.forEach(function(r) {
-        if (r.type === 'task') { el.appendChild(_makeItem(r.item)); return; }
+        if (r.type === 'task') { if (!r.item.failed) el.appendChild(_makeItem(r.item)); return; }   // v0.99.542: 波線は下の組で出す
         var c = r.item, wrap = document.createElement('div');
         wrap.className = 'msb-case-wrap';
         wrap.setAttribute('data-toki-wrap', c.id);
@@ -34902,7 +34908,7 @@ function renderMonthlySidebarTasks() {
         _monthBindRowDrop(wrap, c.id, _ymdMsb);
         el.appendChild(wrap);
       });
-      sorted.filter(_isDone).forEach(function(t) { el.appendChild(_makeItem(t)); });
+      sorted.filter(_settled).forEach(function(t) { el.appendChild(_makeItem(t)); });   // v0.99.542: 済みと波線（できなかった）
       // v0.55.15: スマホは指でも動かせる（長押しで持ち上げる）
       _touchSortBind(el, function(fromId, toId, after) { if (monthDropMove(fromId, toId, after, _sidebarDateStr)) _monthRedraw(); });
       // v0.45.1870: 【権威】2026-09-01、日付を押して開いても件数が出ない件。
@@ -36818,7 +36824,28 @@ function saveMsbEdit() {
       // 10秒で自動消滅（読む時間を確保）
       setTimeout(() => { if (snack.parentNode) snack.remove(); }, 10000);
     }
-    // タスク完了トグル（ID版）
+    // ===== v0.99.542: 丸ボタンは押すたびに 未完了 → ✓できた → 〰できなかった → 未完了 =====
+    // 【権威】2026-12-20 きくモンさん「完了扱いなんだけど、できなかったっていうのを波線で…できなかったって言ったときだけが波線になってる。
+    //   このできなかった予定も一応残しておいて、なんでできなかったんだろうな、詰め込みすぎたのかなとか振り返りたいから波線もできるようにしたい」
+    // 決めたこと：ボタンは足さない。丸を1回多く押すと波線。印の正は今までどおり予定の failed だけ（朝の確認・編集の［できなかった］と同じ印）。
+    //   〰→未完了では failed だけ外す（書いた振り返りは残す。koyomiMarkFailed(id,false) と同じ）。✓→〰で徳は動かさない（✓を外すときと同じ）
+    function koyomiTaskMark(t) { return !t ? 'open' : (t.completed ? 'done' : (t.failed ? 'failed' : 'open')); }
+    window.koyomiTaskMark = koyomiTaskMark;
+    function koyomiCycleTaskMark(t) {
+      var was = koyomiTaskMark(t), now = was === 'open' ? 'done' : (was === 'done' ? 'failed' : 'open');
+      var at = new Date().toISOString();
+      if (now === 'done') { t.completed = true; t.done = true; t.failed = false; }
+      else if (now === 'failed') { t.completed = false; t.done = false; t.failed = true; t.failedAt = at; }
+      else { t.completed = false; t.done = false; t.failed = false; }
+      t.updatedAt = at;   // 第61条：差分同期に載せる
+      return { was: was, now: now };
+    }
+    window.koyomiCycleTaskMark = koyomiCycleTaskMark;
+    function _koyomiCycleToast(now) {
+      if (now === 'failed' && typeof showToast === 'function') showToast('〰 できなかった、にしました。もう一度押すと、まだに戻ります');
+    }
+    window._koyomiCycleToast = _koyomiCycleToast;
+    // タスク完了トグル（ID版）。v0.99.542 から3つの印を順に回す
     function toggleTaskById(taskId) {
       // v0.46.30: 見るだけの間は完了を切り替えない。
       // 保存口（saveAllTasks）は塞いであるので害は出ないが、
@@ -36827,12 +36854,13 @@ function saveMsbEdit() {
       if (window._viewOnlyBackup) return;
       const task = allTasks.find(t => t.id === taskId);
       if (task) {
-        const wasCompleted = task.completed;
-        task.completed = !task.completed;
-        task.done = task.completed; // 造営(gantt)のdoneと双方向同期
-        if (task.completed && task.failed) task.failed = false;   // v0.99.118: 済みにしたら、できなかった（波線）は外す（書いた次の一手は残す）
+        const wasCompleted = !!task.completed;
+        // v0.99.542: 済みにしたら波線は外す（v0.99.118）／済みをもう1回押すと波線／波線をもう1回押すと、まだ。done は造営(gantt)と双方向同期
+        const _cyc = koyomiCycleTaskMark(task);
+        task.done = task.completed; // 造営(gantt)のdoneと双方向同期（念のためここでも揃える）
         task.updatedAt = new Date().toISOString();
         saveAllTasks();
+        _koyomiCycleToast(_cyc.now);
         if (!wasCompleted && task.completed) {
           // 完了時
           onTaskCompleted(task);
@@ -109424,9 +109452,9 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          window._koyomiMorningQueued = false;
          allTasks.find(function(x) { return x.id === 'st722_b'; }).date = _yd;
          if (koyomiMorningCheckMaybe({ test: true, today: _td, uid: _me }) !== false) _x722.push('twice');
-         // できた→済み・波線は外れる（済みにする道でも外れる）
+         // できた→済み・波線は外れる（済みにする道でも外れる）。v0.99.542 から丸は 〰→まだ→✓ と回るので、2回押して済み
          allTasks.find(function(x) { return x.id === 'st722_a'; }).failed = true;
-         toggleTaskById('st722_a');
+         toggleTaskById('st722_a'); toggleTaskById('st722_a');
          var _a2 = allTasks.find(function(x) { return x.id === 'st722_a'; });
          if (!_a2.completed || _a2.failed) _x722.push('complete-clears-failed');
          if (STARTUP_MODAL_IDS.indexOf('koyomiMorningOverlay') < 0) _x722.push('queue');
@@ -114057,6 +114085,65 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          end();
        }).catch(function(e) { _x.push('例外:' + ((e && e.message) || e)); end(); });
      });
+     // ===== ST-874: 丸ボタンは 未完了 → ✓できた → 〰できなかった → 未完了（v0.99.542） =====
+     // 【権威】2026-12-20 きくモンさん「できなかったっていうのを…できなかったって言ったときだけが波線になってる。…振り返りたいから波線もできるようにしたい」
+     try {
+       var _x874 = [], _svSave874 = window.saveAllTasks, _svToast874 = window.showToast, _toasts874 = [];
+       var _svDate874 = _sidebarDateStr, _svAll874 = window._sidebarShowAllCalendars;
+       var _d874 = '2099-06-15';
+       allTasks.push({ id: 'st874_a', kind: 'task', date: _d874, time: '09:00', text: 'ST874あ', section: 4, completed: false, done: false, reflectWhy: '詰め込みすぎた', updatedAt: '2000-01-01T00:00:00.000Z' });
+       allTasks.push({ id: 'st874_b', kind: 'task', date: _d874, time: '10:00', text: 'ST874い', section: 4, completed: false, done: false });
+       try {
+         window.saveAllTasks = function() {};   // 第37条：テストで保存しない
+         window.showToast = function(m) { _toasts874.push(String(m)); };
+         var _g874 = function(id) { return allTasks.find(function(x) { return x.id === id; }); };
+         var _a874 = _g874('st874_a');
+         // ① 押すたびに順に変わる（印の正は completed/failed の1か所・done も揃う・updatedAt も進む）
+         toggleTaskById('st874_a');
+         if (!(_a874.completed && _a874.done && !_a874.failed) || koyomiTaskMark(_a874) !== 'done') _x874.push('1回目で済み');
+         if (_a874.updatedAt === '2000-01-01T00:00:00.000Z') _x874.push('updatedAt');
+         if (_toasts874.some(function(m) { return /できなかった/.test(m); })) _x874.push('済みで波線の知らせ');
+         toggleTaskById('st874_a');
+         if (!(!_a874.completed && !_a874.done && _a874.failed && _a874.failedAt) || koyomiTaskMark(_a874) !== 'failed') _x874.push('2回目で波線');
+         if (!_toasts874.some(function(m) { return /できなかった/.test(m) && /まだに戻ります/.test(m); })) _x874.push('波線の知らせ');
+         toggleTaskById('st874_a');
+         if (_a874.completed || _a874.done || _a874.failed || koyomiTaskMark(_a874) !== 'open') _x874.push('3回目でまだ');
+         if (_a874.reflectWhy !== '詰め込みすぎた') _x874.push('振り返りが消えた');
+         toggleTaskById('st874_a');
+         if (koyomiTaskMark(_a874) !== 'done' || _a874.failed) _x874.push('4回目で済み');
+         // ② 波線の予定は朝の確認に出ない（二重に聞かない）
+         _a874.completed = false; _a874.done = false; _a874.failed = true;
+         if (typeof _koyomiMorningTargets === 'function' && _koyomiMorningTargets('2099-06-16', null).some(function(t) { return t.id === 'st874_a'; })) _x874.push('朝の確認と重なる');
+         _a874.failed = false;
+         // ③ 月間の日付の一覧の丸を押すと回る（繋がっているか・第76条）。✓→〰で行が跳ばない
+         _sidebarDateStr = _d874; window._sidebarShowAllCalendars = true;
+         renderMonthlySidebarTasks();
+         var _chk874 = function(id) { return document.querySelector('#monthlySidebarTasks [data-id="' + id + '"] .monthly-sidebar-task-check'); };
+         var _ord874 = function() { return Array.prototype.map.call(document.querySelectorAll('#monthlySidebarTasks .monthly-sidebar-task-item'), function(e) { return e.dataset.id; }).filter(function(i) { return /^st874_/.test(i); }).join(','); };
+         if (!_chk874('st874_a')) _x874.push('丸が無い');
+         else {
+           _chk874('st874_a').click();
+           if (koyomiTaskMark(_a874) !== 'done' || !/done/.test(_chk874('st874_a').className)) _x874.push('月間で済み');
+           var _ordDone = _ord874();
+           _chk874('st874_a').click();
+           if (koyomiTaskMark(_a874) !== 'failed' || !/failed/.test(_chk874('st874_a').className) || _chk874('st874_a').textContent !== '\u3030') _x874.push('月間で波線');
+           if (_ord874() !== _ordDone) _x874.push('行が跳んだ');
+           var _txt874 = document.querySelector('#monthlySidebarTasks [data-id="st874_a"] .msb-task-text');
+           if (!_txt874 || !_txt874.classList.contains('koyomi-failed') || !_txt874.querySelector('.koyomi-failed-badge')) _x874.push('月間の波線と振り返りの印');
+           _chk874('st874_a').click();
+           if (koyomiTaskMark(_a874) !== 'open' || _chk874('st874_a').textContent !== '') _x874.push('月間でまだ');
+         }
+         // ④ 週間のタイムラインの本体を押す道も同じ回り方
+         if (!/koyomiCycleTaskMark/.test(renderTimelineView.toString())) _x874.push('タイムライン');
+         if (!/\u3030/.test(renderWeeklyView.toString())) _x874.push('週間の丸');
+       } finally {
+         window.saveAllTasks = _svSave874; window.showToast = _svToast874;
+         for (var _i874 = allTasks.length - 1; _i874 >= 0; _i874--) if (allTasks[_i874] && /^st874_/.test(allTasks[_i874].id)) allTasks.splice(_i874, 1);
+         _sidebarDateStr = _svDate874; window._sidebarShowAllCalendars = _svAll874;
+         try { renderMonthlySidebarTasks(); } catch (eR874) {}
+       }
+       _x874.length ? ng('ST-874: 丸ボタンの3つの印', _x874.join(',')) : ok('ST-874: 丸は 未完了→✓→〰できなかった→未完了。印の正は予定の1か所。波線の知らせ・振り返りは残る・朝の確認と重ならない・月間で行が跳ばない');
+     } catch (e) { ng('ST-874: 例外', e.message); }
      // ===== ST-873: 予定を仲間に届ける（Discordは持ち主が選ぶ・古い端末送りは止める・お誘いの言葉と回数）（v0.99.540） =====
      // 【権威】2026-12-20 きくモンさん「保存したらすぐ届いてほしい」「直して保存し直したら、もう一回届くのは自然」「2A 3A」
      try {
