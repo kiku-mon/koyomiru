@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.539 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.540 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.539';
+    const APP_VERSION = 'v0.99.540';
   const APP_LAST_UPDATED = '2026-12-20'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -18957,7 +18957,9 @@ window.isKoyomiruAdminMode = isKoyomiruAdminMode;
       var id = (!calendarId || calendarId === 'default') ? getMainCalendarId() : calendarId;
       var cal = getCalendar(id);
       if (!cal) return '入れました';
-      return _isSharedCalendar(cal) ? '「' + cal.name + '」に入れて、共有しました' : '「' + cal.name + '」に入れました（自分だけ）';
+      // v0.99.540: Discordにも届くカレンダーなら、そう言う（どこに出たかを、保存した瞬間に分かるように）
+      var _dd = (_isSharedCalendar(cal) && cal.cloudCalendarId && typeof koyomiDeliveryLine === 'function' && koyomiDeliveryLine(cal.cloudCalendarId)) ? '（Discordにも届きます）' : '';
+      return _isSharedCalendar(cal) ? '「' + cal.name + '」に入れて、共有しました' + _dd : '「' + cal.name + '」に入れました（自分だけ）';
     }
     window.calendarSavedMessage = calendarSavedMessage;
     // 表示ONのカレンダーIDセット（クイックフィルター用・セッション中のみ）
@@ -35530,6 +35532,7 @@ window.openSidebarNewForm = openSidebarNewForm;
 
 function openSidebarEditForm(item, task) {
       _msbEditingId = task.id;
+      if (typeof koyomiInviteOnOthersEvent === 'function') koyomiInviteOnOthersEvent(task);   // v0.99.540
       // v0.45.2026: 【権威】2026-09-03、間違えて開いた予定を閉じようとしたら
       // 「書きかけの内容があります」と聞かれた、との報告。何も書いていないのに。
       //
@@ -36272,6 +36275,7 @@ function saveMsbEdit() {
     function openMonthlyTaskEditModal(taskId) {
       const task = allTasks.find(t => t.id === taskId);
       if (!task) return;
+      if (typeof koyomiInviteOnOthersEvent === 'function') koyomiInviteOnOthersEvent(task);   // v0.99.540: 仲間の予定を開いた瞬間に、通知のお誘い（1回）
       document.getElementById('monthlyModalTitle').textContent = 'タスク編集';
       document.getElementById('monthlyTaskInput').value = task.text;
       document.getElementById('monthlyTaskMemo').value = task.memo || '';
@@ -36890,6 +36894,7 @@ function saveMsbEdit() {
     function openTaskEditModal(taskId) {
       const task = allTasks.find(t => t.id === taskId);
       if (!task) return;
+      if (typeof koyomiInviteOnOthersEvent === 'function') koyomiInviteOnOthersEvent(task);   // v0.99.540
       document.getElementById('taskEditId').value = taskId;
       document.getElementById('taskEditText').value = task.text;
       document.getElementById('taskEditMemo').value = task.memo || ''; setTimeout(function(){ updateMemoPreview('taskEditMemo','taskEditMemoPreview'); }, 0);
@@ -46457,6 +46462,22 @@ window.unshareCalendar = unshareCalendar;
           _reqBtn.style.cssText = 'flex-shrink:0;padding:5px 9px;border:1px solid #4f7a3a;border-radius:7px;background:#f4f8ee;color:#3d6230;font-size:0.74em;cursor:pointer;white-space:nowrap;';
           _reqBtn.onclick = (function(_cid, _nm) { return function(e) { e.stopPropagation(); openKoyomiNotifyRequest('room', _cid, _nm); }; })(cal.cloudCalendarId, cal.name);
           _bottom.appendChild(_reqBtn);
+          // v0.99.540: 【権威】2026-12-20「3A」＝Discordに届けるのは誰でも無料、設定はカレンダーの持ち主だけ。初めは何も流れない
+          var _ddBtn = document.createElement('button');
+          _ddBtn.className = 'koyomi-discord-delivery-btn';
+          _ddBtn.textContent = '💬 Discordにも届ける';
+          _ddBtn.title = '予定を保存したら、えらんだDiscordのチャンネルにも届きます（持ち主だけが設定できます）';
+          _ddBtn.style.cssText = 'flex-shrink:0;padding:5px 9px;border:1px solid #4f5fa8;border-radius:7px;background:#eef1fb;color:#34407a;font-size:0.74em;cursor:pointer;white-space:nowrap;';
+          _ddBtn.onclick = (function(_cid, _nm, _ix) { return function(e) { e.stopPropagation(); openKoyomiDiscordDelivery(_cid, _nm, _ix); }; })(cal.cloudCalendarId, cal.name, idx);
+          _bottom.appendChild(_ddBtn);
+        }
+        // v0.99.540: メンバーにも、この部屋の予定がDiscordに届くことを見せる（自分の書いた予定がどこに出るかを、書く前に分かるように）
+        if (_isShared && cal.cloudCalendarId && typeof koyomiDeliveryLine === 'function' && koyomiDeliveryLine(cal.cloudCalendarId)) {
+          var _ddLine = document.createElement('div');
+          _ddLine.className = 'koyomi-discord-delivery-line';
+          _ddLine.textContent = '💬 ' + koyomiDeliveryLine(cal.cloudCalendarId);
+          _ddLine.style.cssText = 'flex-basis:100%;font-size:0.72em;color:#4f5fa8;margin-top:2px;';
+          _bottom.appendChild(_ddLine);
         }
         row.appendChild(_top);
         row.appendChild(_bottom);
@@ -59339,6 +59360,10 @@ window.forceDeleteSharedCalendar = forceDeleteSharedCalendar;
 // Webhookは「ここに投げると発言になるURL」で、Botを作る必要がない。
 // どのサーバーのどのチャンネルへ出すかは、URLそのものが決めている。
 async function sendDiscordNotify(cal, task, mode) {
+  // v0.99.540: 【権威】2026-12-20 きくモンさん「保存したらすぐ届く」「直して保存し直したら、もう一回届くのは自然」（書き換えない）
+  //   Discordへはサーバー（予定の表のきっかけ → notify-deliver）が送るようになった。持ち主の端末からも送ると二重になるので、ここでは送らない。
+  //   アドレスもサーバーの金庫に移す（openKoyomiDiscordDelivery）。呼んでいる所は残してよい（何もしない）
+  return;
   try {
     if (!cal || !task) return;
     // v0.45.1911: 画面で欄を隠すのは守りにならない。
@@ -67562,7 +67587,7 @@ window.runPurgeDuplicateContentFromAdmin = runPurgeDuplicateContentFromAdmin;
 var KOYOMI_NOTIFY_BEFORE = [[0, 'なし'], [10, '10分前'], [30, '30分前'], [60, '1時間前']];
 // v0.99.109: 【権威】2026-11-26「通知の時間を自分で自由に決めたい」「何分前も選べた方がなおよい」→ A：まとめは 0:00〜23:55（5分きざみ）。
 //   お昼より前に設定したら「今日の予定」、お昼からは「明日の予定」。少し前は、すぐ押せる4つ＋自由に（5分〜1日前・5分きざみ）
-var KOYOMI_NOTIFY_DEFAULT = { before_min: 30, digest_on: true, digest_hour: 20, digest_minute: 0, digest_times: ['20:00'], hide_title: false, muted_calendars: [] };
+var KOYOMI_NOTIFY_DEFAULT = { before_min: 30, digest_on: true, digest_hour: 20, digest_minute: 0, digest_times: ['20:00'], hide_title: false, muted_calendars: [], new_event_on: true };   // v0.99.540: new_event_on＝仲間が予定を入れたら届ける（初めはオン）
 var KOYOMI_NOTIFY_MAX_TIMES = 10;   // v0.99.110: まとめの時刻は10個まで
 // まとめの時刻の一覧（並べて、同じものは1つに）。古い設定（digest_hour/minute だけ）も読める
 function _koyomiNotifyTimes(s) {
@@ -67702,6 +67727,7 @@ window.disablePushNotifications = disablePushNotifications;
 async function _koyomiNotifyAfterLogin() {
   if (window._isTesting || window._smokeTestRunning) return;
   setTimeout(function() { _koyomiNotifyInvite(); }, 4000);   // v0.99.113: お誘い・お願い（起動の画面が済んでから）
+  setTimeout(function() { if (typeof koyomiDeliveryLoadMine === 'function') koyomiDeliveryLoadMine(); }, 3000);   // v0.99.540: Discordに届く部屋（メンバーへの一言用）
   if (_koyomiPushSupport() !== 'ok' || Notification.permission !== 'granted') return;
   if (await _koyomiCurrentSub()) enablePushNotifications(true);
 }
@@ -67864,14 +67890,14 @@ try {
 async function _koyomiNotifyLoad() {
   var s = Object.assign({}, KOYOMI_NOTIFY_DEFAULT);
   if (!window._cloudIsLoggedIn || !window.supabaseClient) return s;
-  var r = await window.supabaseClient.from('koyomiru_notify_settings').select('before_min, digest_on, digest_hour, digest_minute, digest_times, hide_title, muted_calendars').maybeSingle();
+  var r = await window.supabaseClient.from('koyomiru_notify_settings').select('before_min, digest_on, digest_hour, digest_minute, digest_times, hide_title, muted_calendars, new_event_on').maybeSingle();
   if (r.data) Object.assign(s, r.data);
   return s;
 }
 async function _koyomiNotifySave(s) {
   var r = await window.supabaseClient.from('koyomiru_notify_settings').upsert({
     user_id: window._cloudUserId, before_min: s.before_min, digest_on: s.digest_on, digest_hour: s.digest_hour, digest_minute: s.digest_minute || 0, digest_times: _koyomiNotifyTimes(s),
-    hide_title: s.hide_title, muted_calendars: s.muted_calendars || [], updated_at: new Date().toISOString()
+    hide_title: s.hide_title, muted_calendars: s.muted_calendars || [], new_event_on: s.new_event_on !== false, updated_at: new Date().toISOString()
   }, { onConflict: 'user_id' });
   if (r.error && typeof showToast === 'function') showToast('設定を保存できませんでした', { type: 'error' });
   return !r.error;
@@ -67951,6 +67977,8 @@ async function openKoyomiNotify() {
         h += '</div>';
       } else h += '<div style="font-size:0.78em;color:#6b5d48;margin-top:6px;">送りません</div>';
       h += '<div style="font-size:0.75em;color:#a99f8c;margin-top:6px;">予定が無い日は送りません</div>';
+      // v0.99.540: 仲間が共有カレンダーに予定を入れた・直した・消したとき（保存したらすぐ）
+      h += sec('仲間が予定を入れたとき') + '<div style="display:flex;gap:6px;">' + chip('data-nt-newev', '1', 'すぐ届ける', s.new_event_on !== false) + chip('data-nt-newev', '0', '届けない', s.new_event_on === false) + '</div>';
       h += sec('ロック画面に、予定の名前を') + '<div style="display:flex;gap:6px;">' + chip('data-nt-hide', '0', '出す（例：30分後：14:00 歯医者）', !s.hide_title) + chip('data-nt-hide', '1', '隠す', s.hide_title) + '</div>';
       if (cals.length) {
         h += sec('通知するカレンダー') + cals.map(function(c) {
@@ -68014,6 +68042,7 @@ async function openKoyomiNotify() {
       s.before_min = _m; save(); return;
     }
     if (t.hasAttribute('data-nt-hide')) { s.hide_title = t.getAttribute('data-nt-hide') === '1'; save(); return; }
+    if (t.hasAttribute('data-nt-newev')) { s.new_event_on = t.getAttribute('data-nt-newev') === '1'; save(); return; }
     if (t.hasAttribute('data-nt-cal')) {
       var id = t.getAttribute('data-nt-cal'), m = (s.muted_calendars || []).filter(function(x) { return x !== id; });
       if (!t.checked) m.push(id);
@@ -72664,11 +72693,11 @@ window.koyomiFillMorningSlot = koyomiFillMorningSlot;
 function _koyomiInviteLoad() { try { return JSON.parse(localStorage.getItem('koyomiNotifyInvite') || '{}') || {}; } catch (e) { return {}; } }
 function _koyomiInviteSave(o) { try { localStorage.setItem('koyomiNotifyInvite', JSON.stringify(o)); } catch (e) {} }
 // お誘い（お願いではないもの）を今出してよいか：まだ0回、または1回出して1週間たった
-function _koyomiInviteAllowed(st, now) {
+function _koyomiInviteAllowed(st, now, maxTimes) {
   st = st || {}; now = now || Date.now();
-  var n = +st.n || 0;
+  var n = +st.n || 0, max = +maxTimes || 2;   // v0.99.540: iPhoneでホーム画面に未追加の人は、週1回まで全部で3回（ふだんは2回）
   if (n <= 0) return true;
-  if (n === 1 && now >= (+st.next || 0)) return true;
+  if (n < max && n < 9 && now >= (+st.next || 0)) return true;
   return false;
 }
 // 出すものを決める（純粋な判断。テストしやすいように外へ出している）
@@ -72679,16 +72708,17 @@ function _koyomiInvitePick(ctx) {
   if (room) return { type: 'room', req: room };
   if (dev) return { type: 'dev', req: dev };
   if (ctx.joined) return { type: 'joined', calName: ctx.joined };
-  if (ctx.calName && _koyomiInviteAllowed(ctx.invite, ctx.now)) return { type: 'invite', calName: ctx.calName };
+  if (ctx.calName && _koyomiInviteAllowed(ctx.invite, ctx.now, ctx.maxTimes)) return { type: 'invite', calName: ctx.calName };
   return null;
 }
 window._koyomiInvitePick = _koyomiInvitePick;
 function _koyomiInviteText(pick) {
   if (!pick) return '';
   if (pick.type === 'room') return '🔔 ' + koyomiRoomName(pick.req.calendar_name) + 'の部屋主・' + (pick.req.requester_name || '部屋主') + 'さんから：予定の通知をオンにしてね';
-  if (pick.type === 'dev') return '🍵 こよみるの開発者から：予定の通知をオンにすると、共有カレンダーの予定が近づいたときに知らせます';
-  if (pick.type === 'joined') return '🔔 ' + koyomiRoomName(pick.calName) + 'に入りました。予定が近づいたら、通知で知らせます';
-  return '🔔 ' + koyomiRoomName(pick.calName) + 'の予定が近づいたら、通知で知らせます';
+  // v0.99.540: 【権威】2026-12-20「保存したらすぐ届く」→ お誘いの言葉も「仲間が予定を入れたら、すぐ届く」に（受け取る理由をはっきり）
+  if (pick.type === 'dev') return '🍵 こよみるの開発者から：予定の通知をオンにすると、共有カレンダーに仲間が予定を入れたとき、すぐ届きます';
+  if (pick.type === 'joined') return '🔔 ' + koyomiRoomName(pick.calName) + 'に入りました。仲間が予定を入れたら、すぐ通知で届きます';
+  return '🔔 ' + koyomiRoomName(pick.calName) + 'に仲間が予定を入れたら、すぐ届きます';
 }
 window._koyomiInviteText = _koyomiInviteText;
 var _koyomiInviteBusy = false;
@@ -72712,7 +72742,7 @@ async function _koyomiNotifyInvite(opt) {
       pending = (rp && rp.data) || [];
     } catch (eQ) { return; }
     var inv = _koyomiInviteLoad();
-    var pick = _koyomiInvitePick({ pending: pending, seen: inv.seen || {}, invite: inv, calName: calName, joined: opt.joined || '', now: Date.now() });
+    var pick = _koyomiInvitePick({ pending: pending, seen: inv.seen || {}, invite: inv, calName: calName, joined: opt.joined || '', now: Date.now(), maxTimes: sup === 'need_home' ? 3 : 2 });
     if (!pick) return;
     var show = function() { _koyomiInviteShow(pick, sup); };
     if (opt.joined) setTimeout(show, 2200);   // 参加した直後は、月間が描かれて「入れた」と分かってから
@@ -72739,8 +72769,10 @@ function _koyomiInviteShow(pick, sup) {
   bar.setAttribute('role', 'dialog');
   bar.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:99990;width:min(440px,calc(100vw - 24px));background:#fffdf8;border:1.5px solid #4f7a3a;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,0.22);padding:14px 14px 12px;box-sizing:border-box;color:#3d3326;';
   var body = '<div style="font-size:0.92em;line-height:1.7;font-weight:700;">' + esc(_koyomiInviteText(pick)) + '</div>';
+  // v0.99.540: Discordに届く部屋があれば、通知を使わなくても見られることを添える（無理に勧めない）
+  try { var _ddAny = Object.keys(window._koyomiDeliveryMine || {})[0]; if (_ddAny) body += '<div style="font-size:0.8em;color:#4f5fa8;margin-top:4px;">💬 ' + esc(koyomiDeliveryLine(_ddAny)) + '（通知を使わなくても見られます）</div>'; } catch (eDd) {}
   if (sup === 'need_home') {
-    body += '<div style="font-size:0.82em;line-height:1.7;margin-top:6px;color:#6b5d48;">iPhoneでは、ホーム画面に追加したこよみるから開くと受け取れます。<ol style="margin:4px 0 0;padding-left:1.4em;"><li>下の共有ボタン（□に↑）を押す</li><li>「ホーム画面に追加」を押す</li><li>ホーム画面のこよみるから開いて、「🔔 予定の通知」→「この端末で受け取る」</li></ol></div>' +
+    body += '<div style="font-size:0.82em;line-height:1.7;margin-top:6px;color:#6b5d48;">iPhoneは、ホーム画面に追加すると、仲間の予定が届くようになります。<ol style="margin:4px 0 0;padding-left:1.4em;"><li>下の共有ボタン（□に↑）を押す</li><li>「ホーム画面に追加」を押す</li><li>ホーム画面のこよみるから開いて、「🔔 予定の通知」→「この端末で受け取る」</li></ol></div>' +
       '<div style="display:flex;gap:8px;margin-top:10px;"><button type="button" data-iv-ok style="flex:1;min-height:42px;border:none;border-radius:10px;background:#4f7a3a;color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">わかった</button></div>';
   } else {
     body += '<div style="display:flex;gap:8px;margin-top:10px;"><button type="button" data-iv-yes style="flex:2;min-height:44px;border:none;border-radius:10px;background:#4f7a3a;color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">受け取る</button>' +
@@ -72767,6 +72799,162 @@ function _koyomiInviteShow(pick, sup) {
   document.body.appendChild(bar);
 }
 // 部屋主／開発者：お願いの画面（人数を見せて、頼む）
+// ===== v0.99.540: 予定を仲間に届ける（Discord・こよみるの通知）の画面側 =====
+// 【権威】2026-12-20 きくモンさん「例えばコピーは見てって入れたらさ、自分としてはすぐ通知が届いてほしい」「直して…もう一回保存を押す…その後に、もう一回通知が届くのは自然なこと」
+//   ／「2A 3A」＝未定は入った日の夜に1回、時間が決まったらもう1回／Discordに届けるのは誰でも無料、設定はカレンダーの持ち主だけ
+// 送るのはサーバー（予定の表のきっかけ → 届ける列 → notify-deliver）。画面は「どこへ出すか」を持ち主が決めるだけ。
+// ウェブフックのアドレスはサーバーの金庫にだけ置く。画面には末尾4文字しか返ってこない（正はサーバーの1か所）。
+// 初めは、どのカレンダーもDiscordには何も出さない（持ち主がオンにしたものだけ）。
+var KOYOMI_DELIVERY_ERR = {
+  bad_url: 'Discordのウェブフックのアドレスを貼ってください（https://discord.com/api/webhooks/… の形）',
+  need_url: '先にウェブフックのアドレスを貼ってください',
+  forbidden: '設定できるのは、このカレンダーを作った人だけです',
+  bad_time: '時刻の形が違います',
+  closed: 'いまDiscordへの送信を止めています',
+  not_logged_in: 'ログインしてから使ってください'
+};
+function koyomiDeliveryErrText(msg) {
+  var m = String(msg || '');
+  for (var k in KOYOMI_DELIVERY_ERR) { if (m.indexOf(k) !== -1) return KOYOMI_DELIVERY_ERR[k]; }
+  return '保存できませんでした。通信を確かめて、もう一度お試しください';
+}
+// アドレスの形（サーバーと同じ決まり。最後の判定はサーバー）
+function koyomiDeliveryUrlOk(u) {
+  return /^https:\/\/(ptb\.|canary\.)?(discord|discordapp)\.com\/api\/(v[0-9]{1,2}\/)?webhooks\/[0-9]{5,25}\/[A-Za-z0-9_-]{20,120}$/.test(String(u || '').trim());
+}
+// 自分の入っている共有カレンダーのうち、Discordに届くもの（メンバーに見せる一言のため。正はサーバー、ここは表示用の写し）
+window._koyomiDeliveryMine = window._koyomiDeliveryMine || {};
+async function koyomiDeliveryLoadMine() {
+  if (window._isTesting || window._smokeTestRunning) return window._koyomiDeliveryMine;
+  if (!window._cloudIsLoggedIn || !window.supabaseClient) return window._koyomiDeliveryMine;
+  try {
+    var r = await window.supabaseClient.rpc('koyomiru_delivery_mine');
+    if (!r.error) {
+      var m = {};
+      (r.data || []).forEach(function(x) { if (x && x.discord_on && x.calendar_id) m[x.calendar_id] = x.channel_label || ''; });
+      window._koyomiDeliveryMine = m;
+    }
+  } catch (e) {}
+  return window._koyomiDeliveryMine;
+}
+// 「この部屋の予定は、Discordの#〇〇にも届きます」（届かないカレンダーなら空）
+function koyomiDeliveryLine(cloudCalId) {
+  var m = window._koyomiDeliveryMine || {};
+  if (!cloudCalId || !Object.prototype.hasOwnProperty.call(m, cloudCalId)) return '';
+  var label = String(m[cloudCalId] || '').trim();
+  return 'この部屋の予定は、Discord' + (label ? 'の' + label : '') + 'にも届きます';
+}
+// 仲間の入れた予定を開いたとき：まだ通知を受け取っていない人に、お誘いを1回（回数の決まりは _koyomiNotifyInvite が守る）
+var _koyomiInviteOthersAsked = false;
+function koyomiInviteOnOthersEvent(task) {
+  try {
+    if (_koyomiInviteOthersAsked || window._isTesting || window._smokeTestRunning) return false;
+    if (!task || !task.cloudCalendarId || !task.createdBy || !window._cloudUserId) return false;
+    if (task.createdBy === window._cloudUserId || task.cloudCalendarId === window._personalCalendarId) return false;
+    _koyomiInviteOthersAsked = true;
+    if (typeof _koyomiNotifyInvite === 'function') setTimeout(function() { _koyomiNotifyInvite({ fromOthers: true }); }, 800);
+    return true;
+  } catch (e) { return false; }
+}
+// 持ち主の設定画面（カレンダーの設定の「💬 Discordにも届ける」から）
+async function openKoyomiDiscordDelivery(cloudCalId, calName, calIdx) {
+  if (window._isTesting) return;
+  var old = document.getElementById('koyomiDiscordOverlay'); if (old) old.remove();
+  var esc = function(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function(ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); };
+  var ov = document.createElement('div');
+  ov.id = 'koyomiDiscordOverlay';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:99998;display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box;';
+  ov.innerHTML = '<div role="dialog" style="background:#fffdf8;border-radius:18px;width:100%;max-width:440px;max-height:calc(100dvh - 28px);overflow-y:auto;padding:20px 18px;box-sizing:border-box;color:#3d3326;">読み込んでいます…</div>';
+  ov.addEventListener('click', function(e) { if (e.target === ov || (e.target.closest && e.target.closest('[data-dd-close]'))) ov.remove(); });
+  document.body.appendChild(ov);
+  var box = ov.firstChild, st = null, err = '';
+  if (!window._cloudIsLoggedIn || !window.supabaseClient) err = KOYOMI_DELIVERY_ERR.not_logged_in;
+  else {
+    try {
+      var r = await window.supabaseClient.rpc('koyomiru_delivery_get', { p_cal: cloudCalId });
+      if (r.error) err = koyomiDeliveryErrText(r.error.message); else st = (r.data || [])[0] || null;
+      if (st && !st.is_owner) err = KOYOMI_DELIVERY_ERR.forbidden;
+    } catch (e) { err = '読み込めませんでした'; }
+  }
+  var oldCal = (typeof calIdx === 'number' && typeof calendars !== 'undefined' && calendars && calendars[calIdx]) ? calendars[calIdx] : null;
+  var legacyUrl = (oldCal && oldCal.discordWebhook && koyomiDeliveryUrlOk(oldCal.discordWebhook)) ? String(oldCal.discordWebhook).trim() : '';   // 前の作り（端末に持っていたアドレス）
+  var _inp = 'width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #d9cdb4;border-radius:9px;font-size:0.9em;font-family:inherit;';
+  var paint = function(note, noteTone) {
+    var h = '<div style="display:flex;justify-content:space-between;align-items:center;"><div style="font-weight:800;font-size:1.05em;color:#4f5fa8;">💬 ' + esc(typeof koyomiRoomName === 'function' ? koyomiRoomName(calName) : calName) + 'をDiscordにも届ける</div><button type="button" data-dd-close aria-label="閉じる" style="border:none;background:none;font-size:1.3em;color:#999;cursor:pointer;">×</button></div>';
+    if (err) { box.innerHTML = h + '<div style="margin-top:12px;color:#b33;">' + esc(err) + '</div>'; return; }
+    h += '<div style="font-size:0.85em;line-height:1.7;margin-top:8px;color:#5c5140;">予定を保存すると、すぐにDiscordのチャンネルへ届きます。直して保存し直したら、もう1通届きます。時間が未定の予定は、その日の夜に1回まとめずに届きます。</div>';
+    h += '<label style="display:flex;align-items:center;gap:10px;margin-top:12px;font-weight:700;cursor:pointer;"><input type="checkbox" id="ddOn"' + (st.discord_on ? ' checked' : '') + ' style="width:22px;height:22px;accent-color:#4f5fa8;">Discordに届ける</label>';
+    h += '<div style="margin-top:12px;font-size:0.85em;font-weight:700;">ウェブフックのアドレス</div>';
+    h += '<input id="ddUrl" type="url" inputmode="url" autocomplete="off" data-lpignore="true" placeholder="' + (st.has_url ? '保存済み（末尾 ' + esc(st.url_hint || '') + '）。入れ替えるときだけ貼る' : 'https://discord.com/api/webhooks/…') + '" value="' + esc(st.has_url ? '' : legacyUrl) + '" style="' + _inp + 'margin-top:4px;">';
+    if (!st.has_url && legacyUrl) h += '<div style="font-size:0.75em;color:#8a7f6a;margin-top:3px;">前に入れていたアドレスを入れてあります</div>';
+    h += '<details style="margin-top:6px;font-size:0.8em;color:#6b5d48;"><summary style="cursor:pointer;">アドレスの作り方（Discordで）</summary><ol style="margin:4px 0 0;padding-left:1.4em;line-height:1.7;"><li>届けたいチャンネルの ⚙（チャンネルの編集）を開く</li><li>「連携サービス」→「ウェブフック」→「新しいウェブフック」</li><li>「ウェブフックURLをコピー」を押して、ここに貼る</li></ol></details>';
+    h += '<div style="margin-top:12px;font-size:0.85em;font-weight:700;">チャンネルの呼び名（メンバーに見せる）</div>';
+    h += '<input id="ddLabel" type="text" maxlength="40" placeholder="例：#予定" value="' + esc(st.channel_label || '') + '" style="' + _inp + 'margin-top:4px;">';
+    h += '<div style="margin-top:12px;font-size:0.85em;font-weight:700;">届けるもの</div>';
+    h += '<label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.9em;"><input type="checkbox" id="ddTitle"' + (st.show_title ? ' checked' : '') + ' style="width:20px;height:20px;">予定の名前も出す</label>';
+    h += '<label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.9em;"><input type="checkbox" id="ddUndecided"' + (st.send_undecided ? ' checked' : '') + ' style="width:20px;height:20px;">時間が未定の予定も届ける（夜 <select id="ddTime" style="font-size:1em;">' +
+      ['17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'].concat(['17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'].indexOf(st.undecided_time) === -1 ? [st.undecided_time] : []).map(function(t) { return '<option' + (t === st.undecided_time ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select> に）</label>';
+    h += '<label style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.9em;"><input type="checkbox" id="ddCancel"' + (st.send_cancel ? ' checked' : '') + ' style="width:20px;height:20px;">届けた予定が消されたら「取りやめ」を届ける</label>';
+    if (st.last_error === 'gone') h += '<div style="margin-top:10px;padding:8px 10px;border-radius:10px;background:#fdecea;color:#a33;font-size:0.85em;">Discordに届けられなくなったので、止めました（ウェブフックが消された可能性があります）。アドレスを貼り直してください。</div>';
+    if (note) h += '<div style="margin-top:10px;padding:8px 10px;border-radius:10px;background:' + (noteTone === 'ng' ? '#fdecea;color:#a33' : '#eef3ff;color:#34407a') + ';font-size:0.85em;">' + esc(note) + '</div>';
+    h += '<div style="display:flex;gap:8px;margin-top:14px;"><button type="button" data-dd-test style="flex:1;min-height:44px;border:1px solid #4f5fa8;border-radius:10px;background:#fff;color:#4f5fa8;font-weight:700;cursor:pointer;font-family:inherit;">試しに送る</button>' +
+      '<button type="button" data-dd-save style="flex:2;min-height:44px;border:none;border-radius:10px;background:#4f5fa8;color:#fff;font-weight:800;cursor:pointer;font-family:inherit;">保存</button></div>';
+    if (st.has_url) h += '<button type="button" data-dd-forget style="margin-top:10px;width:100%;min-height:38px;border:1px solid #e0c9c4;border-radius:10px;background:#fff;color:#a35a4a;font-size:0.85em;cursor:pointer;font-family:inherit;">アドレスを消して、Discordへ届けるのをやめる</button>';
+    box.innerHTML = h;
+  };
+  paint();
+  if (err) return;
+  var val = function(id) { var el = box.querySelector('#' + id); return el ? el.value : ''; };
+  var chk = function(id) { var el = box.querySelector('#' + id); return !!(el && el.checked); };
+  var busy = false;
+  var save = async function(forget) {
+    var url = String(val('ddUrl') || '').trim();
+    if (url && !koyomiDeliveryUrlOk(url)) { paint(KOYOMI_DELIVERY_ERR.bad_url, 'ng'); return; }
+    var on = forget ? false : chk('ddOn');
+    if (on && !url && !st.has_url) { paint(KOYOMI_DELIVERY_ERR.need_url, 'ng'); return; }
+    var r = await window.supabaseClient.rpc('koyomiru_delivery_set', {
+      p_cal: cloudCalId, p_on: on, p_url: forget ? '' : (url || null), p_label: val('ddLabel'),
+      p_show_title: chk('ddTitle'), p_send_undecided: chk('ddUndecided'), p_send_cancel: chk('ddCancel'), p_undecided_time: val('ddTime') || '20:00'
+    });
+    if (r.error) { paint(koyomiDeliveryErrText(r.error.message), 'ng'); return; }
+    // 前の作り（端末に持っていたアドレス）は、サーバーに移したら消す（正は1か所）
+    if ((url || forget) && oldCal && oldCal.discordWebhook && typeof updateCalendarField === 'function') { try { updateCalendarField(calIdx, 'discordWebhook', ''); } catch (eL) {} }
+    var g = await window.supabaseClient.rpc('koyomiru_delivery_get', { p_cal: cloudCalId });
+    if (!g.error && g.data && g.data[0]) st = g.data[0];
+    await koyomiDeliveryLoadMine();
+    paint(forget ? 'アドレスを消しました。Discordへは届きません' : (st.discord_on ? '保存しました。予定を保存すると、Discordに届きます' : '保存しました（いまはDiscordに届けません）'));
+    if (typeof loadCalendarSettingsUI === 'function') { try { loadCalendarSettingsUI(); } catch (eR) {} }
+  };
+  box.addEventListener('click', async function(e) {
+    var b = e.target.closest && e.target.closest('button'); if (!b || busy) return;
+    if (b.hasAttribute('data-dd-save')) { busy = true; try { await save(false); } finally { busy = false; } }
+    else if (b.hasAttribute('data-dd-forget')) { busy = true; try { await save(true); } finally { busy = false; } }
+    else if (b.hasAttribute('data-dd-test')) {
+      busy = true;
+      try {
+        var url = String(val('ddUrl') || '').trim();
+        if (url && !koyomiDeliveryUrlOk(url)) { paint(KOYOMI_DELIVERY_ERR.bad_url, 'ng'); return; }
+        if (!url && !st.has_url) { paint(KOYOMI_DELIVERY_ERR.need_url, 'ng'); return; }
+        var r = await window.supabaseClient.functions.invoke('notify-deliver?op=test', { body: { calendar_id: cloudCalId, url: url || '' } });
+        var d = r && r.data;
+        if (d && d.ok) paint('Discordに「つながりました」を送りました。チャンネルを見てください' + (url ? '（まだ保存していません）' : ''));
+        else {
+          var why = (d && (d.error || d.result)) || '';
+          if (!why && r && r.error && r.error.context && typeof r.error.context.json === 'function') { try { var j = await r.error.context.json(); why = (j && j.error) || ''; } catch (eJ) {} }
+          paint(why === 'gone' ? 'Discordが受け取りませんでした。アドレスが正しいか、ウェブフックが消されていないか確かめてください' : koyomiDeliveryErrText(why || 'x'), 'ng');
+        }
+      } catch (eT) { paint('送れませんでした。通信を確かめてください', 'ng'); }
+      finally { busy = false; }
+    }
+  });
+}
+window.koyomiDeliveryLoadMine = koyomiDeliveryLoadMine;
+window.koyomiDeliveryLine = koyomiDeliveryLine;
+window.koyomiDeliveryUrlOk = koyomiDeliveryUrlOk;
+window.koyomiInviteOnOthersEvent = koyomiInviteOnOthersEvent;
+window.openKoyomiDiscordDelivery = openKoyomiDiscordDelivery;
+// ===== END v0.99.540 =====
+
 async function openKoyomiNotifyRequest(kind, calId, calName) {
   var old = document.getElementById('koyomiNotifyReqOverlay'); if (old) old.remove();
   var esc = function(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function(ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); };
@@ -113821,6 +114009,41 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          end();
        }).catch(function(e) { _x.push('例外:' + ((e && e.message) || e)); end(); });
      });
+     // ===== ST-873: 予定を仲間に届ける（Discordは持ち主が選ぶ・古い端末送りは止める・お誘いの言葉と回数）（v0.99.540） =====
+     // 【権威】2026-12-20 きくモンさん「保存したらすぐ届いてほしい」「直して保存し直したら、もう一回届くのは自然」「2A 3A」
+     try {
+       var _x873 = [];
+       var _wh873 = 'https://discord.com/api/webhooks/123456789012/abcdefghijklmnopqrstuvwxyz_-AB';
+       if (!koyomiDeliveryUrlOk(_wh873) || !koyomiDeliveryUrlOk('https://discordapp.com/api/v10/webhooks/123456/abcdefghijklmnopqrstuvwxyz')) _x873.push('正しいアドレス');
+       if (koyomiDeliveryUrlOk('https://example.com/api/webhooks/1/abc') || koyomiDeliveryUrlOk('http://discord.com/api/webhooks/123456789012/abcdefghijklmnopqrstuvwxyz') || koyomiDeliveryUrlOk(_wh873 + '/x') || koyomiDeliveryUrlOk('')) _x873.push('違う形は受けない');
+       var _mine873 = window._koyomiDeliveryMine;
+       try {
+         window._koyomiDeliveryMine = { 'cal-a': '#予定', 'cal-b': '' };
+         if (koyomiDeliveryLine('cal-a') !== 'この部屋の予定は、Discordの#予定にも届きます') _x873.push('一言（呼び名あり）');
+         if (koyomiDeliveryLine('cal-b') !== 'この部屋の予定は、Discordにも届きます') _x873.push('一言（呼び名なし）');
+         if (koyomiDeliveryLine('cal-z') !== '' || koyomiDeliveryLine('') !== '') _x873.push('届かない部屋は空');
+       } finally { window._koyomiDeliveryMine = _mine873; }
+       if (koyomiDeliveryErrText('bad_url') !== KOYOMI_DELIVERY_ERR.bad_url || koyomiDeliveryErrText('forbidden') !== KOYOMI_DELIVERY_ERR.forbidden || !/もう一度/.test(koyomiDeliveryErrText('???'))) _x873.push('断られたときの言葉');
+       // 前の作り（持ち主の端末からDiscordへ送る）は止める。サーバーと二重にならない
+       var _f873 = window.fetch, _n873 = 0;
+       try { window.fetch = function() { _n873++; return Promise.resolve({ ok: true, json: function() { return Promise.resolve({}); } }); }; sendDiscordNotify({ discordWebhook: _wh873, cloudCalendarId: null }, { id: 'x', text: 'テスト' }, 'create'); }
+       finally { window.fetch = _f873; }
+       if (_n873 !== 0) _x873.push('端末からDiscordへ送っていない');
+       // お誘い：言葉は「すぐ届く」。回数はふだん2回、iPhoneでホーム画面に未追加なら週1回で3回まで
+       if (!/すぐ/.test(_koyomiInviteText({ type: 'invite', calName: 'x' })) || !/すぐ/.test(_koyomiInviteText({ type: 'joined', calName: 'x' })) || !/すぐ/.test(_koyomiInviteText({ type: 'dev' }))) _x873.push('お誘いの言葉');
+       var _now873 = Date.now();
+       if (_koyomiInviteAllowed({ n: 2, next: 0 }, _now873) !== false || _koyomiInviteAllowed({ n: 2, next: 0 }, _now873, 3) !== true || _koyomiInviteAllowed({ n: 3, next: 0 }, _now873, 3) !== false || _koyomiInviteAllowed({ n: 2, next: _now873 + 1000 }, _now873, 3) !== false || _koyomiInviteAllowed({ n: 9 }, _now873, 3) !== false) _x873.push('お誘いの回数');
+       if (koyomiInviteOnOthersEvent({ cloudCalendarId: 'c', createdBy: 'someone' }) !== false) _x873.push('テスト中はお誘いを出さない');
+       if (!/koyomiInviteOnOthersEvent/.test(openTaskEditModal.toString()) || !/koyomiInviteOnOthersEvent/.test(openSidebarEditForm.toString())) _x873.push('仲間の予定を開いたとき');
+       // 一人ひとりの「仲間が予定を入れたとき」
+       if (KOYOMI_NOTIFY_DEFAULT.new_event_on !== true || !/new_event_on/.test(_koyomiNotifySave.toString()) || !/new_event_on/.test(_koyomiNotifyLoad.toString()) || !/data-nt-newev/.test(openKoyomiNotify.toString())) _x873.push('通知の設定');
+       // 持ち主だけのボタン・メンバーへの一言・保存の知らせ
+       var _src873 = loadCalendarSettingsUI.toString();
+       if (!/koyomi-discord-delivery-btn/.test(_src873) || !/koyomi-discord-delivery-line/.test(_src873)) _x873.push('設定の入口');
+       if (!/koyomiDeliveryLine/.test(calendarSavedMessage.toString())) _x873.push('保存の知らせ');
+       if (!/koyomiru_delivery_set/.test(openKoyomiDiscordDelivery.toString()) || /discordWebhook\s*=/.test(openKoyomiDiscordDelivery.toString())) _x873.push('アドレスはサーバーへ');
+       _x873.length ? ng('ST-873: 予定を仲間に届ける', _x873.join(',')) : ok('ST-873: 予定を仲間に届ける（アドレスの形・メンバーへの一言・端末からは送らない・お誘いの言葉と回数・通知の設定・持ち主だけの入口）');
+     } catch (e) { ng('ST-873: 例外', e.message); }
      // ===== ST-872: お知らせを毎日の起動の中で見せる（季節の風だよりの1行・見た版・NEWの印）（v0.99.538） =====
      try {
        var _x872 = [];
