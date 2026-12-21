@@ -15,10 +15,13 @@ const A = await import('../supabase/functions/koyomi-api/api.js');
 const OUT = path.join(ROOT, 'audio', 'ja');
 const MAN = path.join(OUT, 'manifest.json');
 // 声。変えるときは id を変える（全部の日が作り直しになる）
+// 【権威】2026-12-21 きくモンさん（聞き比べのあと）「東北大の女性明るいが圧倒的に一番いいから、それにデフォルト差し替えよう」
+//   → 声は東北大 tohoku-f01 の happy（CC BY 4.0、表記は credit。声のファイルと使用の決まりは tools/voices/）。前は pyopenjtalk 付属の Mei（openjtalk-mei-normal-v1）
 export const VOICE = {
-  id: 'openjtalk-mei-normal-v1',
-  name: 'Open JTalk（Mei）',
-  credit: '音声合成：Open JTalk（Modified BSD License）／声：HTS Voice "Mei" © 2009-2013 Nagoya Institute of Technology（MMDAgent Project Team）, CC BY 3.0'
+  id: 'openjtalk-tohoku-f01-happy-v1',
+  file: 'tools/voices/tohoku-f01-happy.htsvoice',
+  name: 'Open JTalk（東北大 tohoku-f01・明るい）',
+  credit: '音声合成：Open JTalk（Modified BSD License）／声：HTS voice tohoku-f01（happy） © 2015 Intelligent Communication Network (Ito-Nose) Laboratory, Tohoku University, CC BY 4.0（https://creativecommons.org/licenses/by/4.0/）'
 };
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -65,7 +68,7 @@ if (jobs.length) {
   try {
     jobs.forEach((j, i) => { j.wav = path.join(tmp, 'j' + i + '.wav'); });
     fs.writeFileSync(path.join(tmp, 'jobs.json'), JSON.stringify(jobs.map((j) => ({ kana: j.kana, wav: j.wav }))));
-    execFileSync('python3', [path.join(ROOT, 'tools', 'koyomi_tts.py'), path.join(tmp, 'jobs.json')], { stdio: 'inherit' });
+    execFileSync('python3', [path.join(ROOT, 'tools', 'koyomi_tts.py'), path.join(tmp, 'jobs.json'), path.join(ROOT, VOICE.file)], { stdio: 'inherit' });
     for (const j of jobs) {
       fs.mkdirSync(path.dirname(j.mp3), { recursive: true });
       // 頭に0.25秒の無音（鳴り始めが切れる機械のため）、音量をそろえる、24kHz・モノラル・32kbps

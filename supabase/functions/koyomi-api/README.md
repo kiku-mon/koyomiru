@@ -34,7 +34,7 @@ index.html の暦を直したら、写しを作り直して出し直す（`--che
 - 自動：`.github/workflows/koyomi-audio.yml` が毎週月曜3:00（日本時間）に先400日ぶんの足りない日を作って main に入れる
 - 残り日数の見張り：`/v1/health` の `audio_ja_ahead_days`
 - 声を変えるときは build-koyomi-audio.mjs の `VOICE.id` を変える（全部作り直し。作り直すまでの日は null）
-- 声の表記（CC BY 3.0）：`audio.ja.credit` をそのまま出してもらう
+- 声（2026-12-21〜）：東北大 tohoku-f01 の happy（`tools/voices/`、前は Mei）。表記（CC BY 4.0）：`audio.ja.credit` をそのまま出してもらう（MP3の中の comment にも同じ表記）
 
 ### セクション別の読み上げ（v1.3、2026-12-18〜）
 - `audio.ja.sections.kou` / `.lunar` / `.next_sekki`：それぞれ `{ url, text }`。七十二候・旧暦・次の節気だけを読む短い文（Rokid の「選んだ欄だけ読む」ため）
