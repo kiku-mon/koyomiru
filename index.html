@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.559 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.560 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.559';
+    const APP_VERSION = 'v0.99.560';
   const APP_LAST_UPDATED = '2026-12-22'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -13208,8 +13208,9 @@ function _koyomiRitualSave(k, v) { try { var L = _koyomiRitualLog(); if (v === n
 //     ・この15日でしたいこと＝allTasks の kind:'ritualNote'（key：'sekki-年-節気'、text、done：「✓ できた」）。1件ずつクラウドへ同期される。日付は持たせない（カレンダーには出さない）
 //   新しい表は足していない（予定・日誌と同じ箱 koyomiru_shared_tasks に、1件1行）。
 //   書くにはログインが要る（節気の手紙 v0.99.557 と同じ）。端末に残っていた前の分は、ログイン後の同期が済んだら消さずに移す（移した印は :moved）。
-//   ほかの儀式（朔日参り・月見・寒の入り）は今まで通り端末の中。一行・60字はどれも今まで通り
-var KOYOMI_RITUAL_CLOUD_RE = /^(sekki-\d{4}-[^:]+|thanks-\d{4}-\d{2}-\d{2}|touji-\d{4})$/;
+//   v0.99.560 で、朔日参り・十五夜と十三夜・寒の入りも ritualNote でクラウドへ（本人の決まり：書いたものは全部クラウドに）。一行・60字はどれも今まで通り
+// v0.99.560: 朔日参り（tsuitachi-旧暦の年-（L）月）・十五夜と十三夜（jugoya-／jusanya-年）・寒の入り（kan-年）も、ritualNote でクラウドへ
+var KOYOMI_RITUAL_CLOUD_RE = /^(sekki-\d{4}-[^:]+|thanks-\d{4}-\d{2}-\d{2}|touji-\d{4}|tsuitachi-\d{4}-L?\d{1,2}|jugoya-\d{4}|jusanya-\d{4}|kan-\d{4})$/;
 var KOYOMI_RITUAL_JOURNAL_PREFIX = { thanks: '今日のありがとう：', touji: '冬至、この一年のありがとう：' };
 window.KOYOMI_RITUAL_CLOUD_RE = KOYOMI_RITUAL_CLOUD_RE;
 function koyomiRitualIsCloud(key) { return KOYOMI_RITUAL_CLOUD_RE.test(String(key || '')); }
@@ -13324,6 +13325,18 @@ function koyomiRitualMigrate() {
   return n;
 }
 window.koyomiRitualMigrate = koyomiRitualMigrate;
+// その頭（例 'tsuitachi-'）で始まる一言のうち、except 以外でいちばん新しく書いたもの（クラウドの正と、まだ移していない端末の前の分から）
+function koyomiRitualLatestText(prefix, except) {
+  var best = null, consider = function(key, text, at) { if (!text || key === except) return; if (!best || String(at || '') >= String(best.at || '')) best = { key: key, text: text, at: at }; };
+  try {
+    var tomb = _koyomiRitualTomb();
+    (Array.isArray(allTasks) ? allTasks : []).forEach(function(t) { if (_koyomiRitualAlive(t, tomb) && t.kind === 'ritualNote' && String(t.key || '').indexOf(prefix) === 0) consider(t.key, String(t.text || ''), t.createdAt); });
+    var log = _koyomiRitualLog();
+    Object.keys(log).forEach(function(k) { if (k.indexOf(prefix) === 0 && koyomiRitualIsCloud(k) && !log[k + ':moved'] && typeof log[k] === 'string' && log[k].trim() && !koyomiRitualCloudItem(k)) consider(k, log[k], log[k + ':at']); });
+  } catch (e) {}
+  return best ? best.text : null;
+}
+window.koyomiRitualLatestText = koyomiRitualLatestText;
 var _koyomiRitualEditing = {};   // 書き直している途中の欄（メモリだけ）
 window._koyomiRitualEditing = _koyomiRitualEditing;
 // ===== END v0.99.558 =====
@@ -13493,13 +13506,12 @@ function koyomiRitualsOf(date) {
     // v0.70.1: ふつう（月と季節の節目）
     var lu = koyomiLunarDate(date), log0 = _koyomiRitualLog();
     if (koyomiRitualOn('tsuitachi') && lu && lu.day === 1) {
-      var tKey = 'tsuitachi-' + lu.year + '-' + (lu.leap ? 'L' : '') + lu.month, prev = null;
-      Object.keys(log0).filter(function(k) { return k.indexOf('tsuitachi-') === 0 && k !== tKey; }).sort(function(a, b) { return String(log0[a + ':at'] || '').localeCompare(String(log0[b + ':at'] || '')); }).forEach(function(k) { if (k.slice(-3) !== ':at') prev = log0[k]; });
+      var tKey = 'tsuitachi-' + lu.year + '-' + (lu.leap ? 'L' : '') + lu.month, prev = koyomiRitualLatestText('tsuitachi-', tKey);   // v0.99.560: 正はクラウド（ritualNote）
       out.push({ key: 'tsuitachi', icon: '🌑', title: '朔日参り（ついたちまいり）', text: '旧暦の' + (lu.leap ? '閏' : '') + lu.month + '月の始まり（新月）。昔は月の初めに、無事を感謝して、新しい月の願いをかけた。この月にしたいことを1つ。',
         note: prev ? '前の月にしたかったこと：「' + prev + '」' : '', input: tKey, placeholder: 'この月にしたいこと' });
     }
     if (koyomiRitualOn('tsukimi') && lu && !lu.leap && ((lu.month === 8 && lu.day === 15) || (lu.month === 9 && lu.day === 13))) {
-      var y0 = date.getFullYear(), j15 = log0['jugoya-' + y0], j13 = log0['jusanya-' + y0];
+      var y0 = date.getFullYear(), j15 = koyomiRitualText('jugoya-' + y0), j13 = koyomiRitualText('jusanya-' + y0);   // v0.99.560: 正はクラウド
       if (lu.month === 8) out.push({ key: 'tsukimi', icon: '🌕', title: '十五夜（中秋の名月）', text: '月を見たら、ひとこと。ひと月後の十三夜にも、知らせる。', input: 'jugoya-' + y0, placeholder: '今夜の月を見て' });
       else out.push({ key: 'tsukimi', icon: '🌔', title: '十三夜（後の月）', text: '十五夜と対になる月。片方だけ見るのは「片見月（かたみづき）」といって、縁起が悪いとされた。',
         note: j15 ? '十五夜のひとこと：「' + j15 + '」' + (j13 ? '　🌕🌔 今年の月見がそろった（両見月）' : '') : '', input: 'jusanya-' + y0, placeholder: '今夜の月を見て' });
@@ -13509,7 +13521,7 @@ function koyomiRitualsOf(date) {
       if (vk && vk.sekkiDay === 1 && vk.sekki === '小寒')
         out.push({ key: 'kan', icon: '❄️', title: '寒の入り', text: '今日から立春の前日までの、およそ30日が「寒」。一年でいちばん寒いこの時期に、昔は寒稽古をした。この寒のあいだ続けたいことを1つ。', input: 'kan-' + date.getFullYear(), placeholder: '寒のあいだ続けたいこと' });
       if (vk && vk.sekkiDay === 1 && vk.sekki === '立春') {
-        var kn = log0['kan-' + date.getFullYear()];   // 寒の入り（1月）と寒の明け（2月）は同じ年
+        var kn = koyomiRitualText('kan-' + date.getFullYear());   // 寒の入り（1月）と寒の明け（2月）は同じ年。v0.99.560: 正はクラウド
         out.push({ key: 'kan', icon: '🌱', title: '寒の明け', text: '寒の30日が終わり、今日から暦の上では春。', note: kn ? '寒の入りに決めたこと：「' + kn + '」' : '' });
       }
     }
@@ -24082,7 +24094,7 @@ function renderTodoList() {
           guildLicense: '📜 ギルド',
           stamp: '🔖 スタンプ',
           kaguraStamp: '⛩ 神楽の御朱印',   // v0.99.331
-          ritualNote: '🎐 節を迎える一言',   // v0.99.558
+          ritualNote: '🎐 風だよりの一言',   // v0.99.558（v0.99.560 で朔日参り・月見・寒の入りも）
           quiz: '❓ クイズ',
           deepfocus: '🎯 深考',
           singleDeepFocus: '🎯 単発深考',
@@ -40525,7 +40537,7 @@ function saveMsbEdit() {
             scratch:     function(t) { return [t.text||'', t.date||'', t.createdAt||'']; },
             quiz:        function(t) { return [t.title||t.text||'']; },
             kaguraStamp: function(t) { return [String(t.rank)]; },   // v0.99.331: 神楽の御朱印は段ごとに1つ
-            ritualNote: function(t) { return [t.key || '']; }   // v0.99.558: 節を迎える一言は、節ごとに1つ
+            ritualNote: function(t) { return [t.key || '']; }   // v0.99.558: 風だよりの一言は、キー（節・月・年）ごとに1つ
             // 検出対象外（明示的にnull）：audio/photo/myDeck/deckHistory/guildLicense/dailyStatus/family
           };
           function _getContentDupeKey(t) {
@@ -105809,7 +105821,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        Object.keys(localStorage).forEach(function(k) { if (!Object.prototype.hasOwnProperty.call(_lsSnap, k)) localStorage.removeItem(k); });
        Object.keys(_lsSnap).forEach(function(k) { if (localStorage.getItem(k) !== _lsSnap[k]) localStorage.setItem(k, _lsSnap[k]); });
        (_t1 && _r.tsuitachi === 'tsuitachi' && _r.jugoya === 'tsukimi' && _r.jusanya === 'tsukimi' && _r.kanIri === 'kan' && _r.kanAke === 'kan明け' && _r.hachi === 'hachijuhachiya' && _r.plain === '' && _few === '' &&
-        _js && /十五夜のひとこと：「きれいな月」/.test(_js.note) && /両見月/.test(_js.note) && /log0\['kan-' \+ date\.getFullYear\(\)\];/.test(koyomiRitualsOf.toString()))
+        _js && /十五夜のひとこと：「きれいな月」/.test(_js.note) && /両見月/.test(_js.note) && /koyomiRitualText\('kan-' \+ date\.getFullYear\(\)\);/.test(koyomiRitualsOf.toString()))
          ? ok('ST-523·①: 儀式（ふつう）：朔日参り（2026/11/' + _t1 + '＝旧暦1日）・十五夜（9/25）・十三夜（10/23、両見月）・寒の入り（2027/1/5）・寒の明け（2/4）・八十八夜（2026/5/2）。少なめでは出ない')
          : ng('ST-523·①: 儀式（ふつう）が違う', JSON.stringify(_r) + ' / ' + _few + ' / ' + (_js && _js.note));
      } catch(e) {
@@ -105947,9 +105959,26 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          var _tj = _mine(function(t) { return koyomiIsJournalMemo(t) && t.ritual === 'touji-2025'; });
          if (_tj.length !== 1 || _tj[0].date !== _koyomiToujiYmd(2025) || _tj[0].text !== '冬至、この一年のありがとう：一年ありがとう') _x883.push('移す（冬至）');
          ['sekki-2026-霜降', 'thanks-2026-11-01', 'thanks-2026-11-02', 'thanks-2026-11-03', 'sekki-2026-大雪', 'touji-2025'].forEach(function(k) { if (!_L[k + ':moved'] || typeof _L[k] !== 'string') _x883.push('印か元：' + k); });
-         if (_L['jugoya-2026:moved'] || _mg !== 4 || _mg2 !== 0) _x883.push('移した数 ' + _mg + '/' + _mg2);
+         var _jg = _mine(function(t) { return t.kind === 'ritualNote' && t.key === 'jugoya-2026'; });   // v0.99.560: 月見もクラウドへ
+         if (!_L['jugoya-2026:moved'] || _jg.length !== 1 || _jg[0].text !== 'きれいな月' || _mg !== 5 || _mg2 !== 0) _x883.push('移した数 ' + _mg + '/' + _mg2);
          if (_tombS === null) localStorage.removeItem('deletedTaskIds'); else localStorage.setItem('deletedTaskIds', _tombS);
          allTasks.splice(_old, 1);   // st883-memo
+         // ⑥ v0.99.560: 朔日参り・十五夜と十三夜・寒の入りもクラウドが正（前の月・十五夜・寒の入りの一言を、クラウドから読む）
+         localStorage.setItem('koyomiRitualLog', '{}');
+         ['tsuitachi-2026-9', 'tsuitachi-2026-L9', 'jugoya-2026', 'kan-2027'].forEach(function(k) { if (!koyomiRitualIsCloud(k)) _x883.push('キー ' + k); });
+         if (koyomiRitualIsCloud('harae-2026-06-30') || koyomiRitualIsCloud('hachijuhachiya-2026')) _x883.push('流す・印までクラウドに');
+         koyomiRitualWrite('tsuitachi-2026-8', '八月の願い'); koyomiRitualWrite('tsuitachi-2026-9', '九月の願い');
+         _mine(function(t) { return t.key === 'tsuitachi-2026-8'; })[0].createdAt = '2026-09-01T00:00:00Z';
+         _mine(function(t) { return t.key === 'tsuitachi-2026-9'; })[0].createdAt = '2026-10-01T00:00:00Z';
+         if (koyomiRitualLatestText('tsuitachi-', 'tsuitachi-2026-10') !== '九月の願い' || koyomiRitualLatestText('tsuitachi-', 'tsuitachi-2026-9') !== '八月の願い') _x883.push('前の月');
+         var _jgd = null; for (var _dj = 1; _dj <= 30 && !_jgd; _dj++) { var _ljx = koyomiLunarDate(new Date(2026, 9, _dj, 12)); if (_ljx && !_ljx.leap && _ljx.month === 9 && _ljx.day === 13) _jgd = _dj; }
+         koyomiRitualWrite('jugoya-2026', '大きな月');
+         var _js883 = _jgd ? koyomiRitualsOf(new Date(2026, 9, _jgd, 12)).filter(function(r) { return r.key === 'tsukimi'; })[0] : null;
+         if (!_js883 || !/十五夜のひとこと：「大きな月」/.test(_js883.note) || _js883.input !== 'jusanya-2026') _x883.push('十三夜');
+         koyomiRitualWrite('kan-2027', '毎朝の素振り');
+         var _ka = koyomiRitualsOf(new Date(2027, 1, 4, 12)).filter(function(r) { return r.key === 'kan'; })[0];
+         if (!_ka || !/寒の入りに決めたこと：「毎朝の素振り」/.test(_ka.note)) _x883.push('寒の明け');
+         if (_koyomiRitualLog()['kan-2027'] !== undefined) _x883.push('端末に書いた（寒）');
          // ⑤ 同期の取り込みのあとで移す・この種類はクラウドに上がる（端末だけの種類に入れない）
          if (!/koyomiRitualMigrate\(\)/.test(String(unifiedPullTasks)) || LOCAL_ONLY_KINDS.indexOf('ritualNote') !== -1) _x883.push('同期');
        } finally {
@@ -105960,7 +105989,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          Object.keys(_lsSnap).forEach(function(k) { if (localStorage.getItem(k) !== _lsSnap[k]) localStorage.setItem(k, _lsSnap[k]); });
          for (var _ek in _koyomiRitualEditing) delete _koyomiRitualEditing[_ek];
        }
-       _x883.length ? ng('ST-883: 風だよりの一言のクラウド', _x883.join(',')) : ok('ST-883: この15日でしたいこと（ritualNote）・今日のありがとうと冬至（日誌のメモが正）はクラウドに残る。書くにはログイン。書き直しは同じ1件・できたの印もクラウド。端末の前の分は同期のあと消さずに移す（二重にしない・日誌で消したものは戻さない）');
+       _x883.length ? ng('ST-883: 風だよりの一言のクラウド', _x883.join(',')) : ok('ST-883: この15日でしたいこと・朔日参り・月見・寒の入り（ritualNote）・今日のありがとうと冬至（日誌のメモが正）はクラウドに残る。書くにはログイン。書き直しは同じ1件・できたの印もクラウド。端末の前の分は同期のあと消さずに移す（二重にしない・日誌で消したものは戻さない）');
      } catch(e) {
        ng('ST-883: 例外', e.message);
      }
