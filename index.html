@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.557 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.558 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,8 +318,8 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.557';
-  const APP_LAST_UPDATED = '2026-12-21'; // ★ バージョン更新時は必ずセットで更新
+    const APP_VERSION = 'v0.99.558';
+  const APP_LAST_UPDATED = '2026-12-22'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
     // DOMContentLoaded の中に書いていたため、旗が立つのはページ読み込みが
@@ -13167,6 +13167,7 @@ window.koyomiWithYomi = koyomiWithYomi;
 // ===== v0.70.0: 儀式（室礼） =====
 // 【権威】2026-11-02、「儀式化の案を研ぎ澄まそう。儀式を増やそう。意味ある儀式を」「全部足したい。稲荷は嫌い」との指示。
 // 意味ある儀式の条件：本当の暦の節目に乗る・短い・自分の暮らしにつながる・跡が残る。書いた言葉は、この端末の中だけに残す（サーバーには送らない）
+// （v0.99.557 で節気の手紙、v0.99.558 でこの15日でしたいこと・今日のありがとう・冬至は、クラウドへ。ほかは端末の中のまま）
 var KOYOMI_RITUALS = [
   { key: 'thanks', label: '夜のありがとう一行', level: 1 },
   { key: 'harae', label: '夏越の祓・年越の祓', level: 1 },
@@ -13199,6 +13200,133 @@ function koyomiRitualOn(key) {
 window.koyomiRitualOn = koyomiRitualOn;
 function _koyomiRitualLog() { try { return JSON.parse(localStorage.getItem('koyomiRitualLog') || '{}') || {}; } catch (e) { return {}; } }
 function _koyomiRitualSave(k, v) { try { var L = _koyomiRitualLog(); if (v === null) delete L[k]; else L[k] = v; localStorage.setItem('koyomiRitualLog', JSON.stringify(L)); } catch (e) {} }
+// ===== v0.99.558: 「この15日でしたいこと」と「今日のありがとう」を、クラウドに =====
+// 【権威】2026-12-21 きくモンさん「その2つも上げて」（ユーザーが書いたものは端末だけに置かず、こよみるのクラウドに保存する）。
+//   正（1か所）：
+//     ・今日のありがとう（と冬至のありがとう）＝その日の日誌のメモ（allTasks の kind:'scratch' place:'journal'）。前から写しがあったので、それを正にする。
+//       どの儀式の一言かは、メモの ritual（'thanks-YYYY-MM-DD'・'touji-YYYY'）で見分ける。日誌でメモを直せば、風だよりの一言も変わる。消せば消える
+//     ・この15日でしたいこと＝allTasks の kind:'ritualNote'（key：'sekki-年-節気'、text、done：「✓ できた」）。1件ずつクラウドへ同期される。日付は持たせない（カレンダーには出さない）
+//   新しい表は足していない（予定・日誌と同じ箱 koyomiru_shared_tasks に、1件1行）。
+//   書くにはログインが要る（節気の手紙 v0.99.557 と同じ）。端末に残っていた前の分は、ログイン後の同期が済んだら消さずに移す（移した印は :moved）。
+//   ほかの儀式（朔日参り・月見・寒の入り）は今まで通り端末の中。一行・60字はどれも今まで通り
+var KOYOMI_RITUAL_CLOUD_RE = /^(sekki-\d{4}-[^:]+|thanks-\d{4}-\d{2}-\d{2}|touji-\d{4})$/;
+var KOYOMI_RITUAL_JOURNAL_PREFIX = { thanks: '今日のありがとう：', touji: '冬至、この一年のありがとう：' };
+window.KOYOMI_RITUAL_CLOUD_RE = KOYOMI_RITUAL_CLOUD_RE;
+function koyomiRitualIsCloud(key) { return KOYOMI_RITUAL_CLOUD_RE.test(String(key || '')); }
+window.koyomiRitualIsCloud = koyomiRitualIsCloud;
+function _koyomiRitualKind(key) { return String(key || '').split('-')[0]; }
+function _koyomiRitualTomb() { try { return new Set(JSON.parse(localStorage.getItem('deletedTaskIds') || '[]')); } catch (e) { return new Set(); } }
+function _koyomiRitualAlive(t, tomb) { return !!t && !t.deleted && !t.inHeaven && !tomb.has(t.id); }
+function _koyomiRitualNewest(list) { return list.sort(function(a, b) { return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')); })[0] || null; }
+// クラウドの正（日誌のメモ、または ritualNote）。無ければ null
+function koyomiRitualCloudItem(key) {
+  try {
+    if (!koyomiRitualIsCloud(key) || typeof allTasks === 'undefined' || !Array.isArray(allTasks)) return null;
+    var tomb = _koyomiRitualTomb(), k = String(key);
+    if (KOYOMI_RITUAL_JOURNAL_PREFIX[_koyomiRitualKind(k)])
+      return _koyomiRitualNewest(allTasks.filter(function(t) { return _koyomiRitualAlive(t, tomb) && t.kind === 'scratch' && t.place === 'journal' && t.ritual === k; }));
+    return _koyomiRitualNewest(allTasks.filter(function(t) { return _koyomiRitualAlive(t, tomb) && t.kind === 'ritualNote' && t.key === k; }));
+  } catch (e) { return null; }
+}
+window.koyomiRitualCloudItem = koyomiRitualCloudItem;
+// 書いた一言（クラウドの正。まだ移していない端末の前の分があれば、それを見せる）
+function koyomiRitualText(key) {
+  var it = koyomiRitualCloudItem(key);
+  if (it) {
+    var t = String(it.text || ''), pre = KOYOMI_RITUAL_JOURNAL_PREFIX[_koyomiRitualKind(key)];
+    if (pre && t.indexOf(pre) === 0) t = t.slice(pre.length);
+    return t.trim() ? t : null;
+  }
+  var log = _koyomiRitualLog();
+  if (koyomiRitualIsCloud(key) && log[key + ':moved']) return null;   // 移したあとは、クラウドだけが正
+  return (typeof log[key] === 'string' && log[key].trim()) ? log[key] : null;
+}
+window.koyomiRitualText = koyomiRitualText;
+function koyomiRitualDone(key) {
+  var it = koyomiRitualCloudItem(key);
+  if (it) return !!it.done;
+  var log = _koyomiRitualLog();
+  return !log[key + ':moved'] && !!log[key + ':done'];
+}
+window.koyomiRitualDone = koyomiRitualDone;
+// 書く（ログインしているときだけ。ymd はその日の日誌の日）。成功で true
+function koyomiRitualWrite(key, text, ymd) {
+  if (!koyomiRitualIsCloud(key) || !window._cloudIsLoggedIn || !window._cloudUserId) return false;
+  if (window._viewOnlyBackup || window._viewOnlyPending) return false;
+  var t = String(text || '').trim().slice(0, 60); if (!t) return false;
+  var now = new Date().toISOString(), it = koyomiRitualCloudItem(key), pre = KOYOMI_RITUAL_JOURNAL_PREFIX[_koyomiRitualKind(key)];
+  if (pre) {
+    if (it) { it.text = (pre + t).slice(0, 500); it.updatedAt = now; saveAllTasks(); return true; }
+    return !!saveKoyomiTodayWord(pre + t, { date: ymd, ritual: key });
+  }
+  if (it) { it.text = t; it.updatedAt = now; }
+  else allTasks.push({ id: generateTaskId(), kind: 'ritualNote', key: String(key), text: t, done: false, createdAt: now, updatedAt: now });
+  saveAllTasks();
+  return true;
+}
+window.koyomiRitualWrite = koyomiRitualWrite;
+// 「✓ できた」（前の節にしたかったこと）
+function koyomiRitualMarkDone(key) {
+  if (!koyomiRitualIsCloud(key) || !window._cloudIsLoggedIn || !window._cloudUserId) return false;
+  var it = koyomiRitualCloudItem(key);
+  if (!it) { var t = koyomiRitualText(key); if (!t || !koyomiRitualWrite(key, t)) return false; it = koyomiRitualCloudItem(key); }
+  if (!it) return false;
+  it.done = true; it.updatedAt = new Date().toISOString(); saveAllTasks();
+  return true;
+}
+window.koyomiRitualMarkDone = koyomiRitualMarkDone;
+// 冬至の日（その年の、冬至の節入りの日）
+function _koyomiToujiYmd(year) {
+  try { for (var d = 19; d <= 24; d++) { var v = koyomiTodayData(new Date(year, 11, d, 12)); if (v && v.sekki === '冬至' && v.sekkiDay === 1) return year + '-12-' + d; } } catch (e) {}
+  return year + '-12-22';
+}
+// 端末の前の分のうち、まだクラウドへ移していないもの
+function koyomiRitualMigrateList(log) {
+  var todo = [];
+  Object.keys(log || {}).forEach(function(k) {
+    if (!koyomiRitualIsCloud(k) || log[k + ':moved'] || typeof log[k] !== 'string' || !log[k].trim()) return;
+    todo.push(k);
+  });
+  return todo;
+}
+window.koyomiRitualMigrateList = koyomiRitualMigrateList;
+// 移す（消さない。移した印 :moved を足すだけ）。クラウドの同期（取り込み）が済んだあとに呼ぶ＝もう別の端末から上がっている分と二重にしない
+var _koyomiRitualMigrating = false;
+function koyomiRitualMigrate() {
+  if (_koyomiRitualMigrating || !window._cloudIsLoggedIn || !window._cloudUserId || window._isTesting || window._smokeTestRunning) return 0;
+  if (window._viewOnlyBackup || window._viewOnlyPending) return 0;
+  var log = _koyomiRitualLog(), todo = koyomiRitualMigrateList(log);
+  if (!todo.length) return 0;
+  _koyomiRitualMigrating = true;
+  var n = 0, changed = false, tomb = _koyomiRitualTomb();
+  try {
+    todo.forEach(function(k) {
+      var kind = _koyomiRitualKind(k), pre = KOYOMI_RITUAL_JOURNAL_PREFIX[kind], v = String(log[k]).trim().slice(0, 60), now = new Date().toISOString(), at = log[k + ':at'] || now;
+      if (!koyomiRitualCloudItem(k)) {
+        if (pre) {
+          var jid = log[k + ':jid'], memo = jid ? allTasks.filter(function(t) { return t && t.id === jid && t.kind === 'scratch' && t.place === 'journal'; })[0] : null;
+          if (memo && _koyomiRitualAlive(memo, tomb)) { memo.ritual = k; memo.updatedAt = now; changed = true; n++; }   // 日誌の写しに印を付けるだけ（二重にしない）
+          else if (!(jid && tomb.has(jid))) {   // 日誌で消したものは戻さない
+            var ymd = kind === 'thanks' ? k.slice(7) : _koyomiToujiYmd(Number(k.slice(6)));
+            allTasks.push({ id: generateTaskId(), kind: 'scratch', place: 'journal', wroteIn: 'journal', date: ymd, text: (pre + v).slice(0, 500), ritual: k, createdAt: at, updatedAt: now });
+            changed = true; n++;
+          }
+        } else {
+          allTasks.push({ id: generateTaskId(), kind: 'ritualNote', key: k, text: v, done: !!log[k + ':done'], createdAt: at, updatedAt: now });
+          changed = true; n++;
+        }
+      }
+      _koyomiRitualSave(k + ':moved', 1);
+    });
+    if (changed) saveAllTasks();
+  } catch (e) {}
+  _koyomiRitualMigrating = false;
+  return n;
+}
+window.koyomiRitualMigrate = koyomiRitualMigrate;
+var _koyomiRitualEditing = {};   // 書き直している途中の欄（メモリだけ）
+window._koyomiRitualEditing = _koyomiRitualEditing;
+// ===== END v0.99.558 =====
 // ===== v0.99.557: 節気の手紙は、タイムカプセル（自分宛て）で届ける =====
 // 【権威】2026-12-21 きくモンさん「手紙っていうからにはさ、文字数制限外すべきなんじゃないの？あと入力欄も可変しないし、小さいし」
 //   →「クラウドに上げろってこと」→「だから結局これはさ、タイムカプセルなんだよ」→ 3点（1万字・自分宛ては拝啓なし・封をしたら直せない）を「この形で進めて」。
@@ -13206,7 +13334,7 @@ function _koyomiRitualSave(k, v) { try { var L = _koyomiRitualLog(); if (v === n
 //   来年の同じ節気の日の朝9時に届ける（手紙の正はタイムカプセルの1か所。端末には残さない）。届いた手紙はタイムカプセルの「届いた」で読む。
 //   本文の上限はタイムカプセル全体で1万字（サーバー：koyomiru_capsules_body_check・koyomiru_capsule_seal）。自分宛ては「拝啓〜敬具」の型を問わない（サーバー：koyomiru_capsules_letter_form_check）。
 //   端末に残っていた前の手紙（まだ届く日の来ていないもの）は、ログインしたら消さずにタイムカプセルへ移す（koyomiSekkiLetterMigrate、移した印は :moved）。
-//   ほかの儀式（この15日でしたいこと・今日のありがとう など）は今まで通り（端末の中・一行60字）
+//   ほかの儀式（この15日でしたいこと・今日のありがとう など）は今まで通り（端末の中・一行60字）→ v0.99.558 で、この2つ（と冬至）もクラウドへ
 var KOYOMI_LETTER_MAX = 10000;
 window.KOYOMI_LETTER_MAX = KOYOMI_LETTER_MAX;
 // 届く日：書いた年の翌年の、同じ節気の節入りの日の朝9時（見つからなければ null）
@@ -13355,7 +13483,7 @@ function koyomiRitualsOf(date) {
     if (koyomiRitualOn('touji')) {
       var v = koyomiTodayData(new Date(date.getFullYear(), m - 1, d, 12));
       if (v && v.sekki === '冬至' && v.sekkiDay === 1)
-        out.push({ key: 'touji', icon: '🕯', title: '冬至（一陽来復）', text: '一年でいちばん長い夜。ここから日が少しずつ長くなる。この一年のありがとうを、1つ。', input: 'touji-' + date.getFullYear(), placeholder: 'この一年のありがとう（日誌にも残る）', journal: '冬至、この一年のありがとう：' });
+        out.push({ key: 'touji', icon: '🕯', title: '冬至（一陽来復）', text: '一年でいちばん長い夜。ここから日が少しずつ長くなる。この一年のありがとうを、1つ。', input: 'touji-' + date.getFullYear(), placeholder: 'この一年のありがとう（日誌にも残る）', journal: '冬至、この一年のありがとう：', ymd: ymd });
     }
     if (koyomiRitualOn('harae') && ((m === 6 && d === 30) || (m === 12 && d === 31))) {
       var nagoshi = m === 6;
@@ -13397,10 +13525,10 @@ function koyomiRitualsOf(date) {
         var yS = date.getFullYear(), sName = vs.sekki, sYomi = vs.sekkiReading || '';
         if (koyomiRitualOn('sekki')) {
           var pd = new Date(date.getFullYear(), m - 1, d - 10, 12), pv = koyomiTodayData(pd), pKey = pv ? 'sekki-' + pd.getFullYear() + '-' + pv.sekki : '';
-          var pGoal = pKey ? log0[pKey] : null;
+          var pGoal = pKey ? koyomiRitualText(pKey) : null, pDone = pGoal ? koyomiRitualDone(pKey) : false;   // v0.99.558: 正はクラウド（ritualNote）
           out.push({ key: 'sekki', icon: '🎐', title: '節を迎える（' + sName + '）', text: '今日から' + sName + (sYomi ? '（' + sYomi + '）' : '') + '。次の節まで、およそ15日。この15日でしたいことを1つ。',
-            note: pGoal ? '前の節（' + pv.sekki + '）にしたかったこと：「' + pGoal + '」' + (log0[pKey + ':done'] ? '　✓ できた' : '') : '',
-            input: 'sekki-' + yS + '-' + sName, placeholder: 'この15日でしたいこと', prevDone: (pGoal && !log0[pKey + ':done']) ? pKey + ':done' : '' });
+            note: pGoal ? '前の節（' + pv.sekki + '）にしたかったこと：「' + pGoal + '」' + (pDone ? '　✓ できた' : '') : '',
+            input: 'sekki-' + yS + '-' + sName, placeholder: 'この15日でしたいこと', prevDone: (pGoal && !pDone && window._cloudIsLoggedIn) ? pKey : '' });
         }
         if (koyomiRitualOn('letter')) {
           // v0.99.557: 書くのはタイムカプセル（自分宛て）。前に端末に書いた手紙（移す前のもの）が届く日は、今まで通りここに出す
@@ -13412,7 +13540,7 @@ function koyomiRitualsOf(date) {
       }
     }
     if (koyomiRitualOn('thanks'))
-      out.push({ key: 'thanks', icon: '🙏', title: '今日のありがとうを一行', text: '', input: 'thanks-' + ymd, placeholder: '今日のありがとう（日誌にも残る）', journal: '今日のありがとう：' });
+      out.push({ key: 'thanks', icon: '🙏', title: '今日のありがとうを一行', text: '', input: 'thanks-' + ymd, placeholder: '今日のありがとう（日誌にも残る）', journal: '今日のありがとう：', ymd: ymd });
   } catch (e) {}
   return out;
 }
@@ -13424,10 +13552,14 @@ function koyomiRenderRituals(host, esc, date) {
     var list = koyomiRitualsOf(date || new Date()); if (!list.length) return;
     var log = _koyomiRitualLog();
     var html = list.map(function(r) {
-      var saved = r.input ? log[r.input] : null, flowed = r.flow ? log[r.flow] : null;
+      // v0.99.558: この15日でしたいこと・ありがとう・冬至は、クラウドが正（koyomiRitualText）。書くにはログインが要る
+      var cloudIn = !!r.input && koyomiRitualIsCloud(r.input), loggedIn = !!(window._cloudIsLoggedIn && window._cloudUserId);
+      var saved = r.input ? (cloudIn ? koyomiRitualText(r.input) : log[r.input]) : null, flowed = r.flow ? log[r.flow] : null;
+      var editing = cloudIn && loggedIn && saved && _koyomiRitualEditing[r.input];
       var body = '';
-      if (r.input) body = saved ? '<div data-rt-saved style="margin-top:6px;font-size:0.9em;">「' + esc(saved) + '」 <button type="button" data-rt-edit style="border:none;background:none;color:inherit;opacity:0.7;font-size:0.85em;text-decoration:underline;cursor:pointer;">書き直す</button></div>'
-        : '<div style="display:flex;gap:6px;margin-top:6px;"><input data-rt-in maxlength="60" placeholder="' + esc(r.placeholder) + '" style="flex:1;min-width:0;padding:7px 10px;border-radius:10px;border:1px solid rgba(122,59,30,0.3);font-size:0.9em;background:rgba(255,255,255,0.8);"><button type="button" data-rt-save style="padding:6px 12px;border-radius:10px;border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;cursor:pointer;white-space:nowrap;">残す</button></div>';
+      if (r.input) body = (saved && !editing) ? '<div data-rt-saved style="margin-top:6px;font-size:0.9em;">「' + esc(saved) + '」' + ((!cloudIn || loggedIn) ? ' <button type="button" data-rt-edit style="border:none;background:none;color:inherit;opacity:0.7;font-size:0.85em;text-decoration:underline;cursor:pointer;">書き直す</button>' : '') + '</div>'
+        : (cloudIn && !loggedIn) ? '<div data-rt-login style="margin-top:6px;font-size:0.86em;line-height:1.7;">🔐 ログインすると書けます。書いたことはクラウドに残り、携帯の機種変更などをしても消えません。</div>'
+        : '<div style="display:flex;gap:6px;margin-top:6px;"><input data-rt-in maxlength="60" placeholder="' + esc(r.placeholder) + '"' + (editing ? ' value="' + esc(saved) + '"' : '') + ' style="flex:1;min-width:0;padding:7px 10px;border-radius:10px;border:1px solid rgba(122,59,30,0.3);font-size:0.9em;background:rgba(255,255,255,0.8);"><button type="button" data-rt-save style="padding:6px 12px;border-radius:10px;border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;cursor:pointer;white-space:nowrap;">残す</button></div>';
       if (r.letter) body = '<div data-rt-letter-slot></div>';   // v0.99.557: 中身は koyomiSekkiLetterMount が描く
       if (r.mark) body = log[r.mark] ? '<div style="margin-top:6px;font-size:0.9em;">✓ ' + esc(r.markLabel) + '</div>'
         : '<div style="margin-top:6px;"><button type="button" data-rt-mark style="padding:6px 12px;border-radius:10px;border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;cursor:pointer;">' + esc(r.markLabel) + '</button></div>';
@@ -13445,6 +13577,12 @@ function koyomiRenderRituals(host, esc, date) {
       var inp = box.querySelector('[data-rt-in]'), sv = box.querySelector('[data-rt-save]'), fl = box.querySelector('[data-rt-flow]'), ed = box.querySelector('[data-rt-edit]'), mk = box.querySelector('[data-rt-mark]');
       if (sv) sv.onclick = function() {
         var t = String(inp.value || '').trim(); if (!t) return;
+        if (koyomiRitualIsCloud(r.input)) {   // v0.99.558: クラウドへ（ありがとう・冬至は日誌のメモが正、この15日でしたいことは ritualNote）
+          if (!koyomiRitualWrite(r.input, t, r.ymd)) { if (typeof showToast === 'function') showToast('保存できなかった。ログインを確かめて、もう一度', { type: 'error' }); return; }
+          delete _koyomiRitualEditing[r.input];
+          koyomiRenderRituals(host, esc, date);
+          return;
+        }
         _koyomiRitualSave(r.input, t.slice(0, 60)); _koyomiRitualSave(r.input + ':at', new Date().toISOString());
         // v0.70.4: 【権威】2026-11-03、「今日のありがとうは日誌に残らないの？」との指摘。ありがとう（と冬至）は、その日の日誌にも残す。書き直したときは同じ一言を書き換える
         if (r.journal) {
@@ -13457,8 +13595,11 @@ function koyomiRenderRituals(host, esc, date) {
         koyomiRenderRituals(host, esc, date);
       };
       if (mk) mk.onclick = function() { _koyomiRitualSave(r.mark, 1); koyomiRenderRituals(host, esc, date); };
-      var dn = box.querySelector('[data-rt-done]'); if (dn) dn.onclick = function() { _koyomiRitualSave(r.prevDone, 1); koyomiRenderRituals(host, esc, date); };
-      if (ed) ed.onclick = function() { _koyomiRitualSave(r.input, null); koyomiRenderRituals(host, esc, date); };
+      var dn = box.querySelector('[data-rt-done]'); if (dn) dn.onclick = function() { koyomiRitualMarkDone(r.prevDone); koyomiRenderRituals(host, esc, date); };   // v0.99.558: できた印もクラウドへ
+      if (ed) ed.onclick = function() {
+        if (koyomiRitualIsCloud(r.input)) { _koyomiRitualEditing[r.input] = true; koyomiRenderRituals(host, esc, date); var i2 = host.querySelector('[data-ritual="' + r.key + '"] [data-rt-in]'); if (i2) try { i2.focus(); } catch (eF) {} return; }   // v0.99.558: クラウドの一言は消さず、書き直す欄に今の言葉を入れて出す
+        _koyomiRitualSave(r.input, null); koyomiRenderRituals(host, esc, date);
+      };
       if (fl) fl.onclick = function() {
         if (!String(inp.value || '').trim()) return;
         // 手放すことは残さない：文字を流して消し、流した印だけ残す
@@ -23941,6 +24082,7 @@ function renderTodoList() {
           guildLicense: '📜 ギルド',
           stamp: '🔖 スタンプ',
           kaguraStamp: '⛩ 神楽の御朱印',   // v0.99.331
+          ritualNote: '🎐 節を迎える一言',   // v0.99.558
           quiz: '❓ クイズ',
           deepfocus: '🎯 深考',
           singleDeepFocus: '🎯 単発深考',
@@ -29246,14 +29388,17 @@ function koyomiKazeParts(v, order, esc) {
 }
 window.koyomiKazeParts = koyomiKazeParts;
 // 超こってりの一言を、今日の日誌に残す
-function saveKoyomiTodayWord(text) {
+// v0.99.558: opts.date＝その日の日誌に置く（無ければ今日）、opts.ritual＝風だよりの儀式のキー（その一言の正がこのメモだという印）
+function saveKoyomiTodayWord(text, opts) {
   text = String(text || '').trim();
   if (!text) return false;
-  var today = getLocalDateStr(new Date()), now = new Date().toISOString();
+  opts = opts || {};
+  var today = (opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date)) ? opts.date : getLocalDateStr(new Date()), now = new Date().toISOString();
   var j = allTasks.filter(function(t) { return t && t.kind === 'journal' && t.date === today; })[0];
   if (!j) { j = { id: generateTaskId(), kind: 'journal', date: today, text: '', thoughts: [], mood: 0, condition: 0, weather: '', savedAt: now, createdAt: now, updatedAt: now }; allTasks.push(j); }
-  var tid = generateTaskId();
-  allTasks.push({ id: tid, kind: 'scratch', place: 'journal', wroteIn: 'journal', date: today, text: text.slice(0, 500), createdAt: now, updatedAt: now });   // v0.78.1: 日誌に置いたメモ（v0.78.3: 日誌に書いたもの、の印）
+  var tid = generateTaskId(), memo = { id: tid, kind: 'scratch', place: 'journal', wroteIn: 'journal', date: today, text: text.slice(0, 500), createdAt: now, updatedAt: now };   // v0.78.1: 日誌に置いたメモ（v0.78.3: 日誌に書いたもの、の印）
+  if (opts.ritual) memo.ritual = String(opts.ritual);
+  allTasks.push(memo);
   saveAllTasks();
   return tid;   // v0.70.4: 書き直しのとき同じ一言を書き換えられるよう、id を返す（真偽で使う呼び手はそのまま動く）
 }
@@ -40379,7 +40524,8 @@ function saveMsbEdit() {
             singleDeepFocus: function(t) { return [t.title||t.text||'', t.date||'']; },
             scratch:     function(t) { return [t.text||'', t.date||'', t.createdAt||'']; },
             quiz:        function(t) { return [t.title||t.text||'']; },
-            kaguraStamp: function(t) { return [String(t.rank)]; }   // v0.99.331: 神楽の御朱印は段ごとに1つ
+            kaguraStamp: function(t) { return [String(t.rank)]; },   // v0.99.331: 神楽の御朱印は段ごとに1つ
+            ritualNote: function(t) { return [t.key || '']; }   // v0.99.558: 節を迎える一言は、節ごとに1つ
             // 検出対象外（明示的にnull）：audio/photo/myDeck/deckHistory/guildLicense/dailyStatus/family
           };
           function _getContentDupeKey(t) {
@@ -76431,6 +76577,7 @@ async function unifiedPullTasks() {
     // 不具合調査用に、記録だけは上の_syncLog／_dbgLogに残している。
   }
   try { if (typeof koyomiMorningCheckMaybe === 'function') koyomiMorningCheckMaybe(); } catch (eMc) {}   // v0.99.118: 同期が済んでから、朝の確認（1日1回）
+  try { if (typeof koyomiRitualMigrate === 'function') koyomiRitualMigrate(); } catch (eRm) {}   // v0.99.558: 同期が済んでから、端末に残る風だよりの一言（この15日でしたいこと・ありがとう）をクラウドへ
   return r;
 }
 window.unifiedRefreshMyCalendarIds = unifiedRefreshMyCalendarIds;
@@ -105634,7 +105781,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        Object.keys(_lsSnap).forEach(function(k) { if (localStorage.getItem(k) !== _lsSnap[k]) localStorage.setItem(k, _lsSnap[k]); });
        (_plain === 'thanks' && _nagoshi === 'harae,thanks' && _toshi === 'harae,thanks' && _touji === 'touji,thanks' && _lb === 1 && _off === 'thanks' && _none === '' && _kids === 'PRRTC' &&
         /koyomiRitualLog'\) \{ lsInfo\.push/.test(showDebugLog.toString()) && JSON.stringify(allSettings).indexOf('koyomiRitualLog') === -1)
-         ? ok('ST-522·①: 儀式（少なめ）：夜のありがとうは毎日、夏越の祓（6/30）と年越の祓（12/31）、冬至（2026/12/22）、旧暦の誕生日（1990/5/15生まれ＝旧暦4月21日→2026年は' + _lbStr + '）。前に外した印が残っていても段階どおり（くわしく選ぶは廃止）。なしで出ない。締めの一言はいちばん最後。書いた言葉は端末だけ・ログで伏せる')
+         ? ok('ST-522·①: 儀式（少なめ）：夜のありがとうは毎日、夏越の祓（6/30）と年越の祓（12/31）、冬至（2026/12/22）、旧暦の誕生日（1990/5/15生まれ＝旧暦4月21日→2026年は' + _lbStr + '）。前に外した印が残っていても段階どおり（くわしく選ぶは廃止）。なしで出ない。締めの一言はいちばん最後。端末に残る控えはログで伏せる')
          : ng('ST-522·①: 儀式が違う', [_plain, _nagoshi, _toshi, _touji, _lb, _off, _none, _kids].join(' / '));
      } catch(e) {
        ng('ST-522: 例外', e.message);
@@ -105676,7 +105823,9 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        for (var _li = 0; _li < localStorage.length; _li++) { var _lk = localStorage.key(_li); _lsSnap[_lk] = localStorage.getItem(_lk); }
        allSettings.ui.koyomiOrder = Object.assign(JSON.parse(JSON.stringify(KOYOMI_ORDER_DEFAULT)), { ritual: 'many' }); allSettings.ui.ritualOff = [];
        localStorage.setItem('koyomiRitualLog', JSON.stringify({ 'sekki-2026-霜降': '毎朝ストレッチ', 'letter-2025-立冬': '一年後も、こよみるを続けていますか' }));
+       var _liS = window._cloudIsLoggedIn, _uidS = window._cloudUserId; window._cloudIsLoggedIn = true; window._cloudUserId = window._cloudUserId || 'st524';   // v0.99.558: できたの印はログイン中だけ
        var _rs = koyomiRitualsOf(new Date(2026, 10, 7, 12));   // 2026年の立冬
+       window._cloudIsLoggedIn = _liS; window._cloudUserId = _uidS;
        var _sk = _rs.filter(function(r) { return r.key === 'sekki'; })[0], _lt = _rs.filter(function(r) { return r.key === 'letter'; })[0];
        var _plain = koyomiRitualsOf(new Date(2026, 10, 8, 12)).filter(function(r) { return r.key === 'sekki' || r.key === 'letter'; }).length;
        allSettings.ui.koyomiOrder = Object.assign(JSON.parse(JSON.stringify(KOYOMI_ORDER_DEFAULT)), { ritual: 'normal' });
@@ -105685,7 +105834,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (_offS === undefined) delete allSettings.ui.ritualOff; else allSettings.ui.ritualOff = _offS;
        Object.keys(localStorage).forEach(function(k) { if (!Object.prototype.hasOwnProperty.call(_lsSnap, k)) localStorage.removeItem(k); });
        Object.keys(_lsSnap).forEach(function(k) { if (localStorage.getItem(k) !== _lsSnap[k]) localStorage.setItem(k, _lsSnap[k]); });
-       (_sk && /節を迎える（立冬）/.test(_sk.title) && /前の節（霜降）にしたかったこと：「毎朝ストレッチ」/.test(_sk.note) && _sk.prevDone === 'sekki-2026-霜降:done' && _sk.input === 'sekki-2026-立冬' &&
+       (_sk && /節を迎える（立冬）/.test(_sk.title) && /前の節（霜降）にしたかったこと：「毎朝ストレッチ」/.test(_sk.note) && _sk.prevDone === 'sekki-2026-霜降' && _sk.input === 'sekki-2026-立冬' &&
         _lt && /1年前の立冬の自分から：「一年後も、こよみるを続けていますか」/.test(_lt.note) && !_lt.input && _lt.letter && _lt.letter.year === 2026 && _lt.letter.sekki === '立冬' && _plain === 0 && _norm === 0)
          ? ok('ST-524·①: 儀式（多め）：節入りの日（2026/11/7 立冬）に「節を迎える」（前の節の霜降に書いたことと、できたの印）と「節気の手紙」（2025年の立冬に書いた手紙が届く）。節入りでない日・ふつう以下では出ない')
          : ng('ST-524·①: 儀式（多め）が違う', [_sk && _sk.title, _sk && _sk.note, _lt && _lt.note, _plain, _norm].join(' / '));
@@ -105699,6 +105848,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _ordS = allSettings.ui.koyomiOrder ? JSON.parse(JSON.stringify(allSettings.ui.koyomiOrder)) : null, _lsSnap = {}, _tasksLen = allTasks.length, _saveAT = saveAllTasks;
        for (var _li = 0; _li < localStorage.length; _li++) { var _lk = localStorage.key(_li); _lsSnap[_lk] = localStorage.getItem(_lk); }
        window.saveAllTasks = function() {}; saveAllTasks = window.saveAllTasks;
+       var _liS = window._cloudIsLoggedIn, _uidS = window._cloudUserId; window._cloudIsLoggedIn = true; window._cloudUserId = window._cloudUserId || 'st525';   // v0.99.558: 書くにはログインが要る
        allSettings.ui.koyomiOrder = Object.assign(JSON.parse(JSON.stringify(KOYOMI_ORDER_DEFAULT)), { ritual: 'few' }); localStorage.removeItem('koyomiRitualLog');
        var _host = document.createElement('div'); _host.innerHTML = '<div data-kaze-closing>締め</div>'; document.body.appendChild(_host);
        var _d = new Date(); koyomiRenderRituals(_host, function(x) { return String(x); }, _d);
@@ -105710,6 +105860,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _th2 = allTasks.filter(function(t) { return t && koyomiIsJournalMemo(t) && /^今日のありがとう：/.test(t.text) && t.createdAt >= new Date(Date.now() - 60000).toISOString(); });
        _host.remove();
        // 戻す
+       window._cloudIsLoggedIn = _liS; window._cloudUserId = _uidS;
        allTasks.splice(_tasksLen); window.saveAllTasks = _saveAT; saveAllTasks = _saveAT;
        if (_ordS === null) delete allSettings.ui.koyomiOrder; else allSettings.ui.koyomiOrder = _ordS;
        Object.keys(localStorage).forEach(function(k) { if (!Object.prototype.hasOwnProperty.call(_lsSnap, k)) localStorage.removeItem(k); });
@@ -105720,6 +105871,98 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          : ng('ST-525·①: ありがとうの日誌か見た目が違う', [_th.length, _th2.length, _th2[0] && _th2[0].text].join(' / '));
      } catch(e) {
        ng('ST-525: 例外', e.message);
+     }
+
+     // ===== ST-883: この15日でしたいこと・今日のありがとう（と冬至）は、クラウドが正（v0.99.558〜） =====
+     // 【権威】2026-12-21 きくモンさん「その2つも上げて」（ユーザーが書いたものは端末だけに置かず、クラウドに保存する）
+     try {
+       var _ordS = allSettings.ui.koyomiOrder ? JSON.parse(JSON.stringify(allSettings.ui.koyomiOrder)) : null, _lsSnap = {}, _tasksLen = allTasks.length, _saveAT = saveAllTasks, _x883 = [];
+       for (var _li = 0; _li < localStorage.length; _li++) { var _lk = localStorage.key(_li); _lsSnap[_lk] = localStorage.getItem(_lk); }
+       var _liS = window._cloudIsLoggedIn, _uidS = window._cloudUserId, _itS = window._isTesting, _strS = window._smokeTestRunning, _saved = 0;
+       window.saveAllTasks = function() { _saved++; }; saveAllTasks = window.saveAllTasks;
+       var _esc = function(x) { return String(x); };
+       var _mine = function(f) { return allTasks.slice(_tasksLen).filter(f); };
+       try {
+         allSettings.ui.koyomiOrder = Object.assign(JSON.parse(JSON.stringify(KOYOMI_ORDER_DEFAULT)), { ritual: 'many' }); localStorage.removeItem('koyomiRitualLog');
+         // ① ログインしていないと書けない（欄の代わりにログインの案内）。書いても何も残らない
+         window._cloudIsLoggedIn = false; window._cloudUserId = null;
+         var _h = document.createElement('div'); _h.innerHTML = '<div data-kaze-closing>締め</div>';
+         koyomiRenderRituals(_h, _esc, new Date(2026, 11, 7, 12));   // 2026/12/7 大雪の節入り
+         if (!_h.querySelector('[data-ritual="thanks"] [data-rt-login]') || _h.querySelector('[data-ritual="thanks"] [data-rt-in]')) _x883.push('未ログインの案内');
+         if (!_h.querySelector('[data-ritual="sekki"] [data-rt-login]')) _x883.push('未ログインの案内（節）');
+         if (koyomiRitualWrite('sekki-2026-大雪', 'x') !== false || _mine(function() { return true; }).length) _x883.push('未ログインで書けた');
+         // ② ログインして書く：この15日でしたいこと → ritualNote（端末のキーは作らない）
+         window._cloudIsLoggedIn = true; window._cloudUserId = 'st883';
+         _h = document.createElement('div'); _h.innerHTML = '<div data-kaze-closing>締め</div>';
+         koyomiRenderRituals(_h, _esc, new Date(2026, 11, 7, 12));
+         _h.querySelector('[data-ritual="sekki"] [data-rt-in]').value = '毎朝白湯'; _h.querySelector('[data-ritual="sekki"] [data-rt-save]').click();
+         var _n1 = _mine(function(t) { return t.kind === 'ritualNote' && t.key === 'sekki-2026-大雪'; });
+         if (_n1.length !== 1 || _n1[0].text !== '毎朝白湯' || _n1[0].done !== false || _n1[0].date) _x883.push('ritualNote');
+         if (_koyomiRitualLog()['sekki-2026-大雪'] !== undefined) _x883.push('端末に書いた');
+         if (!/「毎朝白湯」/.test((_h.querySelector('[data-ritual="sekki"] [data-rt-saved]') || {}).textContent || '')) _x883.push('書いた後の表示');
+         // 書き直す：今の言葉が欄に入って出る → 同じ1件を書き換える（増えない）
+         _h.querySelector('[data-ritual="sekki"] [data-rt-edit]').click();
+         var _in = _h.querySelector('[data-ritual="sekki"] [data-rt-in]');
+         if (!_in || _in.value !== '毎朝白湯') _x883.push('書き直しの欄');
+         _in.value = '毎朝白湯を一杯'; _h.querySelector('[data-ritual="sekki"] [data-rt-save]').click();
+         _n1 = _mine(function(t) { return t.kind === 'ritualNote'; });
+         if (_n1.length !== 1 || _n1[0].text !== '毎朝白湯を一杯') _x883.push('書き直し');
+         if (_h.querySelector('[data-ritual="sekki"] [data-rt-in]')) _x883.push('書き直し後に欄が残る');
+         // 次の節（冬至）で「前の節にしたかったこと」と「✓ できた」→ クラウドの done
+         var _sk = koyomiRitualsOf(new Date(2026, 11, 22, 12)).filter(function(r) { return r.key === 'sekki'; })[0];
+         if (!_sk || !/前の節（大雪）にしたかったこと：「毎朝白湯を一杯」/.test(_sk.note) || _sk.prevDone !== 'sekki-2026-大雪') _x883.push('前の節');
+         koyomiRitualMarkDone('sekki-2026-大雪');
+         _sk = koyomiRitualsOf(new Date(2026, 11, 22, 12)).filter(function(r) { return r.key === 'sekki'; })[0];
+         if (!_n1[0].done || !/✓ できた/.test(_sk.note) || _sk.prevDone) _x883.push('できた');
+         // ③ ありがとう：正は日誌のメモ（その日の日付・ritual の印）。日誌で直せば変わる、消せば消える
+         _h = document.createElement('div'); _h.innerHTML = '<div data-kaze-closing>締め</div>';
+         koyomiRenderRituals(_h, _esc, new Date(2026, 11, 20, 12));
+         _h.querySelector('[data-ritual="thanks"] [data-rt-in]').value = '母の電話'; _h.querySelector('[data-ritual="thanks"] [data-rt-save]').click();
+         var _m = _mine(function(t) { return koyomiIsJournalMemo(t) && t.ritual === 'thanks-2026-12-20'; });
+         if (_m.length !== 1 || _m[0].text !== '今日のありがとう：母の電話' || _m[0].date !== '2026-12-20') _x883.push('ありがとうの日誌');
+         if (koyomiRitualText('thanks-2026-12-20') !== '母の電話' || _koyomiRitualLog()['thanks-2026-12-20'] !== undefined) _x883.push('ありがとうの正');
+         _m[0].text = '今日のありがとう：母の長電話';
+         if (koyomiRitualText('thanks-2026-12-20') !== '母の長電話') _x883.push('日誌で直す');
+         _m[0].deleted = true;
+         if (koyomiRitualText('thanks-2026-12-20') !== null) _x883.push('日誌で消す');
+         // ④ 端末の前の分を移す（消さない・:moved の印・日誌の写しには印を付けるだけ・日誌で消したものは戻さない・二度目は何もしない）
+         var _old = allTasks.length;
+         allTasks.push({ id: 'st883-memo', kind: 'scratch', place: 'journal', date: '2026-11-01', text: '今日のありがとう：古い一行', createdAt: '2026-11-01T10:00:00Z', updatedAt: '2026-11-01T10:00:00Z' });
+         var _tombS = localStorage.getItem('deletedTaskIds'), _tomb = []; try { _tomb = JSON.parse(_tombS || '[]'); } catch (eT) {}
+         localStorage.setItem('deletedTaskIds', JSON.stringify(_tomb.concat(['st883-gone'])));
+         localStorage.setItem('koyomiRitualLog', JSON.stringify({ 'sekki-2026-霜降': '毎朝ストレッチ', 'sekki-2026-霜降:done': 1, 'sekki-2026-霜降:at': '2026-10-23T09:00:00Z',
+           'thanks-2026-11-01': '古い一行', 'thanks-2026-11-01:jid': 'st883-memo', 'thanks-2026-11-02': '二日目', 'thanks-2026-11-03': '消した一行', 'thanks-2026-11-03:jid': 'st883-gone',
+           'sekki-2026-大雪': 'もう上がっている', 'jugoya-2026': 'きれいな月', 'touji-2025': '一年ありがとう' }));
+         window._isTesting = false; window._smokeTestRunning = false;
+         var _mg = 0, _mg2 = 0;
+         try { _mg = koyomiRitualMigrate(); _mg2 = koyomiRitualMigrate(); } finally { window._isTesting = _itS; window._smokeTestRunning = _strS; }
+         var _L = _koyomiRitualLog();
+         var _sm = _mine(function(t) { return t.kind === 'ritualNote' && t.key === 'sekki-2026-霜降'; });
+         if (_sm.length !== 1 || _sm[0].text !== '毎朝ストレッチ' || _sm[0].done !== true || _sm[0].createdAt !== '2026-10-23T09:00:00Z') _x883.push('移す（節）');
+         if (allTasks.filter(function(t) { return t && koyomiIsJournalMemo(t) && /古い一行/.test(t.text); }).length !== 1 || allTasks.filter(function(t) { return t && t.id === 'st883-memo'; })[0].ritual !== 'thanks-2026-11-01') _x883.push('移す（日誌の写し）');
+         var _m2 = _mine(function(t) { return koyomiIsJournalMemo(t) && t.ritual === 'thanks-2026-11-02'; });
+         if (_m2.length !== 1 || _m2[0].date !== '2026-11-02' || _m2[0].text !== '今日のありがとう：二日目') _x883.push('移す（写しなし）');
+         if (_mine(function(t) { return t.ritual === 'thanks-2026-11-03'; }).length) _x883.push('消したものを戻した');
+         if (_mine(function(t) { return t.kind === 'ritualNote' && t.key === 'sekki-2026-大雪'; }).length !== 1 || koyomiRitualText('sekki-2026-大雪') !== '毎朝白湯を一杯') _x883.push('二重');
+         var _tj = _mine(function(t) { return koyomiIsJournalMemo(t) && t.ritual === 'touji-2025'; });
+         if (_tj.length !== 1 || _tj[0].date !== _koyomiToujiYmd(2025) || _tj[0].text !== '冬至、この一年のありがとう：一年ありがとう') _x883.push('移す（冬至）');
+         ['sekki-2026-霜降', 'thanks-2026-11-01', 'thanks-2026-11-02', 'thanks-2026-11-03', 'sekki-2026-大雪', 'touji-2025'].forEach(function(k) { if (!_L[k + ':moved'] || typeof _L[k] !== 'string') _x883.push('印か元：' + k); });
+         if (_L['jugoya-2026:moved'] || _mg !== 4 || _mg2 !== 0) _x883.push('移した数 ' + _mg + '/' + _mg2);
+         if (_tombS === null) localStorage.removeItem('deletedTaskIds'); else localStorage.setItem('deletedTaskIds', _tombS);
+         allTasks.splice(_old, 1);   // st883-memo
+         // ⑤ 同期の取り込みのあとで移す・この種類はクラウドに上がる（端末だけの種類に入れない）
+         if (!/koyomiRitualMigrate\(\)/.test(String(unifiedPullTasks)) || LOCAL_ONLY_KINDS.indexOf('ritualNote') !== -1) _x883.push('同期');
+       } finally {
+         window._cloudIsLoggedIn = _liS; window._cloudUserId = _uidS; window._isTesting = _itS; window._smokeTestRunning = _strS;
+         allTasks.splice(_tasksLen); window.saveAllTasks = _saveAT; saveAllTasks = _saveAT;
+         if (_ordS === null) delete allSettings.ui.koyomiOrder; else allSettings.ui.koyomiOrder = _ordS;
+         Object.keys(localStorage).forEach(function(k) { if (!Object.prototype.hasOwnProperty.call(_lsSnap, k)) localStorage.removeItem(k); });
+         Object.keys(_lsSnap).forEach(function(k) { if (localStorage.getItem(k) !== _lsSnap[k]) localStorage.setItem(k, _lsSnap[k]); });
+         for (var _ek in _koyomiRitualEditing) delete _koyomiRitualEditing[_ek];
+       }
+       _x883.length ? ng('ST-883: 風だよりの一言のクラウド', _x883.join(',')) : ok('ST-883: この15日でしたいこと（ritualNote）・今日のありがとうと冬至（日誌のメモが正）はクラウドに残る。書くにはログイン。書き直しは同じ1件・できたの印もクラウド。端末の前の分は同期のあと消さずに移す（二重にしない・日誌で消したものは戻さない）');
+     } catch(e) {
+       ng('ST-883: 例外', e.message);
      }
 
      // ===== ST-526: 雑記帳の日誌に送るはクラウドにも伝える・造営は管理者だけ・大福帳は手元のカレンダーだけ・見出し（v0.70.9〜） =====
@@ -115089,6 +115332,10 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          var _h2 = document.createElement('div'); _h2.innerHTML = '<div data-kaze-closing></div>'; document.body.appendChild(_h2);
          window._cloudIsLoggedIn = false;
          koyomiRenderRituals(_h2, _esc882, new Date(2026, 10, 7, 12));   // 立冬の節入り
+         if (!_h2.querySelector('[data-ritual="sekki"] [data-rt-login]')) _x882.push('この15日でしたいこと：未ログインの案内が無い');   // v0.99.558: クラウドに残すので、書くにはログインが要る
+         window._cloudIsLoggedIn = true; window._cloudUserId = 'st882-me';
+         koyomiRenderRituals(_h2, _esc882, new Date(2026, 10, 7, 12));
+         window._cloudIsLoggedIn = false;
          var _sk = _h2.querySelector('[data-ritual="sekki"] input[data-rt-in]');
          if (!_sk || _sk.getAttribute('maxlength') !== '60') _x882.push('この15日でしたいことが変わった');
          _h2.remove();
