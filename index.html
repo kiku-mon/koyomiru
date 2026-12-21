@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.555 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.556 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.555';
+    const APP_VERSION = 'v0.99.556';
   const APP_LAST_UPDATED = '2026-12-21'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -44170,12 +44170,35 @@ window._repairCloudCalendarIds();
       var d = new Date();
       return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
     }
-    async function cloudNudgeIsLoggedIn() {
-      if (!window.supabaseClient) return false;
-      try {
-        var r = await window.supabaseClient.auth.getUser();
-        return !!(r.data && r.data.user);
-      } catch(e) { return false; }
+    // v0.99.556: 【権威】2026-12-21 きくモンさん「ログイン中なのに…登録しませんかが出てきてしまう…これバグだと思う」
+    // これまではサーバーに getUser() で聞き直していた。開き直した直後は通信やログインの鍵の受け渡しが
+    // 終わっておらず、答えが返らない・失敗することがあり、そのとき「ログインしていない」と決めて帯を出していた。
+    // ログインの正は1か所：onAuthStateChange が書く window._cloudIsLoggedIn（右上のアイコンの緑の点も同じ値）。
+    // 起動時の確認（_cloudAuthInitialChecked）が終わるまで待ち、終わらなければ帯は出さない
+    // （誤って出すより、黙るほうがよい。第3条・_watchAuthArrival と同じ考え）。
+    // 返す値：'in'（ログイン中）・'out'（確認が終わってログインしていない）・'unknown'（まだ分からない）
+    function cloudNudgeAuthState() {
+      if (window._cloudIsLoggedIn) return 'in';
+      if (window._cloudAuthInitialChecked) return 'out';
+      return 'unknown';
+    }
+    var CLOUD_NUDGE_AUTH_WAIT_MS = 20000;
+    // 「ログインしていない」と確かめられたときだけ false。ログイン中・分からないときは true（帯を出さない）
+    async function cloudNudgeIsLoggedIn(opts) {
+      opts = opts || {};
+      var limit = (typeof opts.waitMs === 'number') ? opts.waitMs : CLOUD_NUDGE_AUTH_WAIT_MS;
+      var step = (typeof opts.stepMs === 'number') ? opts.stepMs : 300;
+      var started = Date.now();
+      while (cloudNudgeAuthState() === 'unknown' && Date.now() - started < limit) {
+        await new Promise(function(res) { setTimeout(res, step); });
+      }
+      return cloudNudgeAuthState() !== 'out';
+    }
+    // ログインしたら、出ている帯はすぐ消す（onAuthStateChange から呼ぶ）
+    function cloudNudgeHideBar() {
+      var bar = document.getElementById('cloudNudgeBar');
+      if (bar) bar.style.display = 'none';
+      _cloudNudgeCurrentReason = null;
     }
     function _cloudNudgeGetState() {
       if (!allSettings.flags.cloudNudge) allSettings.flags.cloudNudge = { lastShownDate: '', dismissedAt: {} };
@@ -44195,6 +44218,7 @@ window._repairCloudCalendarIds();
       var bar = document.getElementById('cloudNudgeBar');
       var textEl = document.getElementById('cloudNudgeBarText');
       if (!bar || !textEl) return;
+      if (cloudNudgeAuthState() !== 'out') return; // v0.99.556: 出す直前にもう一度（待っているあいだにログインしたとき）
       textEl.textContent = text;
       bar.style.display = 'flex';
       _cloudNudgeCurrentReason = reasonKey;
@@ -44214,6 +44238,8 @@ window._repairCloudCalendarIds();
     window.cloudNudgeMaybeShow = cloudNudgeMaybeShow;
     window.cloudNudgeDismiss = cloudNudgeDismiss;
     window.cloudNudgeIsLoggedIn = cloudNudgeIsLoggedIn;
+    window.cloudNudgeAuthState = cloudNudgeAuthState;
+    window.cloudNudgeHideBar = cloudNudgeHideBar;
 
     // v0.45.1250: 起動時トリガー（経過日数・タスク総数・起動回数）優先順位付きで1つだけ提示
     async function cloudNudgeCheckLaunchTriggers() {
@@ -44237,7 +44263,7 @@ window._repairCloudCalendarIds();
       if (daysSinceFirst === 3) {
         cloudNudgeMaybeShow('day3', '使い始めて3日目ですね。そろそろ登録しませんか？');
       } else if (taskCount >= 20) {
-        cloudNudgeMaybeShow('taskCount20', '📋 タスクが' + taskCount + '件になりました。機種変でも消えないよう、登録がおすすめです。');
+        cloudNudgeMaybeShow('taskCount20', '📋 タスクが' + taskCount + '件になりました。携帯の機種変更などをしても消えないよう、登録がおすすめです。');
       } else if (allSettings.meta.launchCount === 5) {
         cloudNudgeMaybeShow('launch5', '5回目の起動、ありがとうございます。そろそろ登録しませんか？');
       }
@@ -80727,6 +80753,7 @@ try {
     // session引数で判定（コールバック内でのsupabase API呼び出しはデッドロックの恐れがあるため不使用）
     window.supabaseClient.auth.onAuthStateChange(function(event, session) {
       window._cloudIsLoggedIn = !!session;
+      if (session && typeof window.cloudNudgeHideBar === 'function') { try { window.cloudNudgeHideBar(); } catch (eNb) {} }   // v0.99.556: ログインしたら登録のすすめの帯は消す
       // v0.48.24: 最初の合図（INITIAL_SESSION）＝起動時のログイン確認が終わった、の印。
       // リンクから戻ったときの見張りが、3秒の決め打ちではなくこれを待つ。
       window._cloudAuthInitialChecked = true;
@@ -114835,6 +114862,66 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (!_ap877 || !_ap877.outdated) _x877.push('today-app-outdated');
        _x877.length ? ng('ST-877: ページ別の来訪', _x877.join(',')) : ok('ST-877: 名曲集などのページの来訪をページ別・来た元別に出す（古いDBの答えでは出さない・今日来た人では版の古さに数えず→名曲集と添える）');
      } catch (e) { ng('ST-877: 例外', e.message); }
+     // ===== ST-881: ログイン中は登録のすすめの帯を出さない（v0.99.556） =====
+     // 【権威】2026-12-21 きくモンさん「ログイン中なのに…登録しませんかが出てきてしまう…これバグだと思う」「機種変ってさ、おかしいから、携帯の機種変更等をしても…文字も直しとけよ」
+     enqueueSmokeAsyncTest('ST-881', function() {
+     return (async function() {
+     try {
+       var _x881 = [];
+       var _svIn881 = window._cloudIsLoggedIn, _svChk881 = window._cloudAuthInitialChecked;
+       var _svFlag881 = JSON.stringify(allSettings.flags.cloudNudge || null);
+       var _bar881 = document.getElementById('cloudNudgeBar'), _txt881 = document.getElementById('cloudNudgeBarText');
+       var _svDisp881 = _bar881 ? _bar881.style.display : '', _svText881 = _txt881 ? _txt881.textContent : '';
+       var _setAuth881 = function(inn, chk) { window._cloudIsLoggedIn = inn; window._cloudAuthInitialChecked = chk; };
+       var _fresh881 = function() { allSettings.flags.cloudNudge = { lastShownDate: '', dismissedAt: {} }; if (_bar881) _bar881.style.display = 'none'; };
+       var _shown881 = function() { return !!(_bar881 && _bar881.style.display === 'flex'); };
+       try {
+         // 判定の正は1か所（_cloudIsLoggedIn）。サーバーに聞き直さない
+         if (/getUser\s*\(/.test(String(cloudNudgeIsLoggedIn))) _x881.push('まだサーバーに聞き直している');
+         // ① ログイン中：帯は出ない
+         _setAuth881(true, true); _fresh881();
+         if (cloudNudgeAuthState() !== 'in') _x881.push('ログイン中がinにならない');
+         if (!(await cloudNudgeIsLoggedIn({ waitMs: 0 }))) _x881.push('ログイン中を未ログイン扱い');
+         await cloudNudgeMaybeShow('st881', 'テスト');
+         if (_shown881()) _x881.push('ログイン中に帯が出た');
+         // ② ログイン中だがフラグの確認合図がまだ（ログインの値が先に来た）：ログイン中として扱う
+         _setAuth881(true, false); _fresh881();
+         await cloudNudgeMaybeShow('st881', 'テスト');
+         if (_shown881()) _x881.push('ログイン中（合図前）に帯が出た');
+         // ③ 読み込み途中のまま分からない：出さない
+         _setAuth881(false, false); _fresh881();
+         if (cloudNudgeAuthState() !== 'unknown') _x881.push('読み込み途中がunknownにならない');
+         if (!(await cloudNudgeIsLoggedIn({ waitMs: 60, stepMs: 20 }))) _x881.push('分からないのに未ログイン扱い');
+         // ④ 読み込み途中→ログイン中と分かった：出さない（開き直した直後のこと）
+         _setAuth881(false, false); _fresh881();
+         setTimeout(function() { _setAuth881(true, true); }, 40);
+         if (!(await cloudNudgeIsLoggedIn({ waitMs: 2000, stepMs: 20 }))) _x881.push('待ったあとのログイン中を見ていない');
+         // ⑤ 読み込み途中→未ログインと分かった：false
+         _setAuth881(false, false);
+         setTimeout(function() { _setAuth881(false, true); }, 40);
+         if (await cloudNudgeIsLoggedIn({ waitMs: 2000, stepMs: 20 })) _x881.push('待ったあとの未ログインを見ていない');
+         // ⑥ 未ログイン（確認が終わっている）：帯が出る。文言は「携帯の機種変更など」
+         _setAuth881(false, true); _fresh881();
+         await cloudNudgeMaybeShow('st881', '📋 テスト');
+         if (!_shown881()) _x881.push('未ログインで帯が出ない');
+         // ⑦ ログインしたら出ている帯は消える
+         cloudNudgeHideBar();
+         if (_shown881()) _x881.push('ログインしても帯が残る');
+         // 文言
+         var _src881 = String(cloudNudgeCheckLaunchTriggers);
+         if (_src881.indexOf('携帯の機種変更などをしても消えないよう') === -1) _x881.push('タスクの文言が直っていない');
+         if (/機種変でも|機種変しても/.test(_src881)) _x881.push('「機種変」が残っている');
+       } finally {
+         _setAuth881(_svIn881, _svChk881);
+         allSettings.flags.cloudNudge = _svFlag881 === 'null' ? { lastShownDate: '', dismissedAt: {} } : JSON.parse(_svFlag881);
+         try { saveAllSettings(true); } catch (eS881) {}
+         if (_bar881) _bar881.style.display = _svDisp881;
+         if (_txt881) _txt881.textContent = _svText881;
+       }
+       _x881.length ? ng('ST-881: ログイン中の登録のすすめ', _x881.join(',')) : ok('ST-881: ログイン中（右上のアイコンと同じ判定）は登録のすすめの帯を出さない。読み込み途中は待ち、分からなければ出さない。ログインしたら帯を消す。文言は「携帯の機種変更などをしても」');
+     } catch (e) { ng('ST-881: 例外', e.message); }
+     })();
+     });
      // ===== ST-880: 日付のシートの月のマーク → その日の季節の風だより（短い版）（v0.99.555） =====
      // 【権威】2026-12-21 きくモンさん「月齢12.1とか書いてあるところの月のマーク…押すと…季節の風だよりの短いバージョン…見せちゃえばいい」「風だよりを少し直す」
      try {
@@ -123326,7 +123413,7 @@ function renderPhotoLogView() {
   if (typeof cloudNudgeMaybeShow === 'function' && Array.isArray(allTasks)) {
     var _photoCount = allTasks.filter(function(t){ return t.kind === 'photo'; }).length;
     if (_photoCount >= 5) {
-      cloudNudgeMaybeShow('photoCount5', '📷 写真が' + _photoCount + '枚たまりました。登録すると、機種変しても安心です。');
+      cloudNudgeMaybeShow('photoCount5', '📷 写真が' + _photoCount + '枚たまりました。登録すると、携帯の機種変更などをしても安心です。');
     }
   }
   // IDBから画像を読んでから1回だけ描画
