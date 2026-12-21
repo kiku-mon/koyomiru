@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.547 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.548 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,8 +302,8 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.547';
-  const APP_LAST_UPDATED = '2026-12-20'; // ★ バージョン更新時は必ずセットで更新
+    const APP_VERSION = 'v0.99.548';
+  const APP_LAST_UPDATED = '2026-12-21'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
     // DOMContentLoaded の中に書いていたため、旗が立つのはページ読み込みが
@@ -19019,6 +19019,39 @@ function getSpanPosition(t, dateStr) {
 }
 window.getSpanPosition = getSpanPosition;
 
+// v0.99.548【権威】2026-12-21 きくモンさん（メイン経由）：月間で日付を開いた一覧に、日をまたぐ予定が
+// 「23:00–07:00 就寝」と時刻だけで出るので、前の日から続く予定とその日の夜からの予定が同じ見た目になり、
+// 「ダブりがある」と感じた（12/22 を開くと 21日夜→22日朝 と 22日夜→23日朝 が両方 23:00–07:00）。
+// 表示だけ直す（データ・帯は変えない）。時刻の文字はこの1か所で作る（第4条）。
+//   1日だけの予定 … 今まで通り 09:00–10:30（dash はその画面の区切り）
+//   始まりの日   … 23:00〜（翌）07:00 ／ 22:00〜（23日）10:00 ／ 終わりの時刻が無ければ 23:00〜（翌日まで）
+//   終わりの日   … （21日から）〜07:00 ／ 終わりの時刻が無ければ （21日から）
+//   途中の日     … （21日〜23日）
+//   月が違えば 日 ではなく 11/30 の形。時刻の無いまたぎ予定（終日の期間）は今まで通り何も出さない。
+function koyomiTaskTimeLabel(t, dateStr, dash) {
+  if (!t) return '';
+  var tm = String(t.time || '').trim(), en = String(t.endTime || '').trim();
+  var d = (dash == null) ? '–' : dash;
+  var s = t.date, e = t.endDate;
+  var span = !!(s && e && e > s);
+  if (!span) return tm ? tm + (en ? d + en : '') : '';
+  if (!tm && !en) return '';
+  var on = dateStr || s;
+  var day = function(ymd) {   // 見ている日と同じ月なら「21日」、違えば「11/30」
+    var p = String(ymd).split('-'), q = String(on).split('-');
+    return (p[0] === q[0] && p[1] === q[1]) ? Number(p[2]) + '日' : Number(p[1]) + '/' + Number(p[2]);
+  };
+  if (on <= s) {
+    if (!tm) return '';
+    var next = (_bandAddDays(s, 1) === e);
+    if (!en) return tm + '〜（' + (next ? '翌日' : day(e)) + 'まで）';
+    return tm + '〜（' + (next ? '翌' : day(e)) + '）' + en;
+  }
+  if (on >= e) return '（' + day(s) + 'から）' + (en ? '〜' + en : '');
+  return '（' + day(s) + '〜' + day(e) + '）';
+}
+window.koyomiTaskTimeLabel = koyomiTaskTimeLabel;
+
 // ===== v0.45.1611: 複数日にまたがる予定を帯で描く =====
 // 【権威】2026-08-16、TimeTreeのように「8/10から8/16まで」を一本の帯で見せたい、との要望。
 // 現状は日ごとの升目に分かれるため、期間として読み取れなかった。
@@ -23318,6 +23351,8 @@ function renderTodoList() {
       var list = getOngoingSpanTasks(dateStr);
       if (!list.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
       var md = function(ymd) { var p = String(ymd).split('-'); return Number(p[1]) + '/' + Number(p[2]); };
+      // v0.99.548: 時刻のあるまたぎ予定は「12/21 23:00〜12/22 07:00」。今朝までの就寝と今夜からの就寝を取り違えないため
+      var _tm = function(hm) { hm = String(hm || '').trim(); return hm ? ' ' + esc(hm) : ''; };
       var daysLeft = function(end) {
         var a = String(dateStr).split('-'), b = String(end).split('-');
         return Math.round((new Date(+b[0], +b[1] - 1, +b[2]) - new Date(+a[0], +a[1] - 1, +a[2])) / 86400000);
@@ -23332,7 +23367,7 @@ function renderTodoList() {
           'padding:4px 8px;margin:0 0 4px;border-radius:6px;background:#f6f8fc;border-left:4px solid ' + color + ';font-size:0.82em;">' +
           '<span style="color:#888;white-space:nowrap;">📅 期間中</span>' +
           '<span style="flex:1;font-weight:600;color:#333;' + (done ? 'text-decoration:line-through;color:#999;' : '') + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(t.text || t.title || '') + '</span>' +
-          '<span style="color:#888;white-space:nowrap;">' + md(t.date) + '〜' + md(t.endDate) + (left > 0 ? '・あと' + left + '日' : '・きょうまで') + '</span>' +
+          '<span style="color:#888;white-space:nowrap;">' + md(t.date) + _tm(t.time) + '〜' + md(t.endDate) + _tm(t.endTime) + (left > 0 ? '・あと' + left + '日' : '・きょうまで') + '</span>' +
         '</div>';
       }).join('');
       el.style.display = 'block';
@@ -25077,7 +25112,7 @@ function myDeckApply(idx) {
           }
           const timeSpan = document.createElement('span');
           timeSpan.className = 'wg-task-time';
-          timeSpan.textContent = task.time + (task.endTime ? '–' + task.endTime : '');
+          timeSpan.textContent = koyomiTaskTimeLabel(task, dateStr, '–');   // v0.99.548: 日をまたぐなら 23:00〜（翌）07:00
           const titleSpan = document.createElement('span');
           titleSpan.className = 'wg-task-title';
           // ブロックが小さい場合はテキスト省略
@@ -27175,7 +27210,7 @@ function myDeckApply(idx) {
         line1.style.cssText = 'display:flex;align-items:center;gap:4px;overflow:hidden;';
         var timeSpan = document.createElement('span');
         timeSpan.style.cssText = 'font-weight:700;font-size:0.84em;flex-shrink:0;color:#555;';
-        timeSpan.textContent = task.time + (task.endTime ? '–' + task.endTime : '');
+        timeSpan.textContent = koyomiTaskTimeLabel(task, dateStr, '–');   // v0.99.548: 日をまたぐなら 23:00〜（翌）07:00
         var titleSpan = document.createElement('span');
         titleSpan.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;' +
           (task.completed ? 'text-decoration:line-through;opacity:0.6;' : '');
@@ -34660,13 +34695,13 @@ function renderMonthlySidebarTasks() {
         // 日付を押したときのこの欄だけが文言しか出していなかった。
         // ここは幅があるので、終わりの時刻まで出す（週間・タイムラインと同じ 9:00–10:30 の形）。
         // 始まりだけの予定は始まりだけ。時刻が無い予定は、今までどおり文言だけ。
-        var _tTime = String(t.time || '').trim();
-        var _tEnd  = String(t.endTime || '').trim();
-        if (_tTime) {
+        // v0.99.548: 日をまたぐ予定は「（21日から）〜07:00」「23:00〜（翌）07:00」（koyomiTaskTimeLabel の1か所）
+        var _tLabel = koyomiTaskTimeLabel(t, _sidebarDateStr, '–');
+        if (_tLabel) {
           var _timeEl = document.createElement('span');
           _timeEl.className = 'msb-task-time';
           // 空白も入れる。余白だけだと、文字を選んで写したときに詰まって読めない。
-          _timeEl.textContent = _tTime + (_tEnd ? '–' + _tEnd : '') + ' ';
+          _timeEl.textContent = _tLabel + ' ';
           _timeEl.style.cssText = 'margin-right:6px;font-variant-numeric:tabular-nums;font-weight:700;' +
                                   'color:' + (done ? '#9ca3af' : '#4b5563') + ';';
           txt.appendChild(_timeEl);
@@ -114212,6 +114247,70 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          end();
        }).catch(function(e) { _x.push('例外:' + ((e && e.message) || e)); end(); });
      });
+     // ===== ST-876: 日をまたぐ予定の時刻の出し方（v0.99.548） =====
+     // 【権威】2026-12-21 きくモンさん（メイン経由）：12/22 の一覧に 21日夜→22日朝 と 22日夜→23日朝 の就寝が両方「23:00–07:00」で並び、ダブりに見えた
+     try {
+       var _x876 = [], _L876 = window.koyomiTaskTimeLabel;
+       var _eq876 = function(tag, got, want) { if (got !== want) _x876.push(tag + '「' + got + '」≠「' + want + '」'); };
+       // ① 1日だけ・時刻なし・始まりだけは今まで通り
+       _eq876('1日', _L876({ date: '2026-12-22', time: '09:00', endTime: '10:30' }, '2026-12-22', '–'), '09:00–10:30');
+       _eq876('始まりだけ', _L876({ date: '2026-12-22', time: '09:00' }, '2026-12-22', '–'), '09:00');
+       _eq876('時刻なし', _L876({ date: '2026-12-22' }, '2026-12-22', '–'), '');
+       _eq876('同じ日の終わり', _L876({ date: '2026-12-22', endDate: '2026-12-22', time: '09:00', endTime: '10:30' }, '2026-12-22', '–'), '09:00–10:30');
+       _eq876('逆転データ', _L876({ date: '2026-12-22', endDate: '2026-12-20', time: '23:00', endTime: '07:00' }, '2026-12-22', '–'), '23:00–07:00');
+       _eq876('空', _L876(null, '2026-12-22', '–'), '');
+       // ② 夜から翌朝：始まりの日は（翌）、終わりの日は（21日から）
+       var _sl876 = { date: '2026-12-21', endDate: '2026-12-22', time: '23:00', endTime: '07:00' };
+       _eq876('就寝の夜', _L876(_sl876, '2026-12-21', '–'), '23:00〜（翌）07:00');
+       _eq876('就寝の朝', _L876(_sl876, '2026-12-22', '–'), '（21日から）〜07:00');
+       // ③ 3日にまたがる：始まり・途中・終わり
+       var _3d876 = { date: '2026-12-21', endDate: '2026-12-23', time: '22:00', endTime: '10:00' };
+       _eq876('3日の始まり', _L876(_3d876, '2026-12-21', '–'), '22:00〜（23日）10:00');
+       _eq876('3日の途中', _L876(_3d876, '2026-12-22', '–'), '（21日〜23日）');
+       _eq876('3日の終わり', _L876(_3d876, '2026-12-23', '–'), '（21日から）〜10:00');
+       // ④ 月・年をまたぐと 11/30 の形
+       _eq876('月またぎの朝', _L876({ date: '2026-11-30', endDate: '2026-12-01', time: '23:00', endTime: '07:00' }, '2026-12-01', '–'), '（11/30から）〜07:00');
+       _eq876('月またぎの夜', _L876({ date: '2026-11-30', endDate: '2026-12-01', time: '23:00', endTime: '07:00' }, '2026-11-30', '–'), '23:00〜（翌）07:00');
+       _eq876('年またぎの朝', _L876({ date: '2026-12-31', endDate: '2027-01-01', time: '23:00', endTime: '07:00' }, '2027-01-01', '–'), '（12/31から）〜07:00');
+       _eq876('月末から月初へ3日', _L876({ date: '2026-12-30', endDate: '2027-01-02', time: '20:00', endTime: '09:00' }, '2026-12-30', '–'), '20:00〜（1/2）09:00');
+       // ⑤ 終わりの時刻が無い・時刻の無い期間
+       var _ne876 = { date: '2026-12-21', endDate: '2026-12-22', time: '23:00' };
+       _eq876('終わり時刻なしの夜', _L876(_ne876, '2026-12-21', '–'), '23:00〜（翌日まで）');
+       _eq876('終わり時刻なしの朝', _L876(_ne876, '2026-12-22', '–'), '（21日から）');
+       _eq876('終日の期間', _L876({ date: '2026-12-21', endDate: '2026-12-25' }, '2026-12-23', '–'), '');
+       // ⑥ 日付の一覧：2つの就寝が別の見た目で並び、データは変わらない
+       var _svDate876 = _sidebarDateStr, _svAll876 = window._sidebarShowAllCalendars;
+       var _d876a = '2099-08-21', _d876b = '2099-08-22', _d876c = '2099-08-23';
+       allTasks.push({ id: 'st876_a', kind: 'task', date: _d876a, endDate: _d876b, time: '23:00', endTime: '07:00', text: 'ST876就寝', section: 4, displayScope: 'both' });
+       allTasks.push({ id: 'st876_b', kind: 'task', date: _d876b, endDate: _d876c, time: '23:00', endTime: '07:00', text: 'ST876就寝', section: 4, displayScope: 'both' });
+       allTasks.push({ id: 'st876_c', kind: 'task', date: _d876b, time: '09:00', endTime: '10:30', text: 'ST876会議', section: 4, displayScope: 'both' });
+       var _snap876 = JSON.stringify(allTasks.filter(function(x) { return /^st876_/.test(x.id); }));
+       try {
+         window._sidebarShowAllCalendars = true;
+         _sidebarDateStr = _d876b; msbHoldReset();
+         renderMonthlySidebarTasks();
+         var _times876 = Array.prototype.map.call(document.querySelectorAll('#monthlySidebarTasks .msb-task-time'), function(el) { return el.textContent.trim(); });
+         if (_times876.indexOf('（22日から）〜07:00') !== -1) _x876.push('一覧で日付を取り違え');
+         if (_times876.indexOf('（21日から）〜07:00') === -1) _x876.push('一覧に（21日から）が無い:' + _times876.join('/'));
+         if (_times876.indexOf('23:00〜（翌）07:00') === -1) _x876.push('一覧に（翌）が無い');
+         if (_times876.indexOf('09:00–10:30') === -1) _x876.push('一覧のふだんの予定');
+         if (_times876.indexOf('23:00–07:00') !== -1) _x876.push('一覧に区別のない 23:00–07:00 が残る');
+         if (JSON.stringify(allTasks.filter(function(x) { return /^st876_/.test(x.id); })) !== _snap876) _x876.push('データが変わった');
+         // ⑦ 日次の「期間中」の帯は 8/21 23:00〜8/22 07:00
+         var _strip876 = document.createElement('div'); _strip876.id = 'st876Strip'; document.body.appendChild(_strip876);
+         renderDailySpanStrip('st876Strip', _d876b);
+         if (_strip876.textContent.indexOf('8/21 23:00〜8/22 07:00') === -1) _x876.push('期間中の帯:' + _strip876.textContent);
+         _strip876.remove();
+       } finally {
+         for (var _i876 = allTasks.length - 1; _i876 >= 0; _i876--) { if (allTasks[_i876] && /^st876_/.test(allTasks[_i876].id)) allTasks.splice(_i876, 1); }
+         _sidebarDateStr = _svDate876; window._sidebarShowAllCalendars = _svAll876; msbHoldReset();
+         try { renderMonthlySidebarTasks(); } catch (eR876) {}
+       }
+       // ⑧ 週間・タイムラインも同じ1か所から作る（区切りの文字を直書きしない）
+       var _src876 = String(document.documentElement.innerHTML);
+       if (/timeSpan\.textContent = task\.time \+ \(task\.endTime/.test(_src876)) _x876.push('週間・タイムラインに直書きが残る');
+       _x876.length ? ng('ST-876: 日をまたぐ予定の時刻', _x876.join(',')) : ok('ST-876: 日をまたぐ予定の時刻（始まりの日は 23:00〜（翌）07:00・終わりの日は（21日から）〜07:00・途中は（21日〜23日）・月が違えば 11/30・時刻の無い期間とふだんの予定は今まで通り・一覧と期間中の帯・データは変えない）');
+     } catch (e) { ng('ST-876: 例外', e.message); }
      // ===== ST-875: できなかった予定を回す・波線の見た目（v0.99.544） =====
      // 【権威】2026-12-20 きくモンさん「回すボタンも作って」「波線が薄いから波線が入ってるのが見えないんだよ。自分老眼だから」
      try {
