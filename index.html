@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.556 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.557 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.556';
+    const APP_VERSION = 'v0.99.557';
   const APP_LAST_UPDATED = '2026-12-21'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -13199,6 +13199,147 @@ function koyomiRitualOn(key) {
 window.koyomiRitualOn = koyomiRitualOn;
 function _koyomiRitualLog() { try { return JSON.parse(localStorage.getItem('koyomiRitualLog') || '{}') || {}; } catch (e) { return {}; } }
 function _koyomiRitualSave(k, v) { try { var L = _koyomiRitualLog(); if (v === null) delete L[k]; else L[k] = v; localStorage.setItem('koyomiRitualLog', JSON.stringify(L)); } catch (e) {} }
+// ===== v0.99.557: 節気の手紙は、タイムカプセル（自分宛て）で届ける =====
+// 【権威】2026-12-21 きくモンさん「手紙っていうからにはさ、文字数制限外すべきなんじゃないの？あと入力欄も可変しないし、小さいし」
+//   →「クラウドに上げろってこと」→「だから結局これはさ、タイムカプセルなんだよ」→ 3点（1万字・自分宛ては拝啓なし・封をしたら直せない）を「この形で進めて」。
+//   前は端末の中（koyomiRitualLog の letter-年-節気）に60字まで。今は、書いた手紙をタイムカプセル（koyomiru_capsules、クラウド）に自分宛てで封をし、
+//   来年の同じ節気の日の朝9時に届ける（手紙の正はタイムカプセルの1か所。端末には残さない）。届いた手紙はタイムカプセルの「届いた」で読む。
+//   本文の上限はタイムカプセル全体で1万字（サーバー：koyomiru_capsules_body_check・koyomiru_capsule_seal）。自分宛ては「拝啓〜敬具」の型を問わない（サーバー：koyomiru_capsules_letter_form_check）。
+//   端末に残っていた前の手紙（まだ届く日の来ていないもの）は、ログインしたら消さずにタイムカプセルへ移す（koyomiSekkiLetterMigrate、移した印は :moved）。
+//   ほかの儀式（この15日でしたいこと・今日のありがとう など）は今まで通り（端末の中・一行60字）
+var KOYOMI_LETTER_MAX = 10000;
+window.KOYOMI_LETTER_MAX = KOYOMI_LETTER_MAX;
+// 届く日：書いた年の翌年の、同じ節気の節入りの日の朝9時（見つからなければ null）
+function koyomiSekkiLetterOpenAt(year, sekki) {
+  try {
+    for (var mo = 0; mo < 12; mo++) for (var d = 1; d <= 31; d++) {
+      var dt = new Date(year + 1, mo, d, 12); if (dt.getMonth() !== mo) break;
+      var v = koyomiTodayData(dt);
+      if (v && v.sekki === sekki && v.sekkiDay === 1) return new Date(year + 1, mo, d, 9, 0, 0);
+    }
+  } catch (e) {}
+  return null;
+}
+window.koyomiSekkiLetterOpenAt = koyomiSekkiLetterOpenAt;
+function _koyomiYmdJa(d) { return d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+// 封をする（自分宛て）。成功すると新しいカプセルの id を返す。届く日のカレンダーの予定も、タイムカプセルと同じく入れる
+function koyomiSekkiLetterSeal(body, year, sekki, writtenAt) {
+  var openAt = koyomiSekkiLetterOpenAt(year, sekki), me = window._cloudUserId;
+  if (!openAt) return Promise.reject(new Error('bad_open_at'));
+  if (!me) return Promise.reject(new Error('not_logged_in'));
+  var txt = String(body || '').trim().slice(0, KOYOMI_LETTER_MAX); if (!txt) return Promise.reject(new Error('bad_body'));
+  var wd = writtenAt ? new Date(writtenAt) : new Date(); if (isNaN(wd.getTime())) wd = new Date();
+  var sk = Object.assign(koyomiCapsuleSealedKoyomi(wd), { letter: 'sekki', letterSekki: sekki, letterYear: year });   // どの節気の手紙かの印（届いたときに見分ける）
+  return _capsuleRpc('koyomiru_capsule_seal', { p_recipient: me, p_body: txt, p_open_at: openAt.toISOString(), p_sealed_koyomi: sk, p_stationery: 'season' }).then(function(id) {
+    try { koyomiCapsuleEventFor(typeof id === 'string' ? id : null, '自分', new Date().toISOString(), openAt.toISOString()); if (typeof saveAllTasks === 'function') saveAllTasks(); } catch (eEv) {}
+    return id;
+  });
+}
+window.koyomiSekkiLetterSeal = koyomiSekkiLetterSeal;
+// その節気の手紙を、もう封をしたか（自分宛てで、届く日時がちょうどその日の朝9時のもの）
+function koyomiSekkiLetterSealedIn(rows, year, sekki, me) {
+  var at = koyomiSekkiLetterOpenAt(year, sekki); if (!at) return null;
+  return (rows || []).filter(function(r) { return r && !r.canceled_at && r.recipient_id === me && Math.abs(new Date(r.open_at).getTime() - at.getTime()) < 60000; })[0] || null;
+}
+window.koyomiSekkiLetterSealedIn = koyomiSekkiLetterSealedIn;
+// 1年前のその節気に書いた手紙が届いているか（届いた手紙の中から）
+function koyomiSekkiLetterArrivedIn(rows, year, sekki, me) {
+  return (rows || []).filter(function(r) { var k = r && r.sealed_koyomi; return k && k.letter === 'sekki' && r.sender_id === me && k.letterSekki === sekki && Number(k.letterYear) === year - 1; })[0] || null;
+}
+window.koyomiSekkiLetterArrivedIn = koyomiSekkiLetterArrivedIn;
+var _koyomiLetterDraft = {};   // 書きかけ（メモリだけ。風だよりを描き直しても消えないように）
+window._koyomiLetterDraft = _koyomiLetterDraft;
+function koyomiRitualGrow(el) {
+  try { el.style.height = 'auto'; el.style.height = Math.max((el.scrollHeight || 0) + 2, 96) + 'px'; } catch (e) {}
+}
+window.koyomiRitualGrow = koyomiRitualGrow;
+// 儀式の札の中に、節気の手紙の欄を描く（書くほど縦に広がる欄。高さは画面の6割まで、そこから先は欄の中で送る。「封をする」は欄の下の右）
+function koyomiSekkiLetterMount(slot, r, esc) {
+  if (!slot) return;
+  var L = r.letter, openAt = koyomiSekkiLetterOpenAt(L.year, L.sekki), me = window._cloudUserId;
+  var whenTxt = openAt ? _koyomiYmdJa(openAt) + '（来年の' + L.sekki + '）の朝9時' : '来年の' + L.sekki;
+  var line = function(h) { return '<div style="margin-top:6px;font-size:0.86em;line-height:1.7;">' + h + '</div>'; };
+  if (!window._cloudIsLoggedIn || !me) {
+    slot.innerHTML = line('🔐 ログインすると書けます。書いた手紙はタイムカプセルに封をして、' + esc(whenTxt) + 'に届きます。');
+    return;
+  }
+  var draw = function(sealedRow) {
+    if (sealedRow) { slot.innerHTML = line('🔏 封をしました。' + esc(whenTxt) + 'に、タイムカプセルで届きます。'); return; }
+    var mx = KOYOMI_LETTER_MAX;
+    slot.innerHTML = '<div style="margin-top:6px;"><textarea data-rt-letter-in maxlength="' + mx + '" rows="4" placeholder="1年後の自分へ（何行でも書けます）" style="display:block;width:100%;box-sizing:border-box;min-height:96px;max-height:60vh;overflow-y:auto;resize:none;padding:8px 10px;border-radius:10px;border:1px solid rgba(122,59,30,0.3);font-family:inherit;font-size:16px;line-height:1.7;color:inherit;background:rgba(255,255,255,0.8);"></textarea>' +
+      '<div style="font-size:0.76em;opacity:0.75;margin-top:4px;line-height:1.6;">タイムカプセルに封をして、' + esc(whenTxt) + 'に届きます。封をすると直せません。</div>' +
+      '<div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;"><span data-rt-letter-msg style="font-size:0.76em;"></span><span data-rt-count style="font-size:0.75em;opacity:0.65;"></span>' +
+      '<button type="button" data-rt-letter-seal style="padding:6px 14px;border-radius:10px;border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;cursor:pointer;white-space:nowrap;">🔏 封をする</button></div></div>';
+    var ta = slot.querySelector('[data-rt-letter-in]'), cnt = slot.querySelector('[data-rt-count]'), msg = slot.querySelector('[data-rt-letter-msg]'), btn = slot.querySelector('[data-rt-letter-seal]'), dk = L.year + '-' + L.sekki;
+    ta.value = _koyomiLetterDraft[dk] || '';
+    var upd = function() { _koyomiLetterDraft[dk] = ta.value; koyomiRitualGrow(ta); var n = String(ta.value || '').length; cnt.textContent = n >= mx * 0.9 ? n.toLocaleString() + ' / ' + mx.toLocaleString() + '字' : ''; };
+    ta.addEventListener('input', upd); upd();
+    btn.onclick = function() {
+      var t = String(ta.value || '').trim();
+      if (!t) { msg.style.color = '#c0392b'; msg.textContent = '手紙が空。'; return; }
+      msg.textContent = '';
+      _capsuleTwoClick(btn, '🔏 本当に封をする？', function() {
+        btn.disabled = true; msg.style.color = ''; msg.textContent = '封をしている…';
+        koyomiSekkiLetterSeal(t, L.year, L.sekki).then(function(id) {
+          delete _koyomiLetterDraft[dk];
+          draw({ id: id });
+          if (typeof showToast === 'function') showToast('🔏 封をした。' + whenTxt + 'に届く', { type: 'success' });
+        }, function(err) { btn.disabled = false; msg.style.color = '#c0392b'; msg.textContent = (typeof _capsuleErr === 'function') ? _capsuleErr(err) : '封ができなかった。'; });
+      });
+    };
+  };
+  slot.innerHTML = line('…');
+  var sentP = _capsuleRpc('koyomiru_capsule_list_sent').then(function(rows) { return koyomiSekkiLetterSealedIn(rows, L.year, L.sekki, me); }, function() { return null; });
+  var recvP = _capsuleRpc('koyomiru_capsule_list_received').then(function(rows) { return koyomiSekkiLetterArrivedIn(rows, L.year, L.sekki, me); }, function() { return null; });
+  return Promise.all([sentP, recvP]).then(function(a) {
+    draw(a[0]);
+    if (a[1]) {
+      slot.insertAdjacentHTML('afterbegin', '<div style="margin-top:6px;font-size:0.84em;line-height:1.7;">📬 1年前の' + esc(L.sekki) + 'の自分から、手紙が届いています。 <button type="button" data-rt-letter-read style="border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;border-radius:999px;padding:1px 10px;font-size:0.95em;cursor:pointer;">読む</button></div>');
+      var rb = slot.querySelector('[data-rt-letter-read]');
+      if (rb) rb.onclick = function() { var ov = document.getElementById('kazedayoriModal'); if (ov) ov.style.display = 'none'; _capsuleTab = 'received'; switchView('capsule'); };
+    }
+  });
+}
+window.koyomiSekkiLetterMount = koyomiSekkiLetterMount;
+// 端末に残っていた前の節気の手紙を、タイムカプセルへ移す（消さない。移した印 :moved だけ足す）。
+// 届く日（翌年の同じ節気の朝9時）がまだ先の手紙だけ。もう届く日を過ぎた手紙は、今まで通り端末の中で、その日の風だよりに出る
+var _koyomiLetterMigrating = false;
+// 移す手紙の一覧（移していない・中身がある・届く日がまだ先）
+function koyomiSekkiLetterMigrateList(log, now) {
+  var todo = [];
+  Object.keys(log || {}).forEach(function(k) {
+    var m = /^letter-(\d{4})-([^:]+)$/.exec(k); if (!m || log[k + ':moved'] || typeof log[k] !== 'string' || !log[k].trim()) return;
+    var at = koyomiSekkiLetterOpenAt(Number(m[1]), m[2]);
+    if (at && at.getTime() > now + 60000) todo.push({ k: k, year: Number(m[1]), sekki: m[2], body: log[k], at: log[k + ':at'] });
+  });
+  return todo;
+}
+window.koyomiSekkiLetterMigrateList = koyomiSekkiLetterMigrateList;
+function koyomiSekkiLetterMigrate() {
+  if (_koyomiLetterMigrating || !window._cloudIsLoggedIn || !window._cloudUserId || window._isTesting || window._smokeTestRunning) return Promise.resolve(0);
+  if (window._viewOnlyBackup || window._viewOnlyPending) return Promise.resolve(0);
+  var todo = koyomiSekkiLetterMigrateList(_koyomiRitualLog(), Date.now());
+  if (!todo.length) return Promise.resolve(0);
+  _koyomiLetterMigrating = true;
+  var n = 0;
+  return _capsuleRpc('koyomiru_capsule_list_sent').then(function(rows) {
+    var chain = Promise.resolve();
+    todo.forEach(function(x) {
+      chain = chain.then(function() {
+        var had = koyomiSekkiLetterSealedIn(rows, x.year, x.sekki, window._cloudUserId);
+        if (had) { _koyomiRitualSave(x.k + ':moved', had.id || 1); return; }   // もう封をしてある（二重にしない）
+        return koyomiSekkiLetterSeal(x.body, x.year, x.sekki, x.at).then(function(id) { _koyomiRitualSave(x.k + ':moved', id || 1); n++; }, function() {});
+      });
+    });
+    return chain;
+  }).then(function() {
+    _koyomiLetterMigrating = false;
+    if (n && typeof showToast === 'function') showToast('✉️ 前に書いた節気の手紙' + n + '通を、タイムカプセルに移した（届く日は今まで通り）', { type: 'info' });
+    return n;
+  }, function() { _koyomiLetterMigrating = false; return 0; });
+}
+window.koyomiSekkiLetterMigrate = koyomiSekkiLetterMigrate;
+// ===== END v0.99.557 =====
 // 今日の儀式（出すものだけ）。date はその日（端末の日付）
 function koyomiRitualsOf(date) {
   var out = [], ymd = getLocalDateStr(date), m = date.getMonth() + 1, d = date.getDate();
@@ -13262,9 +13403,11 @@ function koyomiRitualsOf(date) {
             input: 'sekki-' + yS + '-' + sName, placeholder: 'この15日でしたいこと', prevDone: (pGoal && !log0[pKey + ':done']) ? pKey + ':done' : '' });
         }
         if (koyomiRitualOn('letter')) {
+          // v0.99.557: 書くのはタイムカプセル（自分宛て）。前に端末に書いた手紙（移す前のもの）が届く日は、今まで通りここに出す
           var got = log0['letter-' + (yS - 1) + '-' + sName];
-          out.push({ key: 'letter', icon: '✉️', title: '節気の手紙', text: '1年後の今日（' + sName + 'の日）の自分へ、ひとこと。来年の' + sName + 'に届く。',
-            note: got ? '📬 1年前の' + sName + 'の自分から：「' + got + '」' : '', input: 'letter-' + yS + '-' + sName, placeholder: '1年後の自分へ' });
+          if (got && log0['letter-' + (yS - 1) + '-' + sName + ':moved']) got = null;   // タイムカプセルに移したものは、タイムカプセルで届く
+          out.push({ key: 'letter', icon: '✉️', title: '節気の手紙', text: '1年後の今日（' + sName + 'の日）の自分へ、手紙を。来年の' + sName + 'に届く。',
+            note: got ? '📬 1年前の' + sName + 'の自分から：「' + got + '」' : '', letter: { year: yS, sekki: sName } });
         }
       }
     }
@@ -13285,18 +13428,20 @@ function koyomiRenderRituals(host, esc, date) {
       var body = '';
       if (r.input) body = saved ? '<div data-rt-saved style="margin-top:6px;font-size:0.9em;">「' + esc(saved) + '」 <button type="button" data-rt-edit style="border:none;background:none;color:inherit;opacity:0.7;font-size:0.85em;text-decoration:underline;cursor:pointer;">書き直す</button></div>'
         : '<div style="display:flex;gap:6px;margin-top:6px;"><input data-rt-in maxlength="60" placeholder="' + esc(r.placeholder) + '" style="flex:1;min-width:0;padding:7px 10px;border-radius:10px;border:1px solid rgba(122,59,30,0.3);font-size:0.9em;background:rgba(255,255,255,0.8);"><button type="button" data-rt-save style="padding:6px 12px;border-radius:10px;border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;cursor:pointer;white-space:nowrap;">残す</button></div>';
+      if (r.letter) body = '<div data-rt-letter-slot></div>';   // v0.99.557: 中身は koyomiSekkiLetterMount が描く
       if (r.mark) body = log[r.mark] ? '<div style="margin-top:6px;font-size:0.9em;">✓ ' + esc(r.markLabel) + '</div>'
         : '<div style="margin-top:6px;"><button type="button" data-rt-mark style="padding:6px 12px;border-radius:10px;border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;cursor:pointer;">' + esc(r.markLabel) + '</button></div>';
       if (r.flow) body = flowed ? '<div style="margin-top:6px;font-size:0.9em;opacity:0.8;">🌊 流した。</div>'
         : '<div style="display:flex;gap:6px;margin-top:6px;"><input data-rt-in maxlength="60" placeholder="' + esc(r.placeholder) + '" style="flex:1;min-width:0;padding:7px 10px;border-radius:10px;border:1px solid rgba(122,59,30,0.3);font-size:0.9em;background:rgba(255,255,255,0.8);"><button type="button" data-rt-flow style="padding:6px 12px;border-radius:10px;border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;cursor:pointer;white-space:nowrap;">流す</button></div>';
       return '<div data-ritual="' + r.key + '" style="margin:12px 0 0;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,0.45);border:1px solid rgba(122,59,30,0.2);text-align:left;">' +
         '<div style="font-weight:800;">' + r.icon + ' ' + esc(r.title) + '</div>' + (r.text ? '<div style="font-size:0.84em;line-height:1.7;margin-top:4px;">' + esc(r.text) + '</div>' : '') +
-        (r.note ? '<div style="font-size:0.82em;margin-top:6px;opacity:0.85;">' + esc(r.note) + (r.prevDone ? ' <button type="button" data-rt-done style="border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;border-radius:999px;padding:1px 8px;font-size:0.95em;cursor:pointer;">✓ できた</button>' : '') + '</div>' : '') + body + '</div>';
+        (r.note ? '<div style="font-size:0.82em;margin-top:6px;opacity:0.85;' + (r.letter ? 'line-height:1.7;white-space:pre-wrap;word-break:break-word;' : '') + '">' + esc(r.note) + (r.prevDone ? ' <button type="button" data-rt-done style="border:1px solid currentColor;background:rgba(255,255,255,0.7);color:inherit;border-radius:999px;padding:1px 8px;font-size:0.95em;cursor:pointer;">✓ できた</button>' : '') + '</div>' : '') + body + '</div>';
     }).join('');
     var anchor = host.querySelector('[data-tip]') || host.querySelector('[data-kaze-closing]');
     if (anchor) anchor.insertAdjacentHTML('beforebegin', html); else host.insertAdjacentHTML('beforeend', html);
     list.forEach(function(r) {
       var box = host.querySelector('[data-ritual="' + r.key + '"]'); if (!box) return;
+      if (r.letter) { try { koyomiSekkiLetterMount(box.querySelector('[data-rt-letter-slot]'), r, esc); } catch (eL) {} }
       var inp = box.querySelector('[data-rt-in]'), sv = box.querySelector('[data-rt-save]'), fl = box.querySelector('[data-rt-flow]'), ed = box.querySelector('[data-rt-edit]'), mk = box.querySelector('[data-rt-mark]');
       if (sv) sv.onclick = function() {
         var t = String(inp.value || '').trim(); if (!t) return;
@@ -13544,7 +13689,7 @@ function koyomiCapsuleIconSvg(size) {
 }
 window.koyomiCapsuleIconSvg = koyomiCapsuleIconSvg;
 var KOYOMI_CAPSULE_ERRORS = {
-  not_logged_in: 'ログインが必要。', bad_body: '手紙が空か、長すぎる（2000字まで）。', bad_open_at: '届く日時は、今より少し先から30年後までにしてほしい。',
+  not_logged_in: 'ログインが必要。', bad_body: '手紙が空か、長すぎる（1万字まで）。', bad_open_at: '届く日時は、今より少し先から30年後までにしてほしい。',
   bad_recipient: '宛先を選んでほしい。', not_same_calendar: 'この人には送れない（同じ共有カレンダーにいる人だけ）。',
   refused: 'この人は、人からのタイムカプセルを受け取らない設定にしている。', choose_cer_action: 'この式を「名前を伏せる」か「式ごと取りやめ」か選んでほしい。', already_replied: 'この手紙には、もう返信をしたためた（1通に1通まで）。', bad_kind: '開封式か返信式を選んでほしい。', not_member: 'この共有カレンダーの仲間ではない（共有カレンダーでだけ開ける）。', bad_title: '開封式の名前を入れてほしい（60字まで）。', ceremony_closed: 'この開封式は、もう締め切っている。', not_now: '今は、その時間ではない（合言葉は、予定の1時間前から24時間後まで）。', bad_answer: '出る・未定・出ないのどれかを選んでほしい。', bad_note: '備考は60字まで。', too_many_tries: '合言葉は、5回まで。', not_allowed: 'それができるのは、係だけ。', bad_pass: '合言葉は、1〜12文字にしてほしい。', suspended: '今は、手紙を書けない期間（決まりに反した手紙があったため）。', pledge_required: '人に手紙を送る前に、委員会の心得への同意が必要。', cannot_send: 'この人には送れない。', report_limit: '今日はこれ以上、通報できない。', already_reported: 'この手紙は、もう通報してある。', bad_report: 'この手紙は通報できない。', bad_reply: 'この手紙には、返信を送れない。', quota: '到着待ちの手紙の数がいっぱい（無料は100通・委員は300通）。到着したら、また書ける。'
 };
@@ -14528,7 +14673,7 @@ function _capsuleRenderWrite(body, e) {
       }).join('') + '</div>' +
       '<div style="font-size:0.74em;color:#8a7f6a;margin-bottom:8px;">季節の便箋は、封をした日の季節の色で届く。</div>' +
       '<div style="font-weight:700;color:#5a4630;margin:12px 0 6px;">📝 手紙</div>' +
-      '<textarea data-cap="body" rows="9" maxlength="2000" placeholder="未来のその日に、届けたいことを。" style="width:100%;box-sizing:border-box;padding:6px 12px;border-radius:12px;border:1px solid #d9c9a6;font-size:15px;line-height:28px;background:#fffdf7;background-image:repeating-linear-gradient(transparent, transparent 27px, #efe3cc 27px, #efe3cc 28px);background-position:0 6px;background-attachment:local;"></textarea>' +
+      '<textarea data-cap="body" rows="9" maxlength="' + KOYOMI_LETTER_MAX + '" placeholder="未来のその日に、届けたいことを。" style="width:100%;box-sizing:border-box;padding:6px 12px;border-radius:12px;border:1px solid #d9c9a6;font-size:15px;line-height:28px;background:#fffdf7;background-image:repeating-linear-gradient(transparent, transparent 27px, #efe3cc 27px, #efe3cc 28px);background-position:0 6px;background-attachment:local;"></textarea>' +
       '<div data-letter-chips-wrap>' + koyomiLetterChipsHtml(e, _capsuleWriteCtx(_capsuleReplyTo ? _capsuleReplyTo.to : (list[0] && list[0].user_id))) + '</div>' +   // v0.76.4 / v0.77.0: 返信の型・相手ごとの出し分け
       // v0.76.75: 【権威】2026-11-17「手紙はすぐに書き始める、という今までの仕様は崩したくない」「説明文でチップが下に追いやられ、気軽に書けなくなった」
       //   → 封筒と切手は、手紙のあと（封をする前）に小さくまとめる。説明文は置かず、見本と一行だけ
@@ -14629,7 +14774,7 @@ function _capsuleRenderWrite(body, e) {
       var t0 = String(_bodyIn.value || '').trim(); if (!t0) { _msg0.style.color = '#c0392b'; _msg0.textContent = '手紙が空。'; return; }
       var a = _capsuleDrafts().filter(function(x) { return x.id !== _capsuleLoadDraftId; });
       var opt = _toSel.options[_toSel.selectedIndex];
-      a.push({ id: _capsuleLoadDraftId || ('d' + Date.now().toString(36)), to: _toSel.value, toName: opt ? opt.textContent : '', date: _dIn.value, time: _tIn.value, body: t0.slice(0, 2000), stationery: _paper, savedAt: (function() { var old = _capsuleDrafts().filter(function(x) { return x.id === _capsuleLoadDraftId; })[0]; return old ? old.savedAt : new Date().toISOString(); })() });
+      a.push({ id: _capsuleLoadDraftId || ('d' + Date.now().toString(36)), to: _toSel.value, toName: opt ? opt.textContent : '', date: _dIn.value, time: _tIn.value, body: t0.slice(0, KOYOMI_LETTER_MAX), stationery: _paper, savedAt: (function() { var old = _capsuleDrafts().filter(function(x) { return x.id === _capsuleLoadDraftId; })[0]; return old ? old.savedAt : new Date().toISOString(); })() });
       _capsuleDraftsSave(a); _capsuleLoadDraftId = null;
       if (typeof showToast === 'function') showToast('🌙 一晩置いた。明日の朝5時から封ができる（この端末の中にだけ置いている）', { type: 'info' });
       renderCapsuleView();
@@ -14688,7 +14833,7 @@ function _capsuleRenderWrite(body, e) {
     body.querySelector('[data-cap="seal"]').onclick = function() {
       var msg = body.querySelector('[data-cap="msg"]'), txt = String(body.querySelector('[data-cap="body"]').value || '').trim(), dv = body.querySelector('[data-cap="date"]').value, to = body.querySelector('[data-cap="to"]').value;
       if (!txt) { msg.style.color = '#c0392b'; msg.textContent = '手紙が空。'; return; }
-      var _fe = koyomiLetterFormError(txt); if (_fe) { msg.style.color = '#c0392b'; msg.textContent = _fe; return; }   // v0.76.3
+      var _fe = (to && to === window._cloudUserId && !_capsuleReplyTo) ? '' : koyomiLetterFormError(txt); /* v0.99.557: 自分宛ては「拝啓〜敬具」の型を問わない（サーバーと同じ） */ if (_fe) { msg.style.color = '#c0392b'; msg.textContent = _fe; return; }   // v0.76.3
       if (_relKey) _setAt(_relAt(_relKey, new Date()));   // v0.77.3: 封をする今から数え直す
       var openAt = _openAtOf(); if (!openAt) { msg.style.color = '#c0392b'; msg.textContent = '開く日と時刻を選んでほしい。'; return; }
       if (_capsuleLoadDraftId) { var _dd = _capsuleDrafts().filter(function(x) { return x.id === _capsuleLoadDraftId; })[0]; if (_dd && koyomiCapsuleDraftReadyAt(_dd.savedAt) > Date.now()) { msg.style.color = '#4a3f6b'; msg.textContent = '🌙 一晩置いている手紙。封ができるのは ' + _capsuleYmd(new Date(koyomiCapsuleDraftReadyAt(_dd.savedAt)).toISOString()) + ' 5:00 から。'; return; } }
@@ -16172,7 +16317,8 @@ window.koyomiRenderCapsuleNotice = koyomiRenderCapsuleNotice;
 // 起動して少し後・10分ごとに見に行く（ナビのタブの絵は、最初からカプセル）
 setTimeout(function() {
   try { koyomiCapsuleCheckArrivals(true); } catch (e) {}
-  setInterval(function() { try { koyomiCapsuleCheckArrivals(true); } catch (e) {} try { koyomiCapsuleCheckCeremonies(); } catch (e2) {} }, 600000);
+  try { koyomiSekkiLetterMigrate(); } catch (eLm) {}   // v0.99.557: 端末に残っていた節気の手紙を、タイムカプセルへ
+  setInterval(function() { try { koyomiCapsuleCheckArrivals(true); } catch (e) {} try { koyomiCapsuleCheckCeremonies(); } catch (e2) {} try { koyomiSekkiLetterMigrate(); } catch (eLm2) {} }, 600000);
 }, 8000);
 // ===== END v0.72.2 =====
 // ===== v0.99.218: 月の丸い夜だけ、うさっぴー恋診断へのお知らせ =====
@@ -105540,7 +105686,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        Object.keys(localStorage).forEach(function(k) { if (!Object.prototype.hasOwnProperty.call(_lsSnap, k)) localStorage.removeItem(k); });
        Object.keys(_lsSnap).forEach(function(k) { if (localStorage.getItem(k) !== _lsSnap[k]) localStorage.setItem(k, _lsSnap[k]); });
        (_sk && /節を迎える（立冬）/.test(_sk.title) && /前の節（霜降）にしたかったこと：「毎朝ストレッチ」/.test(_sk.note) && _sk.prevDone === 'sekki-2026-霜降:done' && _sk.input === 'sekki-2026-立冬' &&
-        _lt && /1年前の立冬の自分から：「一年後も、こよみるを続けていますか」/.test(_lt.note) && _lt.input === 'letter-2026-立冬' && _plain === 0 && _norm === 0)
+        _lt && /1年前の立冬の自分から：「一年後も、こよみるを続けていますか」/.test(_lt.note) && !_lt.input && _lt.letter && _lt.letter.year === 2026 && _lt.letter.sekki === '立冬' && _plain === 0 && _norm === 0)
          ? ok('ST-524·①: 儀式（多め）：節入りの日（2026/11/7 立冬）に「節を迎える」（前の節の霜降に書いたことと、できたの印）と「節気の手紙」（2025年の立冬に書いた手紙が届く）。節入りでない日・ふつう以下では出ない')
          : ng('ST-524·①: 儀式（多め）が違う', [_sk && _sk.title, _sk && _sk.note, _lt && _lt.note, _plain, _norm].join(' / '));
      } catch(e) {
@@ -114862,6 +115008,107 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (!_ap877 || !_ap877.outdated) _x877.push('today-app-outdated');
        _x877.length ? ng('ST-877: ページ別の来訪', _x877.join(',')) : ok('ST-877: 名曲集などのページの来訪をページ別・来た元別に出す（古いDBの答えでは出さない・今日来た人では版の古さに数えず→名曲集と添える）');
      } catch (e) { ng('ST-877: 例外', e.message); }
+     // ===== ST-882: 節気の手紙はタイムカプセル（自分宛て）で届ける・1万字・書くほど広がる欄（v0.99.557） =====
+     // 【権威】2026-12-21 きくモンさん「手紙っていうからにはさ、文字数制限外すべき」「入力欄も可変しないし、小さいし」「結局これはさ、タイムカプセルなんだよ」→「この形で進めて」
+     enqueueSmokeAsyncTest('ST-882', function() {
+     return (async function() {
+     try {
+       var _x882 = [];
+       var _svIn882 = window._cloudIsLoggedIn, _svUid882 = window._cloudUserId, _svSb882 = window.supabaseClient, _svSave882 = saveAllTasks, _len882 = allTasks.length;
+       var _calls882 = [], _sent882 = [], _recv882 = [];
+       var _fake882 = { rpc: function(name, args) { _calls882.push({ name: name, args: args }); var d = name === 'koyomiru_capsule_list_sent' ? _sent882 : name === 'koyomiru_capsule_list_received' ? _recv882 : name === 'koyomiru_capsule_seal' ? 'st882-cap' : null; return Promise.resolve({ data: d, error: null }); } };
+       var _wait882 = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
+       var _esc882 = function(x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+       var _host882 = document.createElement('div');
+       try {
+         window.saveAllTasks = function() {}; saveAllTasks = window.saveAllTasks;
+         // ① 届く日：翌年の同じ節気の節入りの日、朝9時
+         var _o1 = koyomiSekkiLetterOpenAt(2026, '立冬'), _o2 = koyomiSekkiLetterOpenAt(2026, '冬至');
+         var _v1 = _o1 && koyomiTodayData(new Date(_o1.getFullYear(), _o1.getMonth(), _o1.getDate(), 12));
+         if (!_o1 || _o1.getFullYear() !== 2027 || _o1.getHours() !== 9 || _o1.getMinutes() !== 0 || !_v1 || _v1.sekki !== '立冬' || _v1.sekkiDay !== 1) _x882.push('届く日（立冬）が違う:' + _o1);
+         if (!_o2 || _o2.getFullYear() !== 2027 || _o2.getMonth() !== 11) _x882.push('届く日（冬至）が違う:' + _o2);
+         // ② 儀式の札：手紙は端末に書く欄（input）を持たず、タイムカプセルへ（letter）
+         var _ordS = allSettings.ui.koyomiOrder ? JSON.parse(JSON.stringify(allSettings.ui.koyomiOrder)) : null, _lsSv = localStorage.getItem('koyomiRitualLog');
+         allSettings.ui.koyomiOrder = Object.assign(JSON.parse(JSON.stringify(KOYOMI_ORDER_DEFAULT)), { ritual: 'many' });
+         localStorage.setItem('koyomiRitualLog', JSON.stringify({ 'letter-2025-立冬': 'むかしの手紙', 'letter-2025-立冬:moved': 'x' }));
+         var _lt = koyomiRitualsOf(new Date(2026, 10, 7, 12)).filter(function(r) { return r.key === 'letter'; })[0];
+         if (!_lt || _lt.input || !_lt.letter || _lt.letter.year !== 2026 || _lt.letter.sekki !== '立冬') _x882.push('札がタイムカプセル向きでない');
+         if (_lt && _lt.note) _x882.push('移した手紙が端末からも届いている');
+         localStorage.setItem('koyomiRitualLog', JSON.stringify({ 'letter-2025-立冬': 'むかしの手紙' }));
+         var _lt2 = koyomiRitualsOf(new Date(2026, 10, 7, 12)).filter(function(r) { return r.key === 'letter'; })[0];
+         if (!_lt2 || !/むかしの手紙/.test(_lt2.note || '')) _x882.push('移す前の手紙が届く日に出ない');
+         // ③ 移す手紙の一覧：届く日がまだ先のものだけ・移した印のあるものは除く・中身は消さない
+         var _lg = { 'letter-2025-立冬': '届いた手紙', 'letter-2026-冬至': '一行目\n二行目', 'letter-2026-冬至:at': '2026-12-21T03:00:00.000Z', 'letter-2026-立冬': 'もう移した', 'letter-2026-立冬:moved': 'c1', 'sekki-2026-冬至': '別のもの' };
+         var _todo = koyomiSekkiLetterMigrateList(_lg, new Date(2026, 11, 21, 12).getTime());
+         if (_todo.length !== 1 || _todo[0].k !== 'letter-2026-冬至' || _todo[0].body !== '一行目\n二行目' || _todo[0].year !== 2026 || _todo[0].sekki !== '冬至') _x882.push('移す一覧が違う:' + JSON.stringify(_todo));
+         // ④ ログインしていない：書く欄を出さず、ログインの案内
+         window._cloudIsLoggedIn = false; window._cloudUserId = null;
+         _host882.innerHTML = '<div data-kaze-closing></div>'; document.body.appendChild(_host882);
+         koyomiSekkiLetterMount((function() { var d = document.createElement('div'); _host882.appendChild(d); return d; })(), { letter: { year: 2026, sekki: '冬至' } }, _esc882);
+         if (_host882.querySelector('[data-rt-letter-in]') || !/ログインすると書けます/.test(_host882.textContent)) _x882.push('未ログインの案内が違う');
+         // ⑤ ログイン中・まだ封をしていない：何行でも書ける欄（1万字・広がる）→ 2回押して封。本文は改行も長さもそのまま
+         window._cloudIsLoggedIn = true; window._cloudUserId = 'st882-me'; window.supabaseClient = _fake882;
+         _host882.innerHTML = ''; var _slot = document.createElement('div'); _host882.appendChild(_slot);
+         await koyomiSekkiLetterMount(_slot, { letter: { year: 2026, sekki: '冬至' } }, _esc882);
+         var _ta = _slot.querySelector('textarea[data-rt-letter-in]');
+         if (!_ta) _x882.push('書く欄が無い');
+         else {
+           if (_ta.getAttribute('maxlength') !== '10000') _x882.push('上限が1万字でない:' + _ta.getAttribute('maxlength'));
+           if (!/max-height:\s*60vh/.test(_ta.getAttribute('style')) || !/font-size:\s*16px/.test(_ta.getAttribute('style'))) _x882.push('欄の形が違う');
+           var _long = new Array(401).join('一年後のわたしへ。\n') + 'おわり';   // 4000字ほど・改行入り
+           _ta.value = _long; _ta.dispatchEvent(new Event('input'));
+           if (!/px$/.test(_ta.style.height)) _x882.push('書いても高さが変わらない');
+           var _btn = _slot.querySelector('[data-rt-letter-seal]');
+           _btn.click();
+           if (_calls882.some(function(c) { return c.name === 'koyomiru_capsule_seal'; })) _x882.push('1回で封をした（確かめが無い）');
+           _btn.click(); await _wait882(30);
+           var _seal = _calls882.filter(function(c) { return c.name === 'koyomiru_capsule_seal'; })[0];
+           if (!_seal) _x882.push('封をしていない');
+           else {
+             var _a = _seal.args;
+             if (_a.p_body !== _long.trim()) _x882.push('本文が切れた・変わった:' + (_a.p_body || '').length);
+             if (_a.p_recipient !== 'st882-me') _x882.push('自分宛てでない');
+             if (new Date(_a.p_open_at).getTime() !== _o2.getTime()) _x882.push('届く日時が違う');
+             if (!_a.p_sealed_koyomi || _a.p_sealed_koyomi.letter !== 'sekki' || _a.p_sealed_koyomi.letterSekki !== '冬至' || _a.p_sealed_koyomi.letterYear !== 2026) _x882.push('手紙の印が無い');
+             if (_a.p_stationery !== 'season') _x882.push('便箋が違う');
+           }
+           if (!/封をしました/.test(_slot.textContent) || _slot.querySelector('textarea')) _x882.push('封をしたあとの表示が違う');
+           if (!allTasks.some(function(t) { return t && t.capsuleId === 'st882-cap'; })) _x882.push('届く日の予定が入らない');
+         }
+         // ⑥ もう封をしてある（届く日時がその朝9時の自分宛て）：書く欄は出さない
+         _sent882 = [{ id: 'c9', recipient_id: 'st882-me', open_at: _o2.toISOString(), canceled_at: null }];
+         _slot.innerHTML = ''; await koyomiSekkiLetterMount(_slot, { letter: { year: 2026, sekki: '冬至' } }, _esc882);
+         if (_slot.querySelector('textarea') || !/封をしました/.test(_slot.textContent)) _x882.push('封をした手紙があるのに書く欄が出た');
+         if (koyomiSekkiLetterSealedIn([{ id: 'c8', recipient_id: 'other', open_at: _o2.toISOString() }], 2026, '冬至', 'st882-me')) _x882.push('人宛てを自分の手紙と見た');
+         // ⑦ 1年前の手紙が届いている：読む案内
+         _sent882 = []; _recv882 = [{ id: 'r1', sender_id: 'st882-me', sealed_koyomi: { letter: 'sekki', letterSekki: '冬至', letterYear: 2025 } }];
+         _slot.innerHTML = ''; await koyomiSekkiLetterMount(_slot, { letter: { year: 2026, sekki: '冬至' } }, _esc882);
+         if (!_slot.querySelector('[data-rt-letter-read]') || !/1年前の冬至の自分から/.test(_slot.textContent)) _x882.push('届いた手紙の案内が無い');
+         // ⑧ ほかの儀式（この15日でしたいこと）は今まで通り一行60字
+         localStorage.setItem('koyomiRitualLog', '{}');
+         var _h2 = document.createElement('div'); _h2.innerHTML = '<div data-kaze-closing></div>'; document.body.appendChild(_h2);
+         window._cloudIsLoggedIn = false;
+         koyomiRenderRituals(_h2, _esc882, new Date(2026, 10, 7, 12));   // 立冬の節入り
+         var _sk = _h2.querySelector('[data-ritual="sekki"] input[data-rt-in]');
+         if (!_sk || _sk.getAttribute('maxlength') !== '60') _x882.push('この15日でしたいことが変わった');
+         _h2.remove();
+         if (_ordS === null) delete allSettings.ui.koyomiOrder; else allSettings.ui.koyomiOrder = _ordS;
+         if (_lsSv === null) localStorage.removeItem('koyomiRitualLog'); else localStorage.setItem('koyomiRitualLog', _lsSv);
+         // ⑨ タイムカプセル全体：1万字・自分宛ては「拝啓〜敬具」を問わない
+         if (!/1万字まで/.test(KOYOMI_CAPSULE_ERRORS.bad_body)) _x882.push('タイムカプセルの上限の言葉が古い');
+         var _w882 = String(_capsuleRenderWrite);
+         if (!/maxlength="' \+ KOYOMI_LETTER_MAX/.test(_w882) || /maxlength="2000"/.test(_w882)) _x882.push('タイムカプセルの欄が2000字のまま');
+         if (!/to === window\._cloudUserId && !_capsuleReplyTo\) \? '' : koyomiLetterFormError/.test(_w882)) _x882.push('自分宛ての型の扱いが無い');
+       } finally {
+         window._cloudIsLoggedIn = _svIn882; window._cloudUserId = _svUid882; window.supabaseClient = _svSb882;
+         window.saveAllTasks = _svSave882; saveAllTasks = _svSave882;
+         allTasks.splice(_len882);
+         _host882.remove();
+       }
+       _x882.length ? ng('ST-882: 節気の手紙', _x882.join(',')) : ok('ST-882: 節気の手紙はタイムカプセル（自分宛て・翌年の同じ節気の朝9時）で届く。1万字・改行のまま・書くほど広がる欄・2回押して封・封をしたら欄は出ない・届いたら読む案内・前の手紙は届く日が先のものだけ移す。ほかの儀式は一行60字のまま');
+     } catch (e) { ng('ST-882: 例外', e.message); }
+     })();
+     });
      // ===== ST-881: ログイン中は登録のすすめの帯を出さない（v0.99.556） =====
      // 【権威】2026-12-21 きくモンさん「ログイン中なのに…登録しませんかが出てきてしまう…これバグだと思う」「機種変ってさ、おかしいから、携帯の機種変更等をしても…文字も直しとけよ」
      enqueueSmokeAsyncTest('ST-881', function() {
