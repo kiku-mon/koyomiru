@@ -1116,6 +1116,28 @@ function frame(list,i,mode){ var k=list[i]; document.body.className=k[3]||'';
   var dots=''; if(mode==='y'&&st.fromK){ for(var q=0;q<K.length;q++) dots+='<i class="done"></i>'; dots+='<span style="width:8px"></span>'; } for(var j=0;j<list.length;j++) dots+='<i class="'+(j===i?'on':j<i?'done':'')+'"></i>';
   return '<div class="top"><span>'+(mode==='y'?'勇気づけ神楽':'共感神楽～心のピンマップ～')+'</span><a href="#" id="quit">やめる</a></div><div class="dots">'+dots+'</div><div class="kata"><div class="no">'+k[0]+'</div><div class="nm">'+k[1]+'</div></div>'; }
 function say(ch,txt,m){ return '<div class="say"><div class="ch">'+CH[ch](m)+'</div><div class="bb">'+txt+'</div></div>'; }
+// ---------- 振り仮名 ----------
+// 2026-12-22 きくモンさん「漢字が難しすぎちゃって、全部振り仮名振ってあげて。共感神楽全部に。6、7、8とか全然読めません」
+// 読みは本人の指定を優先（感汲み＝かんぐみ、四人要＝しじんよう、正の＝せい、負の＝ふ）。影聴き＝かげぎき（本人確認）
+// 2026-12-22 きくモンさん「巫女だとかもいらない…稽古もいらない…自他一如はいる」→ 振るのは型の番号と型の名前の難しい漢字（と本人が挙げた言葉）だけ
+// 画面（#app）に出た字に、あとから ruby を付ける。型の番号（壱〜拾参・零）は、番号として出ている所（字の頭で、後ろが空白か終わり）だけ
+var RB={'正の四人要':'<ruby>正<rt>せい</rt></ruby>の<ruby>四人要<rt>しじんよう</rt></ruby>','負の四人要':'<ruby>負<rt>ふ</rt></ruby>の<ruby>四人要<rt>しじんよう</rt></ruby>',
+ '明鏡止水':'めいきょうしすい','止水輪転':'しすいりんてん','一陽来復':'いちようらいふく','自他一如':'じたいちにょ','何故断':'なぜだ','感汲':'かんぐ','四人要':'しじんよう','六人要':'ろくじんよう',
+ '流鏑馬':'やぶさめ','残心':'ざんしん','円環':'えんかん','一舞':'ひとまい','影聴':'かげぎ','神楽':'かぐら',
+ '還':'かえ'};
+var RBNO={'拾壱':'じゅういち','拾弐':'じゅうに','拾参':'じゅうさん','零':'れい','壱':'いち','弐':'に','参':'さん','肆':'し','伍':'ご','陸':'ろく','漆':'しち','捌':'はち','玖':'く','拾':'じゅう'};
+var RBK=Object.keys(RB).sort(function(a,b){ return b.length-a.length; }), RBRE=new RegExp(RBK.join('|')), RBREG=new RegExp(RBK.join('|'),'g'),
+    RBNORE=/^(\s*)(拾壱|拾弐|拾参|零|壱|弐|参|肆|伍|陸|漆|捌|玖|拾)(?=\s|$)/;
+function rbHtml(t){ var m=RBNORE.exec(t), h='';
+  if(m){ h=esc(m[1])+'<ruby>'+m[2]+'<rt>'+RBNO[m[2]]+'</rt></ruby>'; t=t.slice(m[0].length); }
+  var last=0; t.replace(RBREG,function(w,at){ h+=esc(t.slice(last,at))+(RB[w].charAt(0)==='<'?RB[w]:'<ruby>'+w+'<rt>'+RB[w]+'</rt></ruby>'); last=at+w.length; return w; });
+  return h+esc(t.slice(last)); }
+function rubyfy(root){ if(!root||!document.createTreeWalker) return; var list=[], tw=document.createTreeWalker(root,4,null), n;
+  while((n=tw.nextNode())){ var p=n.parentNode, skip=false; for(;p&&p!==root;p=p.parentNode){ if(/^(RUBY|RT|RP|TEXTAREA|SCRIPT|STYLE|svg|text|TITLE|OPTION)$/i.test(p.nodeName)){ skip=true; break; } }
+    if(!skip&&(RBRE.test(n.data)||RBNORE.test(n.data))) list.push(n); }
+  list.forEach(function(t){ var tp=document.createElement('template'); tp.innerHTML=rbHtml(t.data); if(t.parentNode) t.parentNode.replaceChild(tp.content,t); }); }
+(function(){ var app=$('app'); if(!app||!window.MutationObserver) return; var o=new MutationObserver(function(){ o.disconnect(); try{ rubyfy(app); }catch(e){} o.observe(app,{childList:true,subtree:true,characterData:true}); });
+  o.observe(app,{childList:true,subtree:true,characterData:true}); })();
 // ---------- はじめの画面 ----------
 function render(){ _kgCache=null; stopTimers(); var a=$('app');
   // 【権威】2026-12-02 きくモンさん「一般公開する」→ 管理者だけの制限を外す（isAdmin は残すが使わない）
@@ -1160,7 +1182,7 @@ function menuHtml(){ var a=$('app'), lg=logs(), op=lvOpen(), stp=stamps(), n=sta
     if(done.length) h+='<p class="mhd">もう一度、舞う</p>'+fold('fDone','舞った段を、もう一度（'+done.length+'）',done.map(function(i){ var s=SCENES[i]; return '<button class="sub lv1" data-pr="'+i+'"><b>'+(s.exam?'🎓 ':'')+RANKN[i]+' ✓</b>　'+esc(s.who)+'</button>'; }).join('')); }
   h+='<p class="mhd">知る</p>';
   h+='<button class="sub" id="hmW" style="margin:0 0 8px">👹 悪役会議室　〜ワル言葉図鑑〜</button>';   // 2026-12-08 段を進めていなくても開ける
-  h+=fold('fSix','共感の六行とは','<p>あたかも相手であるかのように、相手の目で見て、相手の耳で聴き、相手の肌で感じ、相手の心で想い、相手の呼吸で呼吸しきり、自分の呼吸に還る。</p><p style="font-size:.85em;opacity:.8">十三の型で、この六行を舞います。最後に、場面にちょうどいい一言を選んで、相手の本音を射抜きます。</p>');
+  h+=fold('fSix','共感の六行とは','<p>あたかも相手であるかのように、相手の目で見て、相手の耳で聴き、相手の肌で感じ、相手の心で想い、相手の呼吸で呼吸しきり、自分の呼吸に還る。</p><p style="font-size:.85em;opacity:.8">入る5つと還る1つ。その間に、心のピンマップの3つの型がある。相手の心の海に潜って、関心事・気持ち・ニーズのピンを立てていく。</p><p style="font-size:.85em;opacity:.8">十三の型で、この六行を舞います。最後に、場面にちょうどいい一言を選んで、相手の本音を射抜きます。</p>');
   // 【権威】2026-12-02 きくモンさん「アンソニーロビンズ出典明記。アドラーも」
   h+=fold('fSrc','出典・参考','<div class="src" style="margin:0">'+
    '<p>共感の考え方：アルフレッド・アドラー「他者の目で見て、他者の耳で聞き、他者の心で感じる」（岸見一郎・古賀史健『幸せになる勇気』ダイヤモンド社、2016）</p>'+
@@ -1523,7 +1545,7 @@ function enkan(){
   if(st.examFail) h+='<div class="sum" style="text-align:center"><p><b>卒業試験は、合格ならず。</b></p><p style="font-size:.88em">影は、もっと奥に隠れています。何度でも受け直せます。</p><button class="sub" id="retryExam">もう一度、受ける</button></div>';
   h+=say('ohi','止水輪転（しすいりんてん）。<br>澄んだ心のまま、止まらずに巡っていこう。<br>あなたが舞った跡です。')+
    '<div class="lvh">型ごとの一覧</div>'+rowsHtml(kataRows('k'))+'<div class="lvh">心のピンマップ</div>'+textHtml(null,false,true)+'<div class="map"><span class="i">関心事</span><span class="f">気持ち</span><span class="n">ニーズ</span></div>'+
-   '<div class="sum"><p style="font-size:.88em"><b>カール・ロジャーズの、聴く3つの姿勢</b><br>共感的理解＝共感の六行<br>無条件の肯定的関心＝決めつけない（相手の背景に配慮しながら、相手の存在に関心を向け続ける）<br>自己一致＝流鏑馬の、本当の自分の言葉</p></div>';
+   '<div class="sum"><p style="font-size:.88em"><b>カール・ロジャーズの、聴く3つの姿勢</b><br>共感的理解＝共感の六行<br>無条件の肯定的関心＝誠実な関心を寄せ続ける（その結果、決めつけない）<br>自己一致＝流鏑馬の、本当の自分の言葉</p></div>';
   return h+(yukiOn()?'<button class="next" id="toY">🌅 極意・一陽来復へ</button><button class="ghost" id="endK">ここで<ruby>一舞<rt>ひとまい</rt></ruby>を終える</button>':'<button class="next" id="endK"><ruby>一舞<rt>ひとまい</rt></ruby>を終える</button>'); }
 // お手本：作者の読み（点数のあと、押したときだけ）
 // お手本で光らせる所：区切りが変わってもずれないよう、行の文字の位置で重なるかたまりを光らせる
