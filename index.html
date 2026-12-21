@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.548 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.549 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -302,7 +302,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.548';
+    const APP_VERSION = 'v0.99.549';
   const APP_LAST_UPDATED = '2026-12-21'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -60075,7 +60075,7 @@ function _buildVisitOverview(detailRows, summaryRows, currentVersion, todayYmd) 
   // v0.49.8: 【権威】2026-10-01、週ごとの数字より先に、まず「今日来た人」を、誰が・どの経路で・何時に、
   // ひと目で見たい、との要望。今日と昨日の訪問を、新しい順に1件ずつ並べる（自分と機械は除き、件数を添える）。
   var SOURCE_LABELS = { invite: '招待', viewonly: '見るだけ', direct: '直接', line: 'LINE', homescreen: 'ホーム画面', x: 'X', discord: 'Discord',
-    mailmagazine: 'メルマガ', note: 'note', blog: 'ブログ', 'chatgpt.com': 'ChatGPT', other: 'その他' };
+    mailmagazine: 'メルマガ', note: 'note', blog: 'ブログ', 'chatgpt.com': 'ChatGPT', other: 'その他', inside: 'こよみるの中', meta: 'Instagram等' };
   var timeOf = function(x) {
     if (x.visit_time) return String(x.visit_time).slice(0, 5);
     var t = new Date(x.visited_at || ''); if (isNaN(t)) return '';
@@ -60097,9 +60097,12 @@ function _buildVisitOverview(detailRows, summaryRows, currentVersion, todayYmd) 
       if (x.is_dev) { selfCount++; return; }
       if (isMachineRow(x)) { machineCount++; return; }
       var w = whoOf(x);
-      list.push({ time: timeOf(x), who: w.name, named: w.named, source: SOURCE_LABELS[x.source] || x.source || '直接',
+      // v0.99.549: 本体以外のページ（名曲集など）の来訪は、DBが版の欄に「ページ:名前」と入れてくる。版の古さには数えず、来た元に添える
+      var _pageOf = /^ページ:/.test(String(x.app_version || '')) ? String(x.app_version).slice(4) : '';
+      var _srcJa = SOURCE_LABELS[x.source] || x.source || '直接';
+      list.push({ time: timeOf(x), who: w.name, named: w.named, source: _pageOf ? _srcJa + '→' + ((window.KOYOMI_VISIT_PAGE_JA || {})[_pageOf] || _pageOf) : _srcJa,
         isFirst: !!x.is_first, loggedIn: !!x.is_logged_in,
-        outdated: !!(x.app_version && currentVersion && x.app_version !== currentVersion), version: x.app_version || '' });
+        outdated: !_pageOf && !!(x.app_version && currentVersion && x.app_version !== currentVersion), version: _pageOf ? '' : (x.app_version || '') });
     });
     list.sort(function(a, b) { return String(b.time).localeCompare(String(a.time)); });
     var people = {}; list.forEach(function(v) { people[v.who] = true; });
@@ -60212,7 +60215,27 @@ window._renderVisitOverviewHtml = _renderVisitOverviewHtml;
 //   数えるのは DB（koyomiru_admin_visit_overview）。画面は受け取って描くだけ。機械は隠さず、人の数とは別に数と一覧を出す
 //   流れ：来た人 → ログインした人 → 使い続けている人（ログインして、2週以上来た人）。円：はじめて来たときの経路（人ごと）
 var KOYOMI_VISIT_SOURCE_JA = { invite: '招待', viewonly: '見るだけ', direct: '直接', line: 'LINE', homescreen: 'ホーム画面', x: 'X', discord: 'Discord',
-  mailmagazine: 'メルマガ', note: 'note', blog: 'ブログ', 'chatgpt.com': 'ChatGPT', other: 'その他' };
+  mailmagazine: 'メルマガ', note: 'note', blog: 'ブログ', 'chatgpt.com': 'ChatGPT', other: 'その他', inside: 'こよみるの中', meta: 'Instagram等' };
+// v0.99.549【権威】2026-12-21 きくモンさん「2つとも進めて」（名曲集ページにも本体と同じ数え方。管理者の集計でページ別・来た元別に）
+//   ページの名前は /koyomi-visit.js の data-page（記録は koyomiru_visits の page 列）。ここは画面に出す呼び名だけ
+var KOYOMI_VISIT_PAGE_JA = { app: 'こよみる本体', meikyoku: '名曲集' };
+window.KOYOMI_VISIT_PAGE_JA = KOYOMI_VISIT_PAGE_JA;
+// ページ別・来た元別（人ごと）。数えるのは DB（koyomiru_admin_visit_overview の pages）。画面は描くだけ
+function koyomiVisitPagesHtml(pages, days) {
+  var esc = function(x) { return (typeof _escapeHtml === 'function') ? _escapeHtml(String(x == null ? '' : x)) : String(x == null ? '' : x); };
+  pages = Array.isArray(pages) ? pages : [];
+  var h = '<div data-visit-pages style="margin-top:10px;padding-top:8px;border-top:1px solid #2c3650;">' +
+    '<div style="font-size:0.85em;font-weight:700;color:#e6edf7;margin-bottom:4px;">📄 ページ別・どこから来たか <span style="font-size:0.85em;font-weight:400;color:#7a8494;">（' + (days || 30) + '日・人ごと）</span></div>';
+  if (!pages.length) return h + '<div style="font-size:0.78em;color:#7a8494;">まだいません</div></div>';
+  pages.forEach(function(pg) {
+    var src = pg.sources || {}, ks = Object.keys(src).filter(function(k) { return +src[k] > 0; }).sort(function(a, b) { return src[b] - src[a]; });
+    h += '<div data-visit-page="' + esc(pg.page) + '" style="margin:4px 0 6px;"><div style="display:flex;justify-content:space-between;font-size:0.84em;"><span style="color:#e6edf7;">' +
+      esc(KOYOMI_VISIT_PAGE_JA[pg.page] || pg.page) + '</span><span><b style="color:#fff;">' + (+pg.people || 0) + '人</b> <span style="color:#7a8494;">のべ' + (+pg.visits || 0) + '日</span></span></div>' +
+      '<div style="font-size:0.76em;color:#9aa6b8;line-height:1.6;">' + (ks.length ? ks.map(function(k) { return esc(KOYOMI_VISIT_SOURCE_JA[k] || k) + ' ' + src[k] + '人'; }).join('・') : '—') + '</div></div>';
+  });
+  return h + '<div style="font-size:0.68em;color:#6b7385;">同じ人が別の日に別の経路で来ると、それぞれに数えます</div></div>';
+}
+window.koyomiVisitPagesHtml = koyomiVisitPagesHtml;
 var KOYOMI_VISIT_MACHINE_WHY = {
   '日本時間でない': '海外の時刻の端末が1回だけ来て、ログインもしていないもの（検索サイトや、Xなどがリンクの見本を作りに来るもの）',
   '古い仕組み': '暗号の乱数が使えない古い仕組みの端末（巡回やリンクの見本づくり）',
@@ -60264,6 +60287,8 @@ function koyomiVisitSummaryHtml(j) {
         (hm ? '<div style="height:' + hm + 'px;background:#6b7385;border-radius:1px;"></div>' : '') + (hp ? '<div style="height:' + hp + 'px;background:#5b8def;border-radius:1px;"></div>' : '') + '</div>';
     }).join('') + '</div>' +
     (dl.length ? '<div style="display:flex;justify-content:space-between;font-size:0.65em;color:#7a8494;"><span>' + esc(String(dl[0].day).slice(5).replace('-', '/')) + '</span><span>' + esc(String(dl[dl.length - 1].day).slice(5).replace('-', '/')) + '</span></div>' : '');
+  // ページ別（v0.99.549）
+  if (Array.isArray(j.pages)) h += koyomiVisitPagesHtml(j.pages, days);
   // 機械の巡回
   var mv = +t.machine_visits || 0, br = m.by_reason || {}, rc = m.recent || [];
   h += '<div data-visit-machine style="margin-top:10px;padding-top:8px;border-top:1px solid #2c3650;"><div style="font-size:0.9em;font-weight:700;color:#c9d3e3;">🤖 機械の巡回 <b style="color:#fff;">' + mv + '件</b>' +
@@ -114389,6 +114414,29 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        }
        _x875.length ? ng('ST-875: できなかった予定を回す', _x875.join(',')) : ok('ST-875: できなかった予定を回す（元は〰で残り新しい予定・2回目は直すだけ・仲間の予定は回さない・繰り返しは1回分・一覧は↷1つで押すと日付を選ぶ（元の日なら取り消し）・帯の波線・どの画面も済んだ予定の地・タイムラインの地の色）');
      } catch (e) { ng('ST-875: 例外', e.message); }
+     // ===== ST-877: 名曲集などのページの来訪をページ別・来た元別に出す（v0.99.549） =====
+     // 【権威】2026-12-21 きくモンさん「2つとも進めて」（名曲集にも本体と同じ数え方。管理者の集計でページ別・来た元別）
+     //   数えるのは DB（koyomiru_admin_visit_overview の pages）と /koyomi-visit.js。ここは画面の描き方と、今日来た人の並びを見る
+     try {
+       var _x877 = [];
+       var _sm877 = koyomiVisitSummaryHtml({ days: 30, funnel: { came: 3 }, totals: {}, sources: { x: 2 }, daily: [], machine: {},
+         pages: [{ page: 'app', people: 2, visits: 5, sources: { direct: 2 } }, { page: 'meikyoku', people: 3, visits: 4, sources: { x: 2, inside: 1 } }] });
+       if (!/data-visit-pages/.test(_sm877) || !/data-visit-page="meikyoku"/.test(_sm877)) _x877.push('pages-block');
+       if (!/名曲集/.test(_sm877) || !/X 2人/.test(_sm877) || !/こよみるの中 1人/.test(_sm877) || !/こよみる本体/.test(_sm877)) _x877.push('labels');
+       if (!/data-visit-pages/.test(koyomiVisitSummaryHtml({ days: 30, funnel: {}, totals: {}, pages: [] }))) _x877.push('empty');
+       if (/data-visit-pages/.test(koyomiVisitSummaryHtml({ days: 30, funnel: {}, totals: {} }))) _x877.push('old-db-no-pages');   // 古いDBの答え（pages なし）では出さない
+       if (!/&lt;b&gt;/.test(koyomiVisitPagesHtml([{ page: '<b>', people: 1, visits: 1, sources: { '<b>': 1 } }], 30))) _x877.push('escape');
+       // 今日来た人：名曲集の来訪は「古い版」にせず、来た元に「→名曲集」を添える
+       var _ov877 = _buildVisitOverview([
+         { visit_day: '2026-12-21', visit_time: '09:00', visitor: 'mk000001', source: 'x', app_version: 'ページ:meikyoku' },
+         { visit_day: '2026-12-21', visit_time: '09:05', visitor: 'ap000001', source: 'direct', app_version: 'v0.0.1' }
+       ], [], 'v9.9.9', '2026-12-21');
+       var _mk877 = _ov877.today.visits.filter(function(v) { return /名曲集/.test(v.source); })[0];
+       var _ap877 = _ov877.today.visits.filter(function(v) { return v.source === '直接'; })[0];
+       if (!_mk877 || _mk877.source !== 'X→名曲集' || _mk877.outdated || _mk877.version !== '') _x877.push('today-page:' + JSON.stringify(_mk877));
+       if (!_ap877 || !_ap877.outdated) _x877.push('today-app-outdated');
+       _x877.length ? ng('ST-877: ページ別の来訪', _x877.join(',')) : ok('ST-877: 名曲集などのページの来訪をページ別・来た元別に出す（古いDBの答えでは出さない・今日来た人では版の古さに数えず→名曲集と添える）');
+     } catch (e) { ng('ST-877: 例外', e.message); }
      // ===== ST-874: 丸ボタンは 未完了 → ✓できた → 〰できなかった → 未完了（v0.99.542） =====
      // 【権威】2026-12-20 きくモンさん「できなかったっていうのを…できなかったって言ったときだけが波線になってる。…振り返りたいから波線もできるようにしたい」
      try {
