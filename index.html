@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.573 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.574 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.573';
+    const APP_VERSION = 'v0.99.574';
   const APP_LAST_UPDATED = '2026-12-22'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -27955,44 +27955,197 @@ function myDeckApply(idx) {
       const end = ends.length ? ends[ends.length - 1] : (bp.endDate || null);
       return { start, end };
     }
-    // ===== GDP・業 独立管理 =====
+    // ===== v0.99.574: 徳・業・GDP とその記録は、クラウドの1か所（allSettings.economy）に =====
+    // 【権威】2026-12-22 きくモンさん「進めて。端末に残す、とか、何？クラウドにあげたいと言った。全部。」
+    //   前は端末の中（tokuPoints／gouPoints／gdpPoints／tokuLog／gouLog／gdpLog）にしかなく、機種変更で消え、スマホとPCで数が違っていた。
+    //   正（1か所）＝ allSettings.economy。設定と同じく koyomiru_user_settings に1人1行で同期され、本人しか読み書きできない。
+    //   { v, toku, gou, gdp, days:{ 'YYYY-MM-DD': その日に済みにした数 }, log:{ toku:[], gou:[], gdp:[] } }
+    //   連続稼働の日数は days から数える（days は上限なし。1日1行なので軽い）。前は徳の記録（上限1000件）から数えていて、古い分が消えると数え違えた。
+    //   log は画面で最近の分を見せるためだけのもの（徳300・業100・GDP300件）。数の正は toku／gou／gdp、日の正は days。
+    //   端末に残る前の分は消さない。クラウドの設定を取り込んだあとに1回だけ移す（koyomiEcoMigrate）
+    var KOYOMI_ECO_LOG_MAX = { toku: 300, gou: 100, gdp: 300, escape: 100 };
+    window.KOYOMI_ECO_LOG_MAX = KOYOMI_ECO_LOG_MAX;
+    function koyomiEco() {
+      if (typeof allSettings === 'undefined' || !allSettings) return { v: 1, toku: 0, gou: 0, gdp: 0, days: {}, log: { toku: [], gou: [], gdp: [] } };
+      var e = allSettings.economy;
+      if (!e || typeof e !== 'object' || Array.isArray(e)) e = allSettings.economy = {};
+      if (e.v !== 1) e.v = 1;
+      ['toku', 'gou', 'gdp'].forEach(function(k) { var n = Number(e[k]); e[k] = isFinite(n) ? Math.round(n) : 0; });
+      if (!e.days || typeof e.days !== 'object' || Array.isArray(e.days)) e.days = {};
+      if (!e.log || typeof e.log !== 'object' || Array.isArray(e.log)) e.log = {};
+      ['toku', 'gou', 'gdp', 'escape'].forEach(function(k) { if (!Array.isArray(e.log[k])) e.log[k] = []; });
+      // 日づけの印（前は端末のキー）：月末決算を渡した月・業でGDPを減らした日・最後に済ませた日。端末ごとだと、別の端末でもう一度渡したり減らしたりしてしまう
+      if (!e.marks || typeof e.marks !== 'object' || Array.isArray(e.marks)) e.marks = {};
+      return e;
+    }
+    window.koyomiEco = koyomiEco;
+    // 印を読む・書く（書いたら保存）。名前は前の端末のキーと同じ（lastGouCheckDate・lastMonthlyBonusMonth・lastTaskCompletedDate）
+    function koyomiEcoMark(name, value) {
+      var m = koyomiEco().marks;
+      if (arguments.length < 2) return (typeof m[name] === 'string') ? m[name] : null;
+      if (m[name] === value) return value;
+      m[name] = value; _koyomiEcoSave(); return value;
+    }
+    window.koyomiEcoMark = koyomiEcoMark;
+    var KOYOMI_ECO_MARK_KEYS = ['lastGouCheckDate', 'lastMonthlyBonusMonth', 'lastTaskCompletedDate'];
+    function _koyomiEcoLog(kind, entry) {
+      var e = koyomiEco(), a = e.log[kind];
+      a.push(entry);
+      var max = KOYOMI_ECO_LOG_MAX[kind] || 300;
+      if (a.length > max) e.log[kind] = a.slice(-max);
+    }
+    window._koyomiEcoLog = _koyomiEcoLog;
+    function _koyomiEcoSave() { if (typeof saveAllSettings === 'function') saveAllSettings(); }
+    // 済みにした日を1つ数える（連続稼働の元）。日本の暦の日（端末の日付）で数える
+    function koyomiEcoCountDay(d) {
+      var e = koyomiEco(), k = (typeof getLocalDateStr === 'function') ? getLocalDateStr(d || new Date()) : new Date().toISOString().slice(0, 10);
+      e.days[k] = (Number(e.days[k]) || 0) + 1;
+      return k;
+    }
+    window.koyomiEcoCountDay = koyomiEcoCountDay;
+    // 連続稼働：今日からさかのぼって、続けて済みにした日の数（前と同じ数え方。今日まだなら0）
+    function koyomiEcoStreak(todayStr) {
+      var days = koyomiEco().days, n = 0;
+      var d = new Date(String(todayStr || getLocalDateStr(new Date())).replace(/-/g, '/'));
+      while (Number(days[getLocalDateStr(d)]) > 0 && n < 100000) { n++; d.setDate(d.getDate() - 1); }
+      return n;
+    }
+    window.koyomiEcoStreak = koyomiEcoStreak;
+    // 端末に残る前の分を、クラウドの1か所へ移す（消さない）。数は大きい方（業は今までの取り込みと同じく大きい方＝失わない方）、日は合わせる、記録は重ねて新しい順に。
+    // ログインしている人は、クラウドの設定を取り込んだあとだけ移す（別の端末から上がっている分を上書きしない）。1台につき1回（印は端末を見分けるためだけのもの）
+    var KOYOMI_ECO_MOVED_KEY = 'koyomiEcoMoved_v1';
+    function _koyomiEcoLegacy() {
+      var out = { has: false };
+      try {
+        ['toku', 'gou', 'gdp'].forEach(function(k) {
+          var raw = localStorage.getItem(k + 'Points'); var n = parseInt(raw || '0', 10);
+          out[k] = isFinite(n) ? n : 0; if (raw !== null && out[k]) out.has = true;
+          var lr = localStorage.getItem(k + 'Log'); var l = []; try { l = JSON.parse(lr || '[]'); } catch (eL) { l = []; }
+          out[k + 'Log'] = Array.isArray(l) ? l : []; if (out[k + 'Log'].length) out.has = true;
+        });
+        var er = []; try { er = JSON.parse(localStorage.getItem('escapeLog') || '[]'); } catch (eE) { er = []; }
+        out.escapeLog = Array.isArray(er) ? er : []; if (out.escapeLog.length) out.has = true;
+        out.marks = {};
+        KOYOMI_ECO_MARK_KEYS.forEach(function(k) { var v = localStorage.getItem(k); if (typeof v === 'string' && v) { out.marks[k] = v; out.has = true; } });
+      } catch (e) {}
+      return out;
+    }
+    function koyomiEcoMergeLegacy(lg) {
+      var e = koyomiEco(), changed = false;
+      ['toku', 'gou', 'gdp'].forEach(function(k) { if ((lg[k] || 0) > e[k]) { e[k] = lg[k]; changed = true; } });
+      // 日：前の徳の記録の「タスク完了」の日（記録は世界時なので、日本の日付に直す）
+      (lg.tokuLog || []).forEach(function(l) {
+        if (!l || l.reason !== 'タスク完了' || !l.date) return;
+        var t = new Date(l.date); if (isNaN(t.getTime())) return;
+        var k = getLocalDateStr(t);
+        if (!(Number(e.days[k]) > 0)) { e.days[k] = 1; changed = true; }
+      });
+      // 前の徳の記録が1000件で切られていた分・止まっていた間の分：済みにした予定の日から、記録の無い日を足す（予定の日＝済ませた日とみなす）
+      var today = getLocalDateStr(new Date());
+      (typeof allTasks !== 'undefined' && Array.isArray(allTasks) ? allTasks : []).forEach(function(t) {
+        if (!t || (t.kind || 'task') !== 'task' || !(t.completed || t.done) || t.deleted) return;
+        var k = String(t.date || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || k > today) return;
+        if (!(Number(e.days[k]) > 0)) { e.days[k] = 1; changed = true; }
+      });
+      // 印は新しい方（日付・月の文字は新しいほど大きい）
+      Object.keys(lg.marks || {}).forEach(function(k) {
+        var v = lg.marks[k]; if (typeof v !== 'string' || !v) return;
+        if (!(typeof e.marks[k] === 'string' && e.marks[k] >= v)) { e.marks[k] = v; changed = true; }
+      });
+      ['toku', 'gou', 'gdp', 'escape'].forEach(function(k) {
+        var add = lg[k + 'Log'] || []; if (!add.length) return;
+        var seen = {}, all = e.log[k].concat(add).filter(function(x) {
+          if (!x || typeof x !== 'object') return false;
+          var key = String(x.date || '') + '|' + String(x.reason || '') + '|' + String(x.amount || '');
+          if (seen[key]) return false; seen[key] = 1; return true;
+        });
+        all.sort(function(a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
+        var max = KOYOMI_ECO_LOG_MAX[k] || 300;
+        e.log[k] = all.slice(-max); changed = true;
+      });
+      return changed;
+    }
+    window.koyomiEcoMergeLegacy = koyomiEcoMergeLegacy;
+    function koyomiEcoMigrate(afterPull) {
+      if (window._isTesting || window._smokeTestRunning || window._viewOnlyBackup || window._viewOnlyPending) return false;
+      if (typeof allSettings === 'undefined' || !allSettings) return false;
+      try { if (localStorage.getItem(KOYOMI_ECO_MOVED_KEY) === '1') return false; } catch (e) { return false; }
+      if (!afterPull && !(typeof cloudNudgeAuthState === 'function' && cloudNudgeAuthState() === 'out')) return false;   // ログインしている人（と、まだ分からないとき）は、クラウドを取り込んでから
+      var lg = _koyomiEcoLegacy();
+      var changed = lg.has ? koyomiEcoMergeLegacy(lg) : koyomiEcoMergeLegacy({ tokuLog: [] });
+      if (changed) _koyomiEcoSave();
+      try { localStorage.setItem(KOYOMI_ECO_MOVED_KEY, '1'); } catch (e) {}
+      return changed;
+    }
+    window.koyomiEcoMigrate = koyomiEcoMigrate;
+    // ログインしていない人は、クラウドを取り込む道を通らないので、ログインしていないと分かった時点で移す（分かるまで1秒ごとに見る・30秒まで）
+    (function _koyomiEcoGuestMove(tries) {
+      if (window._isTesting) return;
+      var st = (typeof cloudNudgeAuthState === 'function') ? cloudNudgeAuthState() : 'unknown';
+      if (st === 'out') { try { koyomiEcoMigrate(false); } catch (eG) {} return; }
+      if (st === 'in' || tries >= 30) return;   // ログイン中はクラウドを取り込んだあとに移す
+      setTimeout(function() { _koyomiEcoGuestMove(tries + 1); }, 1000);
+    })(0);
+    // 書き出したファイルを取り込むとき（how：'overwrite'＝ファイルの値にする／'merge'＝徳とGDPは大きい方・業は小さい方）
+    function koyomiEcoImport(data, how) {
+      if (!data || typeof data !== 'object') return false;
+      var e = koyomiEco(), changed = false;
+      [['toku', 'tokuPoints', 'tokuLog', 'max'], ['gdp', 'gdpPoints', 'gdpLog', 'max'], ['gou', 'gouPoints', 'gouLog', 'min']].forEach(function(r) {
+        if (typeof data[r[1]] !== 'number') return;
+        var take = how === 'overwrite' || (r[3] === 'max' ? data[r[1]] > e[r[0]] : data[r[1]] < e[r[0]]);
+        if (!take) return;
+        e[r[0]] = Math.round(data[r[1]]);
+        if (Array.isArray(data[r[2]])) e.log[r[0]] = data[r[2]].slice(-(KOYOMI_ECO_LOG_MAX[r[0]] || 300));
+        changed = true;
+      });
+      if (Array.isArray(data.tokuLog)) koyomiEcoMergeLegacy({ tokuLog: data.tokuLog });
+      if (changed) _koyomiEcoSave();
+      return changed;
+    }
+    window.koyomiEcoImport = koyomiEcoImport;
+    // 起動時の決算・放置・業のチェックを、クラウドの設定を取り込んだあとにもう一度（印があるので二重には渡らない）。
+    //   起動直後は取り込み前の古い数に対して走り、そのあと取り込んだクラウドの数で上書きされるため
+    function koyomiEcoDailyChecks() {
+      if (window._isTesting || window._smokeTestRunning || window._viewOnlyBackup || window._viewOnlyPending) return;
+      try { if (typeof checkMonthlyBonus === 'function') checkMonthlyBonus(); } catch (e1) {}
+      try { if (typeof checkAbsencePenalty === 'function') checkAbsencePenalty(); } catch (e2) {}
+      try { if (typeof checkDailyGouPenalty === 'function') checkDailyGouPenalty(); } catch (e3) {}
+    }
+    window.koyomiEcoDailyChecks = koyomiEcoDailyChecks;
+    // ===== GDP・業 独立管理（v0.99.574：数と記録の正は allSettings.economy） =====
 function getGDP() {
-  return parseInt(localStorage.getItem('gdpPoints') || '0');
+  return koyomiEco().gdp;
 }
 function addGDP(amount, reason) {
   if (window._isTesting) return; // テスト中は加算抑制
-  var cur = getGDP();
-  var next = Math.max(0, cur + amount);
-  localStorage.setItem('gdpPoints', String(next));
-  var log = JSON.parse(localStorage.getItem('gdpLog') || '[]');
-  log.push({ type:'gdp', amount:amount, reason:reason, date:new Date().toISOString() });
-  if (log.length > 300) log = log.slice(-300);
-  localStorage.setItem('gdpLog', JSON.stringify(log));
+  var e = koyomiEco();
+  e.gdp = Math.max(0, e.gdp + amount);
+  _koyomiEcoLog('gdp', { type:'gdp', amount:amount, reason:reason, date:new Date().toISOString() });
+  _koyomiEcoSave();
 }
 function getGouNew() {
-  return parseInt(localStorage.getItem('gouPoints') || '0');
+  return koyomiEco().gou;
 }
 function addGou(amount, reason) {
   if (window._isTesting) return; // テスト中は加算抑制
-  var cur = getGouNew();
-  var next = Math.max(0, Math.min(365, cur + amount));
-  localStorage.setItem('gouPoints', String(next));
+  var e = koyomiEco();
+  var next = Math.max(0, Math.min(365, e.gou + amount));
+  e.gou = next;
   // 業ログを記録
   if (reason && !reason.startsWith('ST-') && !reason.startsWith('テスト')) {
-    var gouLog = JSON.parse(localStorage.getItem('gouLog') || '[]');
-    gouLog.push({ amount: amount, reason: reason || '不明', date: new Date().toISOString(), total: next });
-    if (gouLog.length > 100) gouLog = gouLog.slice(-100);
-    localStorage.setItem('gouLog', JSON.stringify(gouLog));
+    _koyomiEcoLog('gou', { amount: amount, reason: reason || '不明', date: new Date().toISOString(), total: next });
   }
+  _koyomiEcoSave();
   // 業は静かに積み上がる（トースト通知なし・設定で確認）
 }
 // 毎日起動時：業によるGDP削減チェック
 function checkDailyGouPenalty() {
-  var _migKey = 'lastGouCheckDate';
+  var _migKey = 'lastGouCheckDate';   // v0.99.574: 印は allSettings.economy.marks（クラウド）。端末ごとだと別の端末でもう一度減らしていた
   var today = new Date().toISOString().slice(0,10);
-  var last = localStorage.getItem(_migKey);
+  var last = koyomiEcoMark(_migKey);
   if (last === today) return;
-  localStorage.setItem(_migKey, today);
+  koyomiEcoMark(_migKey, today);
   var gou = getGouNew();
   if (gou <= 0) return;
   var gdp = getGDP();
@@ -28006,10 +28159,10 @@ function checkDailyGouPenalty() {
 // 3日放置チェック（起動時）
 // A3: 月末決算ボーナス
 function checkMonthlyBonus() {
-  var _key = 'lastMonthlyBonusMonth';
+  var _key = 'lastMonthlyBonusMonth';   // v0.99.574: 印は allSettings.economy.marks（クラウド）。端末ごとだと別の端末でもう一度ボーナスを渡していた
   var now = new Date();
   var thisMonth = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
-  var last = localStorage.getItem(_key);
+  var last = koyomiEcoMark(_key);
   if (last === thisMonth) return;
   // 先月の完了件数を集計
   var lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -28024,13 +28177,13 @@ function checkMonthlyBonus() {
       showToast('🎊 ' + lastMonthStr + '月の決算！' + completedLastMonth + '件完了→徳+' + bonus + '！', {type:'success', duration:5000});
     }
   }
-  localStorage.setItem(_key, thisMonth);
+  koyomiEcoMark(_key, thisMonth);
 }
 
 function checkAbsencePenalty() {
-  var lastKey = 'lastTaskCompletedDate';
-  var last = localStorage.getItem(lastKey);
-  if (!last) { localStorage.setItem(lastKey, new Date().toISOString().slice(0,10)); return; }
+  var lastKey = 'lastTaskCompletedDate';   // v0.99.574: 印は allSettings.economy.marks（クラウド）。別の端末で済ませた日も数える
+  var last = koyomiEcoMark(lastKey);
+  if (!last) { koyomiEcoMark(lastKey, new Date().toISOString().slice(0,10)); return; }
   var today = new Date().toISOString().slice(0,10);
   if (last === today) return;
   var lastMs = new Date(last).getTime();
@@ -28043,7 +28196,7 @@ function checkAbsencePenalty() {
   }
 }
 function recordTaskCompletedDate() {
-  localStorage.setItem('lastTaskCompletedDate', new Date().toISOString().slice(0,10));
+  koyomiEcoMark('lastTaskCompletedDate', new Date().toISOString().slice(0,10));
 }
 
 // B1: 庭の力計算
@@ -30957,7 +31110,7 @@ function openTitleListModal() {
 window.openTitleListModal = openTitleListModal;
 
 function openGouLogModal() {
-  var log = JSON.parse(localStorage.getItem('gouLog') || '[]').slice().reverse();
+  var log = koyomiEco().log.gou.slice().reverse();   // v0.99.574
   var gou = getGouNew();
   var overlay = document.createElement('div');
   overlay.className = 'gou-log-overlay';
@@ -37988,10 +38141,11 @@ function saveMsbEdit() {
       if (type === 'escape') {
         logEntry.task = taskText;
       }
-      escapeLog.push(logEntry);
-      // 上限100件（FIFO）
-      if (escapeLog.length > 100) escapeLog = escapeLog.slice(-100);
-      localStorage.setItem('escapeLog', JSON.stringify(escapeLog));
+      // v0.99.574: 正は allSettings.economy.log.escape（クラウド）。上限100件（FIFO）
+      if (window._isTesting || window._smokeTestRunning) { escapeLog.push(logEntry); if (escapeLog.length > 100) escapeLog = escapeLog.slice(-100); return; }
+      _koyomiEcoLog('escape', logEntry);
+      _koyomiEcoSave();
+      escapeLog = koyomiEco().log.escape;
     }    // ID版：タスクから逃げる
     function escapeTaskById(taskId) {
       const task = allTasks.find(t => t.id === taskId);
@@ -40419,12 +40573,12 @@ function saveMsbEdit() {
         calendars: calendars,
         deletedIds: deletedIds,
         tasks: allTasks,
-        tokuPoints: parseInt(localStorage.getItem('tokuPoints') || '0'),
-        tokuLog: JSON.parse(localStorage.getItem('tokuLog') || '[]'),
-        gouPoints: parseInt(localStorage.getItem('gouPoints') || '0'),
-        gouLog: JSON.parse(localStorage.getItem('gouLog') || '[]'),
-        gdpPoints: parseInt(localStorage.getItem('gdpPoints') || '0'),
-        gdpLog: JSON.parse(localStorage.getItem('gdpLog') || '[]'),
+        tokuPoints: koyomiEco().toku,   // v0.99.574: 正は allSettings.economy（前の形の読み手のため、ここにも書き出す）
+        tokuLog: koyomiEco().log.toku,
+        gouPoints: koyomiEco().gou,
+        gouLog: koyomiEco().log.gou,
+        gdpPoints: koyomiEco().gdp,
+        gdpLog: koyomiEco().log.gdp,
         deviceId: localStorage.getItem('deviceId') || '',
         settings: (function(){
           return allSettings;
@@ -40901,18 +41055,7 @@ function saveMsbEdit() {
               localStorage.setItem('calendars', JSON.stringify(data.calendars));
               if (allSettings.calendar) allSettings.calendar.list = data.calendars;
             }
-            if (typeof data.tokuPoints === 'number') {
-              localStorage.setItem('tokuPoints', String(data.tokuPoints));
-              if (Array.isArray(data.tokuLog)) localStorage.setItem('tokuLog', JSON.stringify(data.tokuLog));
-            }
-            if (typeof data.gdpPoints === 'number') {
-              localStorage.setItem('gdpPoints', String(data.gdpPoints));
-              if (Array.isArray(data.gdpLog)) localStorage.setItem('gdpLog', JSON.stringify(data.gdpLog));
-            }
-            if (typeof data.gouPoints === 'number') {
-              localStorage.setItem('gouPoints', String(data.gouPoints));
-              if (Array.isArray(data.gouLog)) localStorage.setItem('gouLog', JSON.stringify(data.gouLog));
-            }
+            koyomiEcoImport(data, 'overwrite');   // v0.99.574: 徳・業・GDPの正は allSettings.economy（クラウド）
             if (data.purpose) allSettings.flags.purpose = data.purpose;
             if (data.stopCondition) allSettings.flags.stopCondition = data.stopCondition;
             if (data.deletedIds && Array.isArray(data.deletedIds)) {
@@ -41019,29 +41162,8 @@ function saveMsbEdit() {
           incomingDeletedIds.forEach(function(id) { myDeletedIds.add(id); });
           localStorage.setItem('deletedTaskIds', JSON.stringify([...myDeletedIds]));
           saveAllTasks();
-          // ===== 徳・業・GDPの復元（より大きい値を採用） =====
-          if (typeof data.tokuPoints === 'number') {
-            var myToku = parseInt(localStorage.getItem('tokuPoints') || '0');
-            if (data.tokuPoints > myToku) {
-              localStorage.setItem('tokuPoints', String(data.tokuPoints));
-              if (Array.isArray(data.tokuLog)) localStorage.setItem('tokuLog', JSON.stringify(data.tokuLog));
-            }
-          }
-          if (typeof data.gdpPoints === 'number') {
-            var myGdp = parseInt(localStorage.getItem('gdpPoints') || '0');
-            if (data.gdpPoints > myGdp) {
-              localStorage.setItem('gdpPoints', String(data.gdpPoints));
-              if (Array.isArray(data.gdpLog)) localStorage.setItem('gdpLog', JSON.stringify(data.gdpLog));
-            }
-          }
-          if (typeof data.gouPoints === 'number') {
-            var myGou = parseInt(localStorage.getItem('gouPoints') || '0');
-            // 業は低い方（少ない方）を採用
-            if (data.gouPoints < myGou) {
-              localStorage.setItem('gouPoints', String(data.gouPoints));
-              if (Array.isArray(data.gouLog)) localStorage.setItem('gouLog', JSON.stringify(data.gouLog));
-            }
-          }
+          // ===== 徳・業・GDPの復元（徳とGDPは大きい値・業は小さい値。v0.99.574：正は allSettings.economy） =====
+          var _ecoKeep = JSON.parse(JSON.stringify(koyomiEco()));   // 下で設定ごと入れ替わっても、手元の分を失わない
           if (data.purpose) { allSettings.flags.purpose = data.purpose; }
           if (data.stopCondition) { allSettings.flags.stopCondition = data.stopCondition; }
           if (data.settings) {
@@ -41050,11 +41172,13 @@ function saveMsbEdit() {
               ? JSON.parse(JSON.stringify(allSettings.calendar.list))
               : JSON.parse(localStorage.getItem('calendars') || '[]');
             allSettings = deepMergeSettings(JSON.parse(JSON.stringify(SETTINGS_DEFAULT)), data.settings);
+            allSettings.economy = _ecoKeep;   // v0.99.574: 徳・業・GDPは手元の分を土台に、下で取り込む
             // settingsインポートでカレンダーリストが上書きされた場合、退避した自分のリストで復元
             if (_myCalsBefore.length > 0) {
               allSettings.calendar.list = _myCalsBefore;
             }
           }
+          koyomiEcoImport(data, 'merge');   // v0.99.574
           saveAllSettings();
           if (data.calendars && Array.isArray(data.calendars)) {
             // マージ方式：IDが同じなら更新、新しければ追加、自分固有のものは残す
@@ -44479,8 +44603,8 @@ window._repairCloudCalendarIds();
       'koyomiruQueueRescued_v46_60',   // v0.46.43-60: 送信待ち
       // v0.45.1968: コメントの既読。KPAGの許可一覧に入れ忘れていた。
       'koyomiru_comment_read',
-      // 徳・業・ログ
-      'tokuPoints', 'gouPoints', 'tokuLog', 'escapeLog',
+      // 徳・業・ログ（v0.99.574: 正は allSettings.economy。下の6つは前の分を移すために読むだけ。koyomiEcoMoved_v1 は移した印）
+      'tokuPoints', 'gouPoints', 'tokuLog', 'escapeLog', 'koyomiEcoMoved_v1',
       // GDP経済システム
       'gdpPoints', 'gdpLog', 'gouLog', 'lastGouCheckDate', 'lastTaskCompletedDate',
       'lastKingdomCodeDate', 'lastMonthlyBonusMonth',
@@ -49444,7 +49568,7 @@ function renderMonthlyMoneyLine() {
         logAction('inspect');
       } else if (inspectionMode === 2) {
         // 履歴表示
-        const logs = escapeLog.slice().reverse().slice(0, 20);
+        const logs = koyomiEco().log.escape.slice().reverse().slice(0, 20);   // v0.99.574: クラウドの1か所から
         if (logs.length === 0) {
           questionsDiv.innerHTML = '<div style="color: #999; padding: 20px;">まだ履歴がありません</div>';
         } else {
@@ -50305,10 +50429,10 @@ function renderMonthlyMoneyLine() {
       allSettings.tenmei.activated = false;
       saveAllSettings();
       // GDPをリセット
-      var _gdpLog = JSON.parse(localStorage.getItem('gdpLog') || '[]');
-      _gdpLog.push({ type:'tenmei_reset', amount: -_gdp * 10000, reason:'天命更新', date: new Date().toISOString() });
-      localStorage.setItem('gdpPoints', '0');
-      localStorage.setItem('gdpLog', JSON.stringify(_gdpLog));
+      // v0.99.574: GDPの正は allSettings.economy
+      koyomiEco().gdp = 0;
+      _koyomiEcoLog('gdp', { type:'tenmei_reset', amount: -_gdp * 10000, reason:'天命更新', date: new Date().toISOString() });
+      saveAllSettings();
       // 徳はそのまま（引き継ぎ）
       showToast('☯️ 天命Lv.' + _record.level + ' に更新されました！前世の功績は永久に刻まれました。', 5000);
       if (typeof renderDashboardView === 'function') renderDashboardView();
@@ -51310,23 +51434,9 @@ function renderDashboardView() {
   var monthDaysLabelEl = document.getElementById('dbMonthDaysLabel');
   if (monthDaysLabelEl) monthDaysLabelEl.textContent = '日 / ' + daysInMonth + '日';
 
-  // 連続稼働日数（tokuLogから計算）
+  // 連続稼働日数（v0.99.574：済みにした日の記録 allSettings.economy.days から。上限なし）
   var streak = 0;
-  try {
-    var tokuLog = JSON.parse(localStorage.getItem('tokuLog') || '[]');
-    var completedDays = new Set(tokuLog.filter(function(l){ return l.reason === 'タスク完了'; }).map(function(l){
-      // ISOString(UTC)をJST(+9h)に補正してから日付取得
-      var _d = new Date(l.date || '');
-      _d.setHours(_d.getHours() + 9);
-      return _d.toISOString().slice(0,10);
-    }));
-    var d = new Date(today.replace(/-/g,'/'));
-    while (true) {
-      var ds = getLocalDateStr(d);
-      if (completedDays.has(ds)) { streak++; d.setDate(d.getDate()-1); }
-      else break;
-    }
-  } catch(e) { streak = 0; }
+  try { streak = koyomiEcoStreak(today); } catch(e) { streak = 0; }
   _set('dbStreak', streak);
 
 
@@ -51406,7 +51516,7 @@ function renderDashboardView() {
   var titleHistEl = document.getElementById('dbTitleHistory');
   if (titleHistEl) {
     try {
-      var _tLog = JSON.parse(localStorage.getItem('tokuLog') || '[]');
+      var _tLog = koyomiEco().log.toku;   // v0.99.574
       var milestones = [];
       var _titles = typeof LEVEL_CONFIG !== 'undefined' ? LEVEL_CONFIG.map(function(c){ return c; }) : [];
       var _accumulated = 0;
@@ -55290,16 +55400,7 @@ function renderNewspaper() {
   var _subEl = document.getElementById('dbNpSub');
   if (_subEl) {
     var _streak = 0;
-    try {
-      var _tLog2 = JSON.parse(localStorage.getItem('tokuLog') || '[]');
-      var _days2 = new Set(_tLog2.filter(function(l){ return l.reason==='タスク完了'; }).map(function(l){
-      var _d2 = new Date(l.date || '');
-      _d2.setHours(_d2.getHours() + 9);
-      return _d2.toISOString().slice(0,10);
-    }));
-      var _d2 = new Date(_today.replace(/-/g,'/'));
-      while(true){ var _ds2=_today; if(_days2.has(_d2.toISOString().slice(0,10))){ _streak++; _d2.setDate(_d2.getDate()-1); } else break; }
-    } catch(e){}
+    try { _streak = koyomiEcoStreak(_today); } catch(e){}   // v0.99.574
     var _subParts = [];
     if (_streak > 1) _subParts.push('連続稼働' + _streak + '日目');
     var _kou = typeof getCurrentShichijuniKou === 'function' ? getCurrentShichijuniKou(new Date()) : null;
@@ -56360,7 +56461,7 @@ window.switchOshiraseTab = switchOshiraseTab;
 
 
 function getToku() {
-  return parseInt(localStorage.getItem('tokuPoints') || '0');
+  return koyomiEco().toku;   // v0.99.574: 正は allSettings.economy（クラウド）
 }
 function getGou() {
   return getGouNew(); // getGouNew()のエイリアス（統合済み）
@@ -56370,15 +56471,12 @@ function getTokubun() {
 }
 function addToku(amount, reason) {
   if (window._isTesting) return; // テスト中は加算抑制
-  const current = getToku();
-  localStorage.setItem('tokuPoints', String(current + amount));
-  // v0.99.572【権威】2026-12-22 きくモンさん「可燃ごみを…1回押してもチェックボックスがならなくて2回押したらできなかった扱いになってしまう」
-  //   原因：ここが const だったので、記録が1000件を超えると「定数に入れ直せない」で止まっていた。止まると、完了の処理の途中で抜けて画面を描き直さず、
-  //   1回目の✓が見えないまま（データは✓）、2回目で〰になっていた。記録は1000件を超えると毎回ここで止まり続けていた
-  var log = JSON.parse(localStorage.getItem('tokuLog') || '[]');
-  log.push({ type: 'toku', amount: amount, reason: reason, date: new Date().toISOString() });
-  if (log.length > 1000) log = log.slice(-1000);
-  localStorage.setItem('tokuLog', JSON.stringify(log));
+  // v0.99.572: 前は記録が端末の中で const だったため、1000件を超えると止まっていた（丸の✓が見えない不具合の元）
+  // v0.99.574: 数と記録の正は allSettings.economy（クラウド）。済みにした日は onTaskCompleted で days に数える（連続稼働の元・上限なし）
+  var e = koyomiEco();
+  e.toku += amount;
+  _koyomiEcoLog('toku', { type: 'toku', amount: amount, reason: reason, date: new Date().toISOString() });
+  _koyomiEcoSave();
   var tokubun = getTokubun();
   var badge = document.getElementById('craftGDPBadge');
   // バッジ枠色
@@ -56485,6 +56583,8 @@ function onTaskCompleted(task) {
   if (typeof addGou === 'function') addGou(-1, 'タスク完了');
   if (typeof _isTesting === 'undefined' || !_isTesting) {
     if (typeof recordTaskCompletedDate === 'function') recordTaskCompletedDate();
+    // v0.99.574: 済みにした日を数える（連続稼働の元）。徳が付かない短い予定・1日50件を超えた分でも、その日は数える
+    if (typeof koyomiEcoCountDay === 'function') { koyomiEcoCountDay(); if (typeof saveAllSettings === 'function') saveAllSettings(); }
   }
   } catch (eReward) { console.warn('[完了] 造営・ごほうびの記録で止まりました（完了はそのまま）:', eReward && eReward.message); }
 }
@@ -77221,6 +77321,12 @@ async function unifiedPushSettings() {
   if (window._isTesting || window._smokeTestRunning) return null; // v0.45.1372: _isTesting単独ではST-75等の一時解除で漏れる教訓（v0.45.1348）を設定同期にも適用
   if (!window.supabaseClient || !window._cloudUserId) return null;
   if (window._isTesting || window._smokeTestRunning) return null; // 二段階チェック（v0.45.1353の教訓）
+  // v0.99.574: この端末でまだクラウドの設定を取り込んでいなければ、先に取り込む。
+  //   徳・業・GDP（allSettings.economy）は起動してすぐ増減する。取り込む前に送ると、別の端末で貯めた数をこの端末の古い数で上書きしてしまう
+  if (!window._koyomiSettingsPulledOnce) {
+    try { await unifiedPullSettings(); } catch (ePf) {}
+    if (!window._koyomiSettingsPulledOnce) return null;
+  }
   var payload = _buildSyncableSettings();
   var payloadStr = JSON.stringify(payload);
   // 差分検知：前回プッシュした内容と実質同一なら送らない（無駄な通信・Realtime連打防止）
@@ -77322,9 +77428,9 @@ async function unifiedPullSettings() {
     if (typeof window._dbgLog === 'function') window._dbgLog('[Unified] 設定プル失敗: ' + r.error.message);
     return r;
   }
-  if (!r.data || !r.data.data) { try { koyomiPersonalMigrate(); } catch (ePm0) {} return r; } // クラウドにまだ設定がない（初回プッシュ待ち）。v0.99.562: 端末の前の分を移す
+  if (!r.data || !r.data.data) { window._koyomiSettingsPulledOnce = true; try { koyomiPersonalMigrate(); } catch (ePm0) {} try { koyomiEcoMigrate(true); } catch (eEm0) {} try { koyomiEcoDailyChecks(); } catch (eEd0) {} return r; } // クラウドにまだ設定がない（初回プッシュ待ち）。v0.99.562: 端末の前の分を移す
   var cloudStr = JSON.stringify(r.data.data);
-  if (window._settingsLastPushedStr === cloudStr) { try { koyomiPersonalMigrate(); } catch (ePm1) {} return r; } // 自分が送った内容の折り返し
+  if (window._settingsLastPushedStr === cloudStr) { window._koyomiSettingsPulledOnce = true; try { koyomiPersonalMigrate(); } catch (ePm1) {} try { koyomiEcoMigrate(true); } catch (eEm1) {} try { koyomiEcoDailyChecks(); } catch (eEd1) {} return r; } // 自分が送った内容の折り返し
   // 除外パス以外を、クラウドの値でディープマージ（後勝ち＝クラウドを正とする単純な上書き）
   // 除外パスはローカルの値をクラウド反映前に退避しておく（今のcloudマージで上書きされる前に）
   try {
@@ -77395,7 +77501,10 @@ async function unifiedPullSettings() {
     }
     if (typeof loadSettingsUI === 'function') { try { loadSettingsUI(); } catch(e) {} }
   } catch(e) { console.warn('[Unified] 設定マージエラー:', e); }
-  try { koyomiPersonalMigrate(); } catch (ePm2) {}   // v0.99.562: クラウドの設定を取り込んでから、端末に残る本人だけのデータ（生年月日など）のうち、まだクラウドに無いものを移す
+  try { koyomiPersonalMigrate(); } catch (ePm2) {}
+  window._koyomiSettingsPulledOnce = true;
+  try { koyomiEcoMigrate(true); } catch (eEm2) {}
+  try { koyomiEcoDailyChecks(); } catch (eEd2) {}   // v0.99.574: 徳・業・GDPも、クラウドの設定を取り込んでから移す   // v0.99.562: クラウドの設定を取り込んでから、端末に残る本人だけのデータ（生年月日など）のうち、まだクラウドに無いものを移す
   return r;
 }
 window.unifiedPullSettings = unifiedPullSettings;
@@ -100961,8 +101070,11 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          window._isTesting = true;
          // ③ 見るだけを終えれば、通常どおり送信できるか（守りすぎていないか）
          window._viewOnlyBackup = null; window._viewOnlyPending = false;
+         // v0.99.574: 送る前に一度クラウドを取り込む決まりになったので、取り込み済みの端末として確かめる
+         var _st368pulledSv = window._koyomiSettingsPulledOnce; window._koyomiSettingsPulledOnce = true;
          window._isTesting = false; window._smokeTestRunning = false;
          window.unifiedPushSettings().catch(function(){});
+         window._koyomiSettingsPulledOnce = _st368pulledSv;
          (_st368pushCalled)
            ? ok('ST-368·③: 見るだけを終えれば、通常どおりクラウドへ送信できる')
            : ng('ST-368·③: 見るだけを終えたのに、送信できなくなっている（守りすぎ）', '');
@@ -116365,6 +116477,70 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (/timeSpan\.textContent = task\.time \+ \(task\.endTime/.test(_src876)) _x876.push('週間・タイムラインに直書きが残る');
        _x876.length ? ng('ST-876: 日をまたぐ予定の時刻', _x876.join(',')) : ok('ST-876: 日をまたぐ予定の時刻（始まりの日は 23:00〜（翌）07:00・終わりの日は（21日から）〜07:00・途中は（21日〜23日）・月が違えば 11/30・時刻の無い期間とふだんの予定は今まで通り・一覧と期間中の帯・データは変えない）');
      } catch (e) { ng('ST-876: 例外', e.message); }
+     // ===== ST-896: 徳・業・GDP とその記録はクラウドの1か所（allSettings.economy）に（v0.99.574） =====
+     // 【権威】2026-12-22 きくモンさん「進めて。端末に残す、とか、何？クラウドにあげたいと言った。全部。」
+     try {
+       var _x896 = [], _svEco896 = (allSettings && allSettings.economy) ? JSON.stringify(allSettings.economy) : null;
+       var _svSaveS896 = window.saveAllSettings, _svTest896 = window._isTesting, _saves896 = 0;
+       var _lsBefore896 = ['tokuPoints', 'gouPoints', 'gdpPoints', 'tokuLog', 'gouLog', 'gdpLog'].map(function(k) { return localStorage.getItem(k); }).join('|');
+       try {
+         window.saveAllSettings = function() { _saves896++; };   // 第37条：テストで保存しない
+         allSettings.economy = { v: 1, toku: 10, gou: 5, gdp: 0, days: {}, log: { toku: [], gou: [], gdp: [] } };
+         // ① 読む・書くは allSettings.economy だけ（端末のキーは読まず・書かない）
+         window._isTesting = false;
+         try {
+           addToku(3, 'タスク完了'); addGou(-1, 'タスク完了'); addGDP(2, 'ST896');
+         } finally { window._isTesting = _svTest896; }
+         var _e = allSettings.economy;
+         if (getToku() !== 13 || _e.toku !== 13 || getGouNew() !== 4 || getGDP() !== 2) _x896.push('数の正:' + [getToku(), getGouNew(), getGDP()].join('/'));
+         if (_e.log.toku.length !== 1 || _e.log.gou.length !== 1 || _e.log.gdp.length !== 1) _x896.push('記録');
+         if (!_saves896) _x896.push('保存口を通らない');
+         var _lsAfter896 = ['tokuPoints', 'gouPoints', 'gdpPoints', 'tokuLog', 'gouLog', 'gdpLog'].map(function(k) { return localStorage.getItem(k); }).join('|');
+         if (_lsAfter896 !== _lsBefore896) _x896.push('端末のキーに書いた');
+         // ② 記録は1000件で止まらない・見せる分だけ残す（徳300）
+         window._isTesting = false;
+         try { for (var _i896 = 0; _i896 < 1005; _i896++) addToku(1, 'ST896'); } finally { window._isTesting = _svTest896; }
+         if (allSettings.economy.toku !== 1018 || allSettings.economy.log.toku.length !== KOYOMI_ECO_LOG_MAX.toku) _x896.push('1000件を超えると:' + allSettings.economy.toku + '/' + allSettings.economy.log.toku.length);
+         // ③ 連続稼働は days から（上限なし）。今日・昨日・おととい → 3、その前が空いていれば止まる
+         var _dd = function(n) { var d = new Date(); d.setDate(d.getDate() - n); return getLocalDateStr(d); };
+         allSettings.economy.days = {}; allSettings.economy.days[_dd(0)] = 2; allSettings.economy.days[_dd(1)] = 1; allSettings.economy.days[_dd(2)] = 5; allSettings.economy.days[_dd(4)] = 1;
+         if (koyomiEcoStreak(_dd(0)) !== 3) _x896.push('連続稼働:' + koyomiEcoStreak(_dd(0)));
+         if (koyomiEcoStreak(_dd(3)) !== 0) _x896.push('空いた日から数えた');
+         var _cnt = koyomiEcoCountDay(); if (allSettings.economy.days[_cnt] !== 3) _x896.push('日を数える');
+         // ④ 端末の前の分を移す：数は大きい方、日は前の記録（世界時→日本の日付）と済みにした予定の日から、記録は重ねる。2回目は増えない
+         allSettings.economy = { v: 1, toku: 100, gou: 2, gdp: 50, days: {}, marks: { lastMonthlyBonusMonth: '2026-12' }, log: { toku: [{ type: 'toku', amount: 1, reason: 'タスク完了', date: '2099-01-01T00:00:00.000Z' }], gou: [], gdp: [] } };
+         allTasks.push({ id: 'st896_done', kind: 'task', date: '2000-02-03', text: 'ST896済み', completed: true, done: true });
+         allTasks.push({ id: 'st896_open', kind: 'task', date: '2000-02-04', text: 'ST896まだ', completed: false });
+         var _lg = { toku: 500, gou: 1, gdp: 70, tokuLog: [{ type: 'toku', amount: 1, reason: 'タスク完了', date: '2000-01-10T16:00:00.000Z' }, { type: 'toku', amount: 1, reason: 'タスク完了', date: '2099-01-01T00:00:00.000Z' }], gouLog: [{ amount: 1, reason: '放置', date: '2000-01-01T00:00:00.000Z' }], gdpLog: [], escapeLog: [{ date: '2000-01-01T09:00:00', type: 'open' }, { date: '2000-01-02T09:00:00', type: 'escape', task: 'x' }], marks: { lastMonthlyBonusMonth: '2026-11', lastTaskCompletedDate: '2026-12-20' } };
+         koyomiEcoMergeLegacy(_lg); koyomiEcoMergeLegacy(_lg);
+         var _m = allSettings.economy;
+         if (_m.toku !== 500 || _m.gou !== 2 || _m.gdp !== 70) _x896.push('移す数:' + [_m.toku, _m.gou, _m.gdp].join('/'));
+         var _k896 = getLocalDateStr(new Date('2000-01-10T16:00:00.000Z'));   // 前の記録は世界時。日本では 2000-01-11
+         if (!_m.days[_k896] || !_m.days['2000-02-03'] || _m.days['2000-02-04']) _x896.push('移す日');
+         if (_m.log.toku.length !== 2 || _m.log.gou.length !== 1 || _m.log.escape.length !== 2) _x896.push('移す記録が重なった:' + _m.log.toku.length + '/' + _m.log.escape.length);
+         if (_m.marks.lastMonthlyBonusMonth !== '2026-12' || _m.marks.lastTaskCompletedDate !== '2026-12-20') _x896.push('印は新しい方:' + JSON.stringify(_m.marks));
+         if (koyomiEcoMark('lastTaskCompletedDate') !== '2026-12-20' || koyomiEcoMark('nai896') !== null) _x896.push('印を読む');
+         // ⑤ ファイルの取り込み：重ねる（徳とGDPは大きい方・業は小さい方）／上書き
+         allSettings.economy = { v: 1, toku: 100, gou: 5, gdp: 9, days: {}, log: { toku: [], gou: [], gdp: [] } };
+         koyomiEcoImport({ tokuPoints: 80, gouPoints: 3, gdpPoints: 20 }, 'merge');
+         if (allSettings.economy.toku !== 100 || allSettings.economy.gou !== 3 || allSettings.economy.gdp !== 20) _x896.push('重ねる取り込み');
+         koyomiEcoImport({ tokuPoints: 7, gouPoints: 8, gdpPoints: 9 }, 'overwrite');
+         if (allSettings.economy.toku !== 7 || allSettings.economy.gou !== 8) _x896.push('上書きの取り込み');
+         // ⑥ つながり：クラウドの設定を取り込んだあとに移す／画面は端末の記録を読まない
+         var _pullSrc896 = unifiedPullSettings.toString(), _pushSrc896 = unifiedPushSettings.toString();
+         if ((_pullSrc896.match(/koyomiEcoMigrate\(true\)/g) || []).length < 3 || (_pullSrc896.match(/koyomiEcoDailyChecks\(\)/g) || []).length < 3 || (_pullSrc896.match(/_koyomiSettingsPulledOnce = true/g) || []).length < 3) _x896.push('取り込みのあとに移す・決算をやり直す');
+         // ⑦ 取り込む前に送らない（別の端末で貯めた数を、この端末の古い数で上書きしない）
+         if (!/if \(!window\._koyomiSettingsPulledOnce\)[\s\S]{0,80}await unifiedPullSettings\(\)/.test(_pushSrc896)) _x896.push('取り込む前に送る');
+         // ⑧ 印（月末決算・業でGDPを減らした日・最後に済ませた日）と逃げた記録も端末のキーを使わない
+         if (/localStorage\.(getItem|setItem)\('(lastMonthlyBonusMonth|lastGouCheckDate|lastTaskCompletedDate|escapeLog)'/.test(checkMonthlyBonus.toString() + checkDailyGouPenalty.toString() + checkAbsencePenalty.toString() + recordTaskCompletedDate.toString() + (typeof logAction === 'function' ? logAction.toString() : ''))) _x896.push('印が端末のキー');
+         if (/localStorage\.getItem\('(tokuLog|tokuPoints|gouLog|gdpLog)'\)/.test(renderDashboardView.toString() + getToku.toString() + getGouNew.toString() + getGDP.toString() + openGouLogModal.toString())) _x896.push('画面が端末の記録を読む');
+       } finally {
+         window.saveAllSettings = _svSaveS896; window._isTesting = _svTest896;
+         if (_svEco896 === null) { try { delete allSettings.economy; } catch (eD) {} } else allSettings.economy = JSON.parse(_svEco896);
+         for (var _j896 = allTasks.length - 1; _j896 >= 0; _j896--) if (allTasks[_j896] && /^st896_/.test(allTasks[_j896].id)) allTasks.splice(_j896, 1);
+       }
+       _x896.length ? ng('ST-896: 徳・業・GDPはクラウドの1か所', _x896.join(',')) : ok('ST-896: 徳・業・GDPと記録は allSettings.economy の1か所（端末のキーは読まず書かず）・記録は1000件で止まらない・連続稼働は日の記録から（上限なし）・前の分は大きい方で移す（2回目は増えない）・ファイルの取り込み');
+     } catch (e) { ng('ST-896: 例外', e.message); }
      // ===== ST-895: ごほうびの記録で止まっても、丸の✓は1回で見える（v0.99.572） =====
      // 【権威】2026-12-22 きくモンさん「1回押してもチェックボックスがならなくて2回押したらできなかった扱いになってしまう」
      try {
