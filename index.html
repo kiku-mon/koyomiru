@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.579 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.580 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.579';
+    const APP_VERSION = 'v0.99.580';
   const APP_LAST_UPDATED = '2026-12-23'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -8450,6 +8450,123 @@ window.koyomiJustFromNotify = koyomiJustFromNotify;
       <!-- JavaScriptで動的に生成 -->
     </div>
     </div>
+    <script>
+    // ===== v0.99.580: 起動してすぐ、月間の枠と予定の写しを先に描く（本体が届くまでの仮の見た目） =====
+    // 【権威】2026-12-23 きくモンさん「起動するとき…よく白くなっちゃうんだよね。だいたい3秒から4秒ぐらい白い」→「前段の白を直すやつはやってもらってもいいよ」
+    //   原因：月間を描く本体（renderMonthlyView と起動の処理）はファイルの頭から約3.8MB先の大きな部品の中にあり、
+    //   それを全部受け取って読み終えるまで月間は空（display:none）のまま。上のナビはファイルの前のほうにあるので先に出て、下が白く見えていた。
+    //   ここは本体の前に置いた小さな部品で、端末にある表示用の写し（localStorage の allSettings・allTasks・deletedTaskIds）から
+    //   月の見出し・曜日・日付のマス・1日だけの予定を描く。本体が届いたら renderMonthlyView が全部描き直す（calendar.innerHTML = '' から始まる）。
+    //   守ること：ここは読むだけ。保存しない（データの正はクラウド、端末は表示用の写し）。正しい見た目の正は renderMonthlyView。
+    //   出さないとき：最初の画面が月間でない／月間タブを隠している／「広げる」表示／見るだけ・招待のリンクから来たとき／テスト中。
+    //   o（点検用）：get＝写しを読む関数、view/cal/title＝描く先、now＝今日、search＝アドレスの ?以降、force＝テスト中でも描く
+    function koyomiMonthlyFirstPaint(o) {
+      o = o || {};
+      try {
+        var get = o.get || function(k) { return localStorage.getItem(k); };
+        if (!o.force && (window._isTesting || window._smokeTestRunning)) return false;
+        if (/[?&](view|join)=/.test(o.search != null ? o.search : location.search)) return false;
+        var st = {}; try { st = JSON.parse(get('allSettings') || '{}') || {}; } catch (eS) { st = {}; }
+        var ui = st.ui || {};
+        var safe = ['daily','weekly','monthly','yearly','settings','dashboard','journal','timeline','notebook','photo'];
+        var startView = (ui.initialView && safe.indexOf(ui.initialView) !== -1) ? ui.initialView : 'monthly';   // 本体の startView と同じ決め方
+        if (startView !== 'monthly') return false;
+        if (ui.visibleTabs && ui.visibleTabs.monthly === false) return false;
+        if ((ui.monthlyMode || 'fixed') !== 'fixed') return false;
+        var view = o.view || document.getElementById('monthlyView'), cal = o.cal || document.getElementById('monthlyCalendar'), title = o.title || document.getElementById('monthlyTitle');
+        if (!view || !cal) return false;
+        var pad2 = function(n) { return (n < 10 ? '0' : '') + n; };
+        var ds = function(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+        var now = o.now || new Date(), y = now.getFullYear(), m = now.getMonth(), todayStr = ds(now);
+        view.style.display = 'flex';
+        if (title) title.textContent = y + '年' + (m + 1) + '月';
+        var sun = ui.weekStartsOn === 0;
+        var labels = sun ? ['日','月','火','水','木','金','土'] : ['月','火','水','木','金','土','日'];
+        var col = function(dow) { return sun ? dow : (dow + 6) % 7; };
+        var start = col(new Date(y, m, 1).getDay()), days = new Date(y, m + 1, 0).getDate();
+        var weeks = Math.min(6, Math.max(4, Math.ceil((start + days) / 7)));
+        cal.innerHTML = '';
+        cal.style.minWidth = '100%'; cal.style.width = '100%';
+        labels.forEach(function(l) {
+          var h = document.createElement('div'); h.className = 'monthly-weekday-header';
+          if (l === '土') h.classList.add('saturday'); if (l === '日') h.classList.add('sunday');
+          h.textContent = l; cal.appendChild(h);
+        });
+        // 行の高さ（本体と同じ考え：画面に収める。下限110px）
+        var rowH = parseInt(ui.monthlyRowH || (window.innerWidth >= 768 ? 160 : 130), 10);
+        if (!(rowH >= 110)) rowH = 110;
+        if (ui.monthlyFitToScreen !== false) {
+          var area = cal.parentElement, hdr = cal.querySelector('.monthly-weekday-header');
+          var avail = area ? area.clientHeight : 0, hh = hdr ? Math.ceil(hdr.getBoundingClientRect().height) : 38;
+          if (avail > 0) rowH = Math.max(110, Math.floor((avail - hh - weeks - 2) / weeks));
+        }
+        cal.style.gridTemplateRows = 'auto repeat(' + weeks + ',' + rowH + 'px)';
+        document.documentElement.style.setProperty('--monthly-row-h', rowH + 'px');
+        // 予定の写し（1日だけの予定。またぐ予定・祝日・暦は本体が描く）
+        var tasks = []; try { tasks = JSON.parse(get('allTasks') || '[]') || []; } catch (eT) { tasks = []; }
+        var tomb = {}; try { (JSON.parse(get('deletedTaskIds') || '[]') || []).forEach(function(id) { tomb[id] = 1; }); } catch (eD) {}
+        var cals = {}; ((st.calendar && st.calendar.list) || []).forEach(function(c) { if (c && c.id) cals[c.id] = c; });
+        var first = ds(new Date(y, m, 1 - start)), last = ds(new Date(y, m, weeks * 7 - start));
+        var byDate = {};
+        tasks.forEach(function(t) {
+          if (!t || (t.kind || 'task') !== 'task' || !t.date || t.deleted || tomb[t.id]) return;
+          if (t.endDate && t.endDate !== t.date) return;
+          if (t.date < first || t.date > last) return;
+          var c = t.calendarId && t.calendarId !== 'default' ? cals[t.calendarId] : null;
+          if (c && !c.visible) return;
+          (byDate[t.date] = byDate[t.date] || []).push(t);
+        });
+        var key = function(t) {
+          if (typeof t.orderKey === 'number' && isFinite(t.orderKey)) return t.orderKey;
+          if (t.allDay) return -1000;
+          var mm = String(t.time || '').match(/^(\d{1,2}):(\d{2})/); return mm ? (+mm[1]) * 60 + (+mm[2]) : 2000;
+        };
+        var soft = function(hex) {
+          var h = String(hex || '').replace('#', ''); if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+          var r = parseInt(h.slice(0,2),16), g = parseInt(h.slice(2,4),16), b = parseInt(h.slice(4,6),16);
+          return (h.length === 6 && !isNaN(r + g + b)) ? 'rgba(' + r + ',' + g + ',' + b + ',0.16)' : 'rgba(144,164,174,0.16)';
+        };
+        var maxFor = function(n) { var k = Math.floor((rowH - 35) / 19); if (k < n) k = Math.floor((rowH - 49) / 19); return Math.max(1, k); };
+        for (var i = 0; i < weeks * 7; i++) {
+          var d = new Date(y, m, 1 - start + i), dStr = ds(d), other = d.getMonth() !== m, dow = d.getDay();
+          var cell = document.createElement('div'); cell.className = 'monthly-day-cell';
+          if (other) cell.classList.add('other-month');
+          if (!other && dow === 6) cell.classList.add('saturday');
+          if (!other && dow === 0) cell.classList.add('sunday');
+          if (dStr === todayStr) cell.classList.add('today');
+          cell.dataset.date = dStr;
+          var head = document.createElement('div'); head.className = 'monthly-cell-head';
+          var row = document.createElement('div'); row.className = 'monthly-day-row';
+          var num = document.createElement('div'); num.className = 'monthly-day-number'; num.textContent = d.getDate();
+          row.appendChild(num); head.appendChild(row); cell.appendChild(head);
+          var list = (byDate[dStr] || []).sort(function(a, b) { return key(a) - key(b); });
+          var n = maxFor(list.length);
+          list.slice(0, n).forEach(function(t) {
+            var c = cals[t.calendarId], color = (c && c.color) || '#90a4ae';
+            var it = document.createElement('div'); it.className = 'monthly-task-item';
+            it.style.display = 'flex'; it.style.alignItems = 'center';
+            it.style.backgroundColor = soft(color); it.style.borderLeft = '3px solid ' + color;
+            if (t.completed) { it.style.textDecoration = 'line-through'; it.style.opacity = '0.6'; }
+            var tx = document.createElement('span'); tx.className = 'monthly-task-text';
+            tx.textContent = (t.time ? t.time + ' ' : '') + (t.text || '');
+            tx.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;';
+            it.appendChild(tx); cell.appendChild(it);
+          });
+          if (list.length > n) {
+            var more = document.createElement('div'); more.className = 'monthly-more-count';
+            more.textContent = '+' + (list.length - n) + '件';
+            more.style.cssText = 'font-size:11px;color:#8e8e8e;padding:0 4px;font-weight:600;line-height:14px;';
+            cell.appendChild(more);
+          }
+          cal.appendChild(cell);
+        }
+        cal.dataset.firstPaint = '1';   // 本体の描画（renderMonthlyView）で外れる
+        return true;
+      } catch (e) { return false; }
+    }
+    window.koyomiMonthlyFirstPaint = koyomiMonthlyFirstPaint;
+    koyomiMonthlyFirstPaint();
+    </script>
     <!-- 右サイドバー（タイムツリー方式・全機能） -->
     <div id="monthlySidebar" class="monthly-sidebar" onclick="event.stopPropagation()">
       <!-- v0.45.1752: いま何段目かを示す点。3つのうち、光っているのが今の高さ。
@@ -25879,6 +25996,7 @@ function myDeckApply(idx) {
       var _msArea = document.querySelector('.monthly-scroll-area');
       var _msTop = _msArea ? _msArea.scrollTop : 0;
       calendar.innerHTML = '';
+      delete calendar.dataset.firstPaint;   // v0.99.580: 起動直後の仮の見た目（koyomiMonthlyFirstPaint）はここで本物に入れ替わる
       // カレンダーフィルター描画
       renderCalendarFilter('monthlyCalendarFilter', renderMonthlyView);
       // v0.45.1632: 描き直すと中身が入れ替わるので、畳んでいる状態を当て直す
@@ -116678,6 +116796,57 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (!_ys900.length || Math.max.apply(null, _ys900) > _H900) _x900.push('図からはみ出し');
        _x900.length === 0 ? ok('ST-900: 🗺 フォルダのツリーは枝を全部描く（3つのフォルダ×15の枝と中身・出力・戻る矢印・札5つ）') : ng('ST-900: フォルダのツリーを全部描く', _x900.join(','));
      } catch (e) { ng('ST-900: 例外', e.message); }
+     // ===== ST-901: 起動してすぐ、月間の枠と予定の写しを先に描く（v0.99.580） =====
+     // 【権威】2026-12-23 きくモンさん「起動するとき…3秒から4秒ぐらい白い」→ 本体が届く前に、写しから月間を描いておく（読むだけ・保存しない）
+     try {
+       var _x901 = [];
+       var _mk901 = function(st, tasks, tomb) {
+         var s = { allSettings: JSON.stringify(st), allTasks: JSON.stringify(tasks), deletedTaskIds: JSON.stringify(tomb || []) };
+         var v = document.createElement('div'), c = document.createElement('div'), t = document.createElement('h2');
+         return { v: v, c: c, t: t, o: { get: function(k) { return s[k] || null; }, view: v, cal: c, title: t, now: new Date(2026, 11, 23, 9, 0), search: '', force: true } };
+       };
+       var _cal901 = { calendar: { list: [{ id: 'A', color: '#4a90d9', visible: true }, { id: 'B', color: '#d94a4a', visible: false }] }, ui: {} };
+       var _tk901 = [
+         { id: 'a1', kind: 'task', date: '2026-12-23', time: '10:00', text: '歯医者', calendarId: 'A' },
+         { id: 'a2', kind: 'task', date: '2026-12-23', time: '08:00', text: '朝会', calendarId: 'A', completed: true },
+         { id: 'b1', kind: 'task', date: '2026-12-23', text: '隠したカレンダー', calendarId: 'B' },
+         { id: 'd1', kind: 'task', date: '2026-12-23', text: '消した予定', calendarId: 'A', deleted: true },
+         { id: 'd2', kind: 'task', date: '2026-12-23', text: '墓石の予定', calendarId: 'A' },
+         { id: 'm1', kind: 'task', date: '2026-12-22', endDate: '2026-12-24', text: 'またぐ予定', calendarId: 'A' },
+         { id: 'n1', kind: 'note', date: '2026-12-23', text: 'ノート', calendarId: 'A' },
+         { id: 'x1', kind: 'task', date: '2026-11-30', text: '前の月の端', calendarId: 'A' },
+         { id: 'z1', kind: 'task', date: '2026-12-23', text: '行き先なし', calendarId: 'gone' }
+       ];
+       var _a901 = _mk901(_cal901, _tk901, ['d2']);
+       var _r901 = koyomiMonthlyFirstPaint(_a901.o);
+       var _cells901 = _a901.c.querySelectorAll('.monthly-day-cell'), _hd901 = _a901.c.querySelectorAll('.monthly-weekday-header');
+       if (_r901 !== true || _a901.v.style.display !== 'flex' || _a901.t.textContent !== '2026年12月' || _a901.c.dataset.firstPaint !== '1') _x901.push('描けていない');
+       if (_hd901.length !== 7 || _hd901[0].textContent !== '月' || _cells901.length !== 35) _x901.push('マスの数（月曜始まり・5週）');
+       var _td901 = _a901.c.querySelector('.monthly-day-cell.today');
+       var _txt901 = _td901 ? Array.prototype.map.call(_td901.querySelectorAll('.monthly-task-text'), function(e) { return e.textContent; }).join('|') : '';
+       if (!_td901 || _td901.dataset.date !== '2026-12-23') _x901.push('今日の印');
+       if (_txt901 !== '08:00 朝会|10:00 歯医者|行き先なし') _x901.push('出す予定と並び：' + _txt901);
+       var _pv901 = _a901.c.querySelector('[data-date="2026-11-30"]');
+       if (!_pv901 || !_pv901.classList.contains('other-month') || !/前の月の端/.test(_pv901.textContent)) _x901.push('前の月の端の日');
+       var _b901 = _mk901({ calendar: _cal901.calendar, ui: { weekStartsOn: 0 } }, [], []);
+       koyomiMonthlyFirstPaint(_b901.o);
+       if (_b901.c.querySelector('.monthly-weekday-header').textContent !== '日' || _b901.c.querySelector('.monthly-day-cell').dataset.date !== '2026-11-29') _x901.push('日曜始まり');
+       var _c901 = _mk901({ ui: { initialView: 'daily' } }, _tk901, []);
+       if (koyomiMonthlyFirstPaint(_c901.o) !== false || _c901.c.children.length) _x901.push('最初が日次なら描かない');
+       var _d901 = _mk901(_cal901, _tk901, []); _d901.o.search = '?view=abc';
+       if (koyomiMonthlyFirstPaint(_d901.o) !== false) _x901.push('見るだけリンクでは描かない');
+       var _e901 = _mk901({ ui: { monthlyMode: 'expand' } }, _tk901, []);
+       if (koyomiMonthlyFirstPaint(_e901.o) !== false) _x901.push('広げる表示では描かない');
+       var _f901 = _mk901(_cal901, _tk901, []); _f901.o.force = false;
+       if (koyomiMonthlyFirstPaint(_f901.o) !== false) _x901.push('テスト中は本物の画面に描かない');
+       var _many901 = []; for (var _i901 = 0; _i901 < 12; _i901++) _many901.push({ id: 'k' + _i901, kind: 'task', date: '2026-12-10', text: 'x' + _i901, calendarId: 'A' });
+       var _g901 = _mk901(_cal901, _many901, []); koyomiMonthlyFirstPaint(_g901.o);
+       var _gc901 = _g901.c.querySelector('[data-date="2026-12-10"]');
+       if (!_gc901 || !_gc901.querySelector('.monthly-more-count') || _gc901.querySelectorAll('.monthly-task-item').length + parseInt(_gc901.querySelector('.monthly-more-count').textContent.replace(/\D/g, ''), 10) !== 12) _x901.push('多い日は「+N件」');
+       if (!/delete calendar\.dataset\.firstPaint/.test(renderMonthlyView.toString())) _x901.push('本体の描画で仮の印が外れない');
+       _x901.length === 0 ? ok('ST-901: 起動してすぐ月間の枠と1日だけの予定を写しから描く（隠したカレンダー・消した予定・またぐ予定は出さない／日次が最初・見るだけ・広げる表示では描かない／本体が描き直す）')
+         : ng('ST-901: 起動直後の月間の先描きが違う', _x901.join(' / '));
+     } catch (e) { ng('ST-901: 例外', e.message); }
      // ===== ST-899: 通知から来たら、その予定の場所までは開くが、編集画面までは開かない（v0.99.578） =====
      // 【権威】2026-12-23「そのタスクまで開くのは良き。しかし、編集まで開くのはやっぱりいらない。やりすぎ。」
      try {
