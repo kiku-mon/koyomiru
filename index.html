@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.567 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.568 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.567';
+    const APP_VERSION = 'v0.99.568';
   const APP_LAST_UPDATED = '2026-12-22'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -69510,7 +69510,8 @@ window._koyomiInvestDetail = _koyomiInvestDetail;
 //   画面は読むだけ。AIは使わない。買えなかった日は記録も表示もしない（責めない）
 function _koyomiInvestDailyFetch() {
   if (!window.supabaseClient || window._smokeTestRunning || window._isTesting) return Promise.resolve(null);
-  return window.supabaseClient.from('koyomiru_invest_daily').select('day,level,change_pct,members,pick_code,pick_name,priced')
+  return window.supabaseClient.from('koyomiru_invest_daily').select('day,level,change_pct,members,pick_code,pick_name,priced,engine')   // v0.99.568: engine＝きくモンエンジン
+   
     .order('day', { ascending: false }).limit(60)
     .then(function(r) { return (r && !r.error && Array.isArray(r.data)) ? r.data : null; }, function() { return null; });
 }
@@ -69552,6 +69553,110 @@ function koyomiInvestIndexHtml(days, esc) {
   return h + '</div>';
 }
 window.koyomiInvestIndexHtml = koyomiInvestIndexHtml;
+// ===== v0.99.568: 🔥 きくモンエンジン（きくモンファンドの見方。毎朝の記録の engine を読むだけ） =====
+// 【権威】2026-12-22 きくモンさん（メイン経由）「それ両方のモデルをそのエンジンとして…きくモンファンドの見方として」「きくモンエンジン」
+//   「それで直して」：一番上に「市場は予想とのズレで動く」。入口は毎朝5つ（ドル円・取引所の売買の量・金・米国10年国債の利回り・恐怖指数）。これ以上増やさない
+//   熱ありの日の地図：利益の見込み／金利／人の気持ち（気持ちの温度・ポジションの偏り・資金の流れ）。出力から3つのフォルダ全部へ戻る矢印。手順は5つの問い
+//   「その分け方でいい」：アプリは5つの数字と「どれとどれが同時に動いたか」まで。計算だけ。なぜ動いたかはアプリに入れない（アプリ内でAIを動かさない）
+//   熱ありは5つを足して1つの点数にしない。売り買いの合図ではなく判断材料（解釈）。予想・断定はしない
+//   計算の正はサーバー（notify-send v13 の engine.js）。ここは koyomiru_invest_daily.engine を見せるだけ
+var KOYOMI_ENGINE_ITEMS = [
+  { key: 'usdjpy', label: 'ドル円' },
+  { key: 'volume', label: '売買の量', sub: '今は米国株ETF（SPY）の量で代わりに見ています。東証の数字はまだ取れていません' },
+  { key: 'gold', label: '金', sub: '金のETF（GLD）の値段で代わりに見ています' },
+  { key: 'us10y', label: '米国10年国債の利回り' },
+  { key: 'vix', label: '恐怖指数（VIX）' }
+];
+var KOYOMI_ENGINE_FOLDERS = [
+  { key: 'profit', icon: '📈', name: '利益の見込み', who: '経営者・アナリスト', gauge: '決算の数字と予想の差', when: '決算の時期に見る' },
+  { key: 'rate', icon: '🏦', name: '金利', who: '中央銀行・エコノミスト', gauge: '物価・雇用の発表と予想の差', when: '重要な発表の日に見る' },
+  { key: 'mood', icon: '🫀', name: '人の気持ち', who: 'クジラ（大きなお金を動かす人）・大きな発言者', gauge: '売買の量と恐怖指数の急な変化', when: '毎朝の5つで見る',
+    shelves: [
+      { key: 'temp', name: '気持ちの温度', what: '売買の量・恐怖指数（VIX）' },
+      { key: 'bias', name: 'ポジションの偏り', what: '信用取引・先物・オプション' },
+      { key: 'flow', name: '資金の流れ', what: 'ETF・投資信託・外国人の売買' }
+    ] }
+];
+var KOYOMI_ENGINE_QUESTIONS = ['何が変わったか', '市場は何を予想していたか', 'どれだけズレたか', '何が織り込み済みか', 'どのフォルダを通って、どこに伝わるか'];
+function _koyomiEngineFmt(it) {
+  if (!it || it.missing) return { v: '取れていません', c: '' };
+  var n = Number(it.value), c = Number(it.chg), sign = function(x, d) { return (x >= 0 ? '+' : '') + x.toFixed(d); };
+  if (it.key === 'usdjpy') return { v: n.toFixed(2) + '円', c: it.chg == null ? '' : sign(c, 2) + '%' };
+  if (it.key === 'gold') return { v: n.toFixed(2) + 'ドル', c: it.chg == null ? '' : sign(c, 2) + '%' };
+  if (it.key === 'vix') return { v: n.toFixed(1), c: it.chg == null ? '' : sign(c, 1) + '%' };
+  if (it.key === 'us10y') return { v: n.toFixed(2) + '%', c: it.chg == null ? '' : sign(c, 2) };
+  if (it.key === 'volume') return { v: '普段の' + c.toFixed(2) + '倍', c: '' };
+  return { v: String(it.value), c: '' };
+}
+function koyomiEngineHtml(days, esc) {
+  if (!Array.isArray(days)) return '';
+  var eg = null, egDay = '';
+  for (var i = 0; i < days.length && i < 3; i++) { if (days[i] && days[i].engine && Array.isArray(days[i].engine.items)) { eg = days[i].engine; egDay = days[i].day || ''; break; } }
+  var byKey = {}; if (eg) eg.items.forEach(function(x) { if (x && x.key) byKey[x.key] = x; });
+  var sm = 'font-size:0.75em;color:#8a7a5a;';
+  var h = '<div data-iv-engine style="margin-top:12px;padding:12px;border-radius:12px;background:#fff7ec;border:1px solid #f1dcc0;">' +
+    '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;"><span style="font-weight:800;color:#8a4b14;">🔥 きくモンエンジン</span><span style="font-size:0.75em;color:#a07a50;">きくモンファンドの見方</span></div>' +
+    '<div data-iv-engine-top style="margin-top:6px;padding:8px 10px;border-radius:10px;background:#fff;font-weight:800;font-size:1.05em;color:#5a3410;text-align:center;">市場は予想とのズレで動く</div>' +
+    '<div data-iv-engine-note style="' + sm + 'margin-top:4px;line-height:1.5;">売り買いの合図ではありません。判断のための材料で、こよみるの解釈です。先の予想や断定はしません。</div>';
+  // 毎朝の5つ
+  var md = /^(\d{4})-(\d{2})-(\d{2})$/.exec(egDay);
+  h += '<div style="margin-top:10px;display:flex;justify-content:space-between;gap:8px;"><span style="font-weight:700;font-size:0.9em;color:#5a3410;">毎朝の5つ</span>' +
+    (eg ? '<span style="' + sm + '">' + (md ? (+md[2]) + '月' + (+md[3]) + '日の朝の記録' : '') + '</span>' : '') + '</div>';
+  if (!eg) h += '<div data-iv-engine-wait style="font-size:0.82em;color:#8a7a5a;margin-top:4px;">毎朝7時半の記録といっしょに、ここに5つの数字が出ます</div>';
+  else {
+    h += '<div data-iv-engine-items style="margin-top:4px;font-size:0.85em;">' + KOYOMI_ENGINE_ITEMS.map(function(d) {
+      var it = byKey[d.key] || { key: d.key, missing: true }, f = _koyomiEngineFmt(it);
+      var badge = it.missing ? '' : it.big === 'up' ? '<span data-iv-engine-big style="color:#b3261e;font-weight:800;">大きく↑</span>' : it.big === 'down' ? '<span data-iv-engine-big style="color:#1f5fbf;font-weight:800;">大きく↓</span>' :
+        (it.key === 'volume' && it.cold ? '<span style="color:#7a8a6a;">少ない</span>' : '<span style="color:#9a8f7a;">普段どおり</span>');
+      return '<div data-iv-engine-item="' + esc(d.key) + '" style="padding:4px 0;border-top:1px dashed #ecd9bf;">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;"><span>' + esc(d.label) + '</span><span style="white-space:nowrap;">' +
+        '<b>' + esc(f.v) + '</b>' + (f.c ? ' <span style="color:#7a6a50;">' + esc(f.c) + '</span>' : '') + (badge ? '　' + badge : '') + '</span></div>' +
+        (d.sub && !it.missing ? '<div style="' + sm + '">' + esc(d.sub) + '</div>' : '') +
+        (it.key === 'us10y' && it.basis === 'fixed' && !it.missing ? '<div style="' + sm + '">「大きく」は、記録が20日たまるまで0.10ポイントで見ています</div>' : '') +
+        '</div>';
+    }).join('') + '</div>';
+    // 熱あり／平熱
+    if (eg.hot && eg.combo) h += '<div data-iv-heat="hot" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fde8e4;color:#8a2416;font-weight:800;">🔥 熱あり：' + esc(eg.combo) + '</div>' +
+      '<div style="' + sm + 'margin-top:3px;">' + (eg.together ? '同時に大きく動いた組み合わせです。' : '大きく動いたのは1つです。') + 'なぜ動いたかは、アプリでは決めません（Claudeに聞くと一緒に考えます）</div>';
+    else h += '<div data-iv-heat="calm" style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#eef5e8;color:#2f6b2f;font-weight:700;">🌿 平熱：普段より大きく動いた数字はありません</div>';
+    h += '<div style="' + sm + 'margin-top:3px;">「大きく」＝ここ60日の1日の動きのばらつきの2倍を超えた日（売買の量は20日の平均の1.5倍以上）。5つを足して1つの点数にはしません</div>';
+    if (eg.obuse) h += '<div data-iv-obuse style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff;color:#5a3410;">🏯 <b>今日の小布施ならこう見る</b>：' + esc(eg.obuse) +
+      '<div style="' + sm + 'margin-top:2px;">売買の量と金の2つから決めた一言です。小布施新三郎の史料ではなく、こよみるの解釈です</div></div>';
+  }
+  // 熱ありの日の地図（3つのフォルダ）。数字が動いた棚に印
+  var lit = { rate: !!(byKey.us10y && byKey.us10y.big), mood: !!((byKey.vix && byKey.vix.big) || (byKey.volume && byKey.volume.big)) };
+  var litTemp = lit.mood;
+  var hotNow = !!(eg && eg.hot);
+  var box = function(on) { return 'flex:1;min-width:0;padding:6px;border-radius:9px;background:' + (on ? '#fde8e4' : '#fff') + ';border:1px solid ' + (on ? '#e8a090' : '#ecd9bf') + ';'; };
+  h += '<details data-iv-map' + (hotNow ? ' open' : '') + ' style="margin-top:10px;"><summary style="cursor:pointer;font-weight:700;font-size:0.9em;color:#5a3410;">🗺 熱ありの日の地図（3つのフォルダ）</summary>' +
+    '<div style="margin-top:6px;display:flex;gap:6px;font-size:0.78em;line-height:1.45;">' + KOYOMI_ENGINE_FOLDERS.map(function(f) {
+      var on = !!lit[f.key];
+      return '<div data-iv-folder="' + f.key + '"' + (on ? ' data-iv-lit' : '') + ' style="' + box(on) + '">' +
+        '<div style="font-weight:800;">' + f.icon + ' ' + esc(f.name) + '</div>' +
+        '<div><span style="color:#a07a50;">予想を作る人</span><br>' + esc(f.who) + '</div>' +
+        '<div style="margin-top:3px;"><span style="color:#a07a50;">ズレの物差し</span><br>' + esc(f.gauge) + '</div>' +
+        (f.shelves ? '<div style="margin-top:3px;">' + f.shelves.map(function(s) {
+          var on2 = s.key === 'temp' && litTemp;
+          return '<div data-iv-shelf="' + s.key + '" style="margin-top:2px;padding:2px 4px;border-radius:6px;background:' + (on2 ? '#fbd3ca' : '#f8efe2') + ';"><b>' + esc(s.name) + '</b><br>' + esc(s.what) + '</div>';
+        }).join('') + '</div>' : '') +
+        '<div style="margin-top:3px;color:#9a8f7a;">' + esc(f.when) + '</div></div>';
+    }).join('') + '</div>' +
+    '<svg data-iv-arrows viewBox="0 0 300 34" style="width:100%;height:34px;display:block;" aria-label="3つのフォルダから出力へ、出力から3つのフォルダ全部へ戻る矢印">' +
+      '<defs><marker id="koyomiEngArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a4b14"/></marker></defs>' +
+      [50, 150, 250].map(function(x) {
+        return '<line x1="' + (x - 8) + '" y1="2" x2="' + (x - 8) + '" y2="30" stroke="#8a4b14" stroke-width="1.6" marker-end="url(#koyomiEngArr)"/>' +
+          '<line x1="' + (x + 8) + '" y1="30" x2="' + (x + 8) + '" y2="2" stroke="#c0763a" stroke-width="1.6" stroke-dasharray="3 3" marker-end="url(#koyomiEngArr)"/>';
+      }).join('') + '</svg>' +
+    '<div data-iv-output style="padding:6px 8px;border-radius:9px;background:#5a3410;color:#fff;font-size:0.82em;text-align:center;font-weight:700;">出力：株価・ドル円・金</div>' +
+    '<div data-iv-back style="' + sm + 'margin-top:3px;">点線は戻りの矢印です。値動きそのものが、3つのフォルダ全部の次の予想と売買を変えます</div>' +
+    '<div style="margin-top:8px;font-weight:700;font-size:0.85em;color:#5a3410;">熱ありの日の手順（5つの問い）</div>' +
+    '<ol data-iv-questions style="margin:4px 0 0 1.4em;padding:0;font-size:0.82em;line-height:1.6;">' + KOYOMI_ENGINE_QUESTIONS.map(function(q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ol>' +
+    '<div style="margin-top:8px;font-weight:700;font-size:0.85em;color:#5a3410;">見る頻度</div>' +
+    '<div data-iv-freq style="font-size:0.8em;line-height:1.6;">毎朝：5つ／決算の時期：利益の見込み／重要な発表の日：物価・雇用・中央銀行／3か月ごと：13F（大口の持ち株の届け出）で答え合わせ</div>' +
+  '</details>';
+  return h + '</div>';
+}
+window.koyomiEngineHtml = koyomiEngineHtml;
 // v0.99.500: 💹の画面に「通知を受け取る」の案内
 // 【権威】2026-12-15 きくモンさん「アプリで、通知の許可を促すしかけがなさすぎる」
 //   この端末で受け取っていれば何も出さない。受け取れない端末（対応していない）でも出さない
@@ -69647,6 +69752,7 @@ function openKoyomiInvest(opt) {
 
     '<div id="koyomiInvestNotify"></div>' +   // v0.99.500: 通知を受け取る案内
     '<div id="koyomiInvestIndex"></div>' +   // v0.99.422: きくモン指数
+    '<div id="koyomiInvestEngine"></div>' +   // v0.99.568: きくモンエンジン（きくモンファンドの見方）
     '<div style="margin-top:14px;font-weight:700;font-size:0.92em;">台帳</div>' +
     '<div id="koyomiInvestRows" style="margin-top:6px;font-size:0.88em;color:#8a7f6a;">読み込んでいます…</div>' +
     '<div style="margin-top:12px;font-size:0.75em;color:#9a8f7a;line-height:1.6;">ここに並ぶ判断は、きくモンさん自身の運用のための記録です。最後に買うかどうかは、きくモンさんが決めます。</div>' +
@@ -69742,7 +69848,10 @@ function openKoyomiInvest(opt) {
     }).join('');
   };
   if (opt.rows !== undefined) paint({ rows: opt.rows }); else _koyomiInvestFetch().then(paint);
-  var paintIndex = function(days) { var ib = document.getElementById('koyomiInvestIndex'); if (ib) ib.innerHTML = koyomiInvestIndexHtml(days, esc); };   // v0.99.422
+  var paintIndex = function(days) {
+    var ib = document.getElementById('koyomiInvestIndex'); if (ib) ib.innerHTML = koyomiInvestIndexHtml(days, esc);   // v0.99.422
+    var eb = document.getElementById('koyomiInvestEngine'); if (eb) eb.innerHTML = koyomiEngineHtml(days, esc);   // v0.99.568: 同じ毎朝の記録の engine を見せる（取り直さない）
+  };
   if (opt.daily !== undefined) paintIndex(opt.daily); else _koyomiInvestDailyFetch().then(paintIndex);
   // v0.99.500: この端末で通知を受けていないときだけ、案内を出す
   var nbox = document.getElementById('koyomiInvestNotify');
@@ -106664,6 +106773,50 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      } catch(e) {
        ng('ST-889: 例外', e.message);
      }
+
+     // ===== ST-890: 🔥きくモンエンジン（一番上の一行・毎朝の5つ・熱ありは組み合わせ・地図・5つの問い・管理者だけ）（v0.99.568〜） =====
+     // 【権威】2026-12-22 きくモンさん（メイン経由）「きくモンエンジン」「それで直して」「その分け方でいい」。点数にしない・売り買いの合図にしない・なぜはアプリで決めない
+     try {
+       var _x890 = [], _adm890 = window._koyomiruIsAdmin, _uid890 = window._cloudUserId, _for890 = window._koyomiruAdminFor, _ov890;
+       try {
+         window._koyomiruIsAdmin = true; window._cloudUserId = _uid890 || 'st890-admin'; window._koyomiruAdminFor = window._cloudUserId;
+         var _eg890 = { v: 1, items: [
+           { key: 'usdjpy', value: 161.704, chg: 0.9, big: 'up' }, { key: 'volume', value: 5e7, chg: 1.1, big: null },
+           { key: 'gold', value: 331.29, chg: -2.5, big: 'down' }, { key: 'us10y', value: 5.12, chg: 0.15, big: 'up', basis: 'fixed' },
+           { key: 'vix', value: 17.4, chg: -3, big: null } ], hot: true, combo: '米国金利↑＋ドル円↑＋金↓<i>', together: true, obuse: '場は平熱。小布施なら、いつもどおり' };
+         openKoyomiInvest({ rows: [], daily: [{ day: '2026-12-23', level: 101, change_pct: 0.1, members: [], priced: true, engine: _eg890 }] });
+         _ov890 = document.getElementById('koyomiInvestOverlay');
+         var _e890 = _ov890 && _ov890.querySelector('[data-iv-engine]');
+         if (!_e890) _x890.push('カードなし');
+         else {
+           if (_e890.querySelector('[data-iv-engine-top]').textContent !== '市場は予想とのズレで動く') _x890.push('一番上');
+           if (!/売り買いの合図ではありません/.test(_e890.textContent)) _x890.push('合図ではない');
+           if (_e890.querySelectorAll('[data-iv-engine-item]').length !== 5) _x890.push('5つ');
+           var _h890 = _e890.querySelector('[data-iv-heat]');
+           if (!_h890 || _h890.getAttribute('data-iv-heat') !== 'hot' || !/熱あり：米国金利↑＋ドル円↑＋金↓<i>/.test(_h890.textContent) || _e890.querySelector('i')) _x890.push('熱あり');
+           if (!_e890.querySelector('[data-iv-map]').open) _x890.push('熱ありで地図を開く');
+           if (!_e890.querySelector('[data-iv-folder="rate"][data-iv-lit]') || _e890.querySelector('[data-iv-folder="profit"][data-iv-lit]')) _x890.push('印');
+           if (_e890.querySelectorAll('[data-iv-shelf]').length !== 3) _x890.push('棚');
+           if (_e890.querySelectorAll('[data-iv-questions] li').length !== 5) _x890.push('5つの問い');
+           if (!/史料ではなく/.test((_e890.querySelector('[data-iv-obuse]') || {}).textContent || '')) _x890.push('小布施');
+           if (/点数：|スコア|買い時|売り時/.test(_e890.textContent)) _x890.push('点数・合図の言葉');
+         }
+         openKoyomiInvest({ rows: [], daily: [{ day: '2026-12-23', level: 101, members: [], priced: true, engine: null }] });
+         _ov890 = document.getElementById('koyomiInvestOverlay');
+         if (!_ov890.querySelector('[data-iv-engine-wait]') || _ov890.querySelector('[data-iv-heat]')) _x890.push('記録がまだ');
+         openKoyomiInvest({ rows: [], daily: null });
+         _ov890 = document.getElementById('koyomiInvestOverlay');
+         if (_ov890.querySelector('[data-iv-engine]')) _x890.push('読めない日は出さない');
+         window._koyomiruIsAdmin = false;
+         var _c890b = document.getElementById('koyomiInvestOverlay'); if (_c890b) _c890b.remove();
+         var _r890 = openKoyomiInvest({ rows: [], daily: [{ day: '2026-12-23', engine: _eg890 }] });
+         if (_r890 !== false || document.querySelector('[data-iv-engine]')) _x890.push('管理者でない人に出た');
+       } finally {
+         window._koyomiruIsAdmin = _adm890; window._cloudUserId = _uid890; window._koyomiruAdminFor = _for890;
+         var _c890 = document.getElementById('koyomiInvestOverlay'); if (_c890) _c890.remove();
+       }
+       _x890.length === 0 ? ok('ST-890: 🔥きくモンエンジン（一番上の一行・5つ・熱ありは組み合わせ・地図・5つの問い・記録がまだ・管理者だけ）') : ng('ST-890: きくモンエンジン', _x890.join(','));
+     } catch (e) { ng('ST-890: 例外', e.message); }
 
      // ===== ST-526: 雑記帳の日誌に送るはクラウドにも伝える・造営は管理者だけ・大福帳は手元のカレンダーだけ・見出し（v0.70.9〜） =====
      // 【権威】2026-11-03、「日誌に送るを押したのに雑記帳で復活」「造営に送るは一般の人にはピンとこない」「消したカレンダーが大福帳に残る」「言い直している」との指摘
