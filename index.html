@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.564 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.565 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.564';
+    const APP_VERSION = 'v0.99.565';
   const APP_LAST_UPDATED = '2026-12-22'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -13267,7 +13267,9 @@ window.koyomiPersonalMigrate = koyomiPersonalMigrate;
 //   v0.99.560 で、朔日参り・十五夜と十三夜・寒の入りも ritualNote でクラウドへ（本人の決まり：書いたものは全部クラウドに）。一行・60字はどれも今まで通り
 // v0.99.560: 朔日参り（tsuitachi-旧暦の年-（L）月）・十五夜と十三夜（jugoya-／jusanya-年）・寒の入り（kan-年）も、ritualNote でクラウドへ
 var KOYOMI_RITUAL_CLOUD_RE = /^(sekki-\d{4}-[^:]+|thanks-\d{4}-\d{2}-\d{2}|touji-\d{4}|tsuitachi-\d{4}-L?\d{1,2}|jugoya-\d{4}|jusanya-\d{4}|kan-\d{4})$/;
-var KOYOMI_RITUAL_JOURNAL_PREFIX = { thanks: '今日のありがとう：', touji: '冬至、この一年のありがとう：' };
+// v0.99.565: 【権威】2026-12-22 本人「この15日にしたいこと…一言は…変な仕様だよ」「雑記帳と日誌のしまい場所を一つにするべき」「進めて」
+//   → 風だよりの一言は全部、その日の日誌の一行（kind:'scratch' place:'journal'、ritual にキー）が正。別の種類 ritualNote はやめ、前の分は同じ番号のまま一行に変える（koyomiRitualNoteToJournal）
+var KOYOMI_RITUAL_JOURNAL_PREFIX = { thanks: '今日のありがとう：', touji: '冬至、この一年のありがとう：', sekki: 'この15日でしたいこと：', tsuitachi: '朔日参り：', jugoya: '十五夜：', jusanya: '十三夜：', kan: '寒の入り：' };
 window.KOYOMI_RITUAL_CLOUD_RE = KOYOMI_RITUAL_CLOUD_RE;
 function koyomiRitualIsCloud(key) { return KOYOMI_RITUAL_CLOUD_RE.test(String(key || '')); }
 window.koyomiRitualIsCloud = koyomiRitualIsCloud;
@@ -13280,9 +13282,7 @@ function koyomiRitualCloudItem(key) {
   try {
     if (!koyomiRitualIsCloud(key) || typeof allTasks === 'undefined' || !Array.isArray(allTasks)) return null;
     var tomb = _koyomiRitualTomb(), k = String(key);
-    if (KOYOMI_RITUAL_JOURNAL_PREFIX[_koyomiRitualKind(k)])
-      return _koyomiRitualNewest(allTasks.filter(function(t) { return _koyomiRitualAlive(t, tomb) && t.kind === 'scratch' && t.place === 'journal' && t.ritual === k; }));
-    return _koyomiRitualNewest(allTasks.filter(function(t) { return _koyomiRitualAlive(t, tomb) && t.kind === 'ritualNote' && t.key === k; }));
+    return _koyomiRitualNewest(allTasks.filter(function(t) { return _koyomiRitualAlive(t, tomb) && ((t.kind === 'scratch' && t.ritual === k) || (t.kind === 'ritualNote' && t.key === k)); }));   // v0.99.565: 日誌の一行が正（ritualNote はまだ変えていない端末の分だけ）
   } catch (e) { return null; }
 }
 window.koyomiRitualCloudItem = koyomiRitualCloudItem;
@@ -13316,12 +13316,28 @@ function koyomiRitualWrite(key, text, ymd) {
     if (it) { it.text = (pre + t).slice(0, 500); it.updatedAt = now; saveAllTasks(); return true; }
     return !!saveKoyomiTodayWord(pre + t, { date: ymd, ritual: key });
   }
-  if (it) { it.text = t; it.updatedAt = now; }
-  else allTasks.push({ id: generateTaskId(), kind: 'ritualNote', key: String(key), text: t, done: false, createdAt: now, updatedAt: now });
+  if (it) { it.text = t; it.updatedAt = now; }   // ここへは来ない（どの儀式にも頭の言葉がある）
+  else return false;
   saveAllTasks();
   return true;
 }
 window.koyomiRitualWrite = koyomiRitualWrite;
+// v0.99.565: 前の ritualNote を、同じ番号のまま、書いた日の日誌の一行に変える（消して作り直さない＝二重にならない・ほかの端末でも同じ1件）
+function koyomiRitualNoteToJournal() {
+  if (typeof allTasks === 'undefined' || !Array.isArray(allTasks)) return 0;
+  var n = 0, now = new Date().toISOString();
+  allTasks.forEach(function(t) {
+    if (!t || t.kind !== 'ritualNote') return;
+    var k = String(t.key || ''), pre = KOYOMI_RITUAL_JOURNAL_PREFIX[_koyomiRitualKind(k)] || '', tx = String(t.text || '');
+    var d = ''; try { var at = new Date(t.createdAt || now); d = isNaN(at) ? getLocalDateStr(new Date()) : getLocalDateStr(at); } catch (e) { d = getLocalDateStr(new Date()); }
+    t.kind = 'scratch'; t.place = 'journal'; t.wroteIn = 'journal'; t.ritual = k; t.date = t.date || d;
+    if (pre && tx.indexOf(pre) !== 0) t.text = (pre + tx).slice(0, 500);
+    delete t.key; t.updatedAt = now; n++;
+  });
+  if (n && typeof saveAllTasks === 'function') saveAllTasks();
+  return n;
+}
+window.koyomiRitualNoteToJournal = koyomiRitualNoteToJournal;
 // 「✓ できた」（前の節にしたかったこと）
 function koyomiRitualMarkDone(key) {
   if (!koyomiRitualIsCloud(key) || !window._cloudIsLoggedIn || !window._cloudUserId) return false;
@@ -13364,8 +13380,8 @@ function koyomiRitualMigrate() {
           var jid = log[k + ':jid'], memo = jid ? allTasks.filter(function(t) { return t && t.id === jid && t.kind === 'scratch' && t.place === 'journal'; })[0] : null;
           if (memo && _koyomiRitualAlive(memo, tomb)) { memo.ritual = k; memo.updatedAt = now; changed = true; n++; }   // 日誌の写しに印を付けるだけ（二重にしない）
           else if (!(jid && tomb.has(jid))) {   // 日誌で消したものは戻さない
-            var ymd = kind === 'thanks' ? k.slice(7) : _koyomiToujiYmd(Number(k.slice(6)));
-            allTasks.push({ id: generateTaskId(), kind: 'scratch', place: 'journal', wroteIn: 'journal', date: ymd, text: (pre + v).slice(0, 500), ritual: k, createdAt: at, updatedAt: now });
+            var ymd = kind === 'thanks' ? k.slice(7) : (kind === 'touji' ? _koyomiToujiYmd(Number(k.slice(6))) : (function() { try { var a = new Date(at); return isNaN(a) ? getLocalDateStr(new Date()) : getLocalDateStr(a); } catch (eD) { return getLocalDateStr(new Date()); } })());
+            var _nm = { id: generateTaskId(), kind: 'scratch', place: 'journal', wroteIn: 'journal', date: ymd, text: (pre + v).slice(0, 500), ritual: k, createdAt: at, updatedAt: now }; if (log[k + ':done']) _nm.done = true; allTasks.push(_nm);   // v0.99.565: できたの印も
             changed = true; n++;
           }
         } else {
@@ -13386,7 +13402,14 @@ function koyomiRitualLatestText(prefix, except) {
   var best = null, consider = function(key, text, at) { if (!text || key === except) return; if (!best || String(at || '') >= String(best.at || '')) best = { key: key, text: text, at: at }; };
   try {
     var tomb = _koyomiRitualTomb();
-    (Array.isArray(allTasks) ? allTasks : []).forEach(function(t) { if (_koyomiRitualAlive(t, tomb) && t.kind === 'ritualNote' && String(t.key || '').indexOf(prefix) === 0) consider(t.key, String(t.text || ''), t.createdAt); });
+    (Array.isArray(allTasks) ? allTasks : []).forEach(function(t) {
+      if (!_koyomiRitualAlive(t, tomb)) return;
+      var k2 = t.kind === 'scratch' ? String(t.ritual || '') : (t.kind === 'ritualNote' ? String(t.key || '') : '');   // v0.99.565: 日誌の一行が正
+      if (!k2 || k2.indexOf(prefix) !== 0) return;
+      var tx2 = String(t.text || ''), pre2 = KOYOMI_RITUAL_JOURNAL_PREFIX[_koyomiRitualKind(k2)];
+      if (pre2 && tx2.indexOf(pre2) === 0) tx2 = tx2.slice(pre2.length);
+      consider(k2, tx2, t.createdAt);
+    });
     var log = _koyomiRitualLog();
     Object.keys(log).forEach(function(k) { if (k.indexOf(prefix) === 0 && koyomiRitualIsCloud(k) && !log[k + ':moved'] && typeof log[k] === 'string' && log[k].trim() && !koyomiRitualCloudItem(k)) consider(k, log[k], log[k + ':at']); });
   } catch (e) {}
@@ -29463,8 +29486,7 @@ function saveKoyomiTodayWord(text, opts) {
   if (!text) return false;
   opts = opts || {};
   var today = (opts.date && /^\d{4}-\d{2}-\d{2}$/.test(opts.date)) ? opts.date : getLocalDateStr(new Date()), now = new Date().toISOString();
-  var j = allTasks.filter(function(t) { return t && t.kind === 'journal' && t.date === today; })[0];
-  if (!j) { j = { id: generateTaskId(), kind: 'journal', date: today, text: '', thoughts: [], mood: 0, condition: 0, weather: '', savedAt: now, createdAt: now, updatedAt: now }; allTasks.push(j); }
+  // v0.99.565: 日誌の日は一行から並べるので、空の札（kind:'journal'）は作らない（札は天気・気分・体調を付けた日だけ）
   var tid = generateTaskId(), memo = { id: tid, kind: 'scratch', place: 'journal', wroteIn: 'journal', date: today, text: text.slice(0, 500), createdAt: now, updatedAt: now };   // v0.78.1: 日誌に置いたメモ（v0.78.3: 日誌に書いたもの、の印）
   if (opts.ritual) memo.ritual = String(opts.ritual);
   allTasks.push(memo);
@@ -76646,6 +76668,7 @@ async function unifiedPullTasks() {
     // 不具合調査用に、記録だけは上の_syncLog／_dbgLogに残している。
   }
   try { if (typeof koyomiMorningCheckMaybe === 'function') koyomiMorningCheckMaybe(); } catch (eMc) {}   // v0.99.118: 同期が済んでから、朝の確認（1日1回）
+  try { if (typeof koyomiRitualNoteToJournal === 'function') koyomiRitualNoteToJournal(); } catch (eRn) {}   // v0.99.565: 前の ritualNote を日誌の一行へ（同じ番号のまま）
   try { if (typeof koyomiRitualMigrate === 'function') koyomiRitualMigrate(); } catch (eRm) {}   // v0.99.558: 同期が済んでから、端末に残る風だよりの一言（この15日でしたいこと・ありがとう）をクラウドへ
   return r;
 }
@@ -86840,6 +86863,7 @@ try {
   window.openGrandVisionEditor = openGrandVisionEditor;
   window.openHeavenFromBanner = openHeavenFromBanner;
   window.openJournalDetail = openJournalDetail;
+  if (typeof openJournalDay === "function") window.openJournalDay = openJournalDay;   // v0.99.565
   window.openNewJournal = openNewJournal;
   window.receiveStarterDeck = receiveStarterDeck;
   window.saveJournalEdit = saveJournalEdit;
@@ -105974,8 +105998,8 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          _h = document.createElement('div'); _h.innerHTML = '<div data-kaze-closing>締め</div>';
          koyomiRenderRituals(_h, _esc, new Date(2026, 11, 7, 12));
          _h.querySelector('[data-ritual="sekki"] [data-rt-in]').value = '毎朝白湯'; _h.querySelector('[data-ritual="sekki"] [data-rt-save]').click();
-         var _n1 = _mine(function(t) { return t.kind === 'ritualNote' && t.key === 'sekki-2026-大雪'; });
-         if (_n1.length !== 1 || _n1[0].text !== '毎朝白湯' || _n1[0].done !== false || _n1[0].date) _x883.push('ritualNote');
+         var _n1 = _mine(function(t) { return t.kind === 'scratch' && t.ritual === 'sekki-2026-大雪'; });   // v0.99.565: 日誌の一行（頭の言葉付き）
+         if (_n1.length !== 1 || _n1[0].text !== 'この15日でしたいこと：毎朝白湯' || _n1[0].done || _n1[0].place !== 'journal' || !_n1[0].date) _x883.push('日誌の一行');
          if (_koyomiRitualLog()['sekki-2026-大雪'] !== undefined) _x883.push('端末に書いた');
          if (!/「毎朝白湯」/.test((_h.querySelector('[data-ritual="sekki"] [data-rt-saved]') || {}).textContent || '')) _x883.push('書いた後の表示');
          // 書き直す：今の言葉が欄に入って出る → 同じ1件を書き換える（増えない）
@@ -105983,8 +106007,8 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          var _in = _h.querySelector('[data-ritual="sekki"] [data-rt-in]');
          if (!_in || _in.value !== '毎朝白湯') _x883.push('書き直しの欄');
          _in.value = '毎朝白湯を一杯'; _h.querySelector('[data-ritual="sekki"] [data-rt-save]').click();
-         _n1 = _mine(function(t) { return t.kind === 'ritualNote'; });
-         if (_n1.length !== 1 || _n1[0].text !== '毎朝白湯を一杯') _x883.push('書き直し');
+         _n1 = _mine(function(t) { return t.kind === 'scratch' && /^sekki-/.test(String(t.ritual || '')); });
+         if (_n1.length !== 1 || _n1[0].text !== 'この15日でしたいこと：毎朝白湯を一杯') _x883.push('書き直し');
          if (_h.querySelector('[data-ritual="sekki"] [data-rt-in]')) _x883.push('書き直し後に欄が残る');
          // 次の節（冬至）で「前の節にしたかったこと」と「✓ できた」→ クラウドの done
          var _sk = koyomiRitualsOf(new Date(2026, 11, 22, 12)).filter(function(r) { return r.key === 'sekki'; })[0];
@@ -106015,18 +106039,18 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          var _mg = 0, _mg2 = 0;
          try { _mg = koyomiRitualMigrate(); _mg2 = koyomiRitualMigrate(); } finally { window._isTesting = _itS; window._smokeTestRunning = _strS; }
          var _L = _koyomiRitualLog();
-         var _sm = _mine(function(t) { return t.kind === 'ritualNote' && t.key === 'sekki-2026-霜降'; });
-         if (_sm.length !== 1 || _sm[0].text !== '毎朝ストレッチ' || _sm[0].done !== true || _sm[0].createdAt !== '2026-10-23T09:00:00Z') _x883.push('移す（節）');
+         var _sm = _mine(function(t) { return t.kind === 'scratch' && t.ritual === 'sekki-2026-霜降'; });
+         if (_sm.length !== 1 || _sm[0].text !== 'この15日でしたいこと：毎朝ストレッチ' || _sm[0].done !== true || _sm[0].createdAt !== '2026-10-23T09:00:00Z') _x883.push('移す（節）');
          if (allTasks.filter(function(t) { return t && koyomiIsJournalMemo(t) && /古い一行/.test(t.text); }).length !== 1 || allTasks.filter(function(t) { return t && t.id === 'st883-memo'; })[0].ritual !== 'thanks-2026-11-01') _x883.push('移す（日誌の写し）');
          var _m2 = _mine(function(t) { return koyomiIsJournalMemo(t) && t.ritual === 'thanks-2026-11-02'; });
          if (_m2.length !== 1 || _m2[0].date !== '2026-11-02' || _m2[0].text !== '今日のありがとう：二日目') _x883.push('移す（写しなし）');
          if (_mine(function(t) { return t.ritual === 'thanks-2026-11-03'; }).length) _x883.push('消したものを戻した');
-         if (_mine(function(t) { return t.kind === 'ritualNote' && t.key === 'sekki-2026-大雪'; }).length !== 1 || koyomiRitualText('sekki-2026-大雪') !== '毎朝白湯を一杯') _x883.push('二重');
+         if (_mine(function(t) { return t.kind === 'scratch' && t.ritual === 'sekki-2026-大雪'; }).length !== 1 || koyomiRitualText('sekki-2026-大雪') !== '毎朝白湯を一杯') _x883.push('二重');
          var _tj = _mine(function(t) { return koyomiIsJournalMemo(t) && t.ritual === 'touji-2025'; });
          if (_tj.length !== 1 || _tj[0].date !== _koyomiToujiYmd(2025) || _tj[0].text !== '冬至、この一年のありがとう：一年ありがとう') _x883.push('移す（冬至）');
          ['sekki-2026-霜降', 'thanks-2026-11-01', 'thanks-2026-11-02', 'thanks-2026-11-03', 'sekki-2026-大雪', 'touji-2025'].forEach(function(k) { if (!_L[k + ':moved'] || typeof _L[k] !== 'string') _x883.push('印か元：' + k); });
-         var _jg = _mine(function(t) { return t.kind === 'ritualNote' && t.key === 'jugoya-2026'; });   // v0.99.560: 月見もクラウドへ
-         if (!_L['jugoya-2026:moved'] || _jg.length !== 1 || _jg[0].text !== 'きれいな月' || _mg !== 5 || _mg2 !== 0) _x883.push('移した数 ' + _mg + '/' + _mg2);
+         var _jg = _mine(function(t) { return t.kind === 'scratch' && t.ritual === 'jugoya-2026'; });   // v0.99.560: 月見もクラウドへ（v0.99.565: 日誌の一行）
+         if (!_L['jugoya-2026:moved'] || _jg.length !== 1 || _jg[0].text !== '十五夜：きれいな月' || _mg !== 5 || _mg2 !== 0) _x883.push('移した数 ' + _mg + '/' + _mg2);
          if (_tombS === null) localStorage.removeItem('deletedTaskIds'); else localStorage.setItem('deletedTaskIds', _tombS);
          allTasks.splice(_old, 1);   // st883-memo
          // ⑥ v0.99.560: 朔日参り・十五夜と十三夜・寒の入りもクラウドが正（前の月・十五夜・寒の入りの一言を、クラウドから読む）
@@ -106034,8 +106058,8 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          ['tsuitachi-2026-9', 'tsuitachi-2026-L9', 'jugoya-2026', 'kan-2027'].forEach(function(k) { if (!koyomiRitualIsCloud(k)) _x883.push('キー ' + k); });
          if (koyomiRitualIsCloud('harae-2026-06-30') || koyomiRitualIsCloud('hachijuhachiya-2026')) _x883.push('流す・印までクラウドに');
          koyomiRitualWrite('tsuitachi-2026-8', '八月の願い'); koyomiRitualWrite('tsuitachi-2026-9', '九月の願い');
-         _mine(function(t) { return t.key === 'tsuitachi-2026-8'; })[0].createdAt = '2026-09-01T00:00:00Z';
-         _mine(function(t) { return t.key === 'tsuitachi-2026-9'; })[0].createdAt = '2026-10-01T00:00:00Z';
+         _mine(function(t) { return t.ritual === 'tsuitachi-2026-8'; })[0].createdAt = '2026-09-01T00:00:00Z';
+         _mine(function(t) { return t.ritual === 'tsuitachi-2026-9'; })[0].createdAt = '2026-10-01T00:00:00Z';
          if (koyomiRitualLatestText('tsuitachi-', 'tsuitachi-2026-10') !== '九月の願い' || koyomiRitualLatestText('tsuitachi-', 'tsuitachi-2026-9') !== '八月の願い') _x883.push('前の月');
          var _jgd = null; for (var _dj = 1; _dj <= 30 && !_jgd; _dj++) { var _ljx = koyomiLunarDate(new Date(2026, 9, _dj, 12)); if (_ljx && !_ljx.leap && _ljx.month === 9 && _ljx.day === 13) _jgd = _dj; }
          koyomiRitualWrite('jugoya-2026', '大きな月');
@@ -106311,6 +106335,88 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _x886.length ? ng('ST-886: 1回で押せる・キーボード', _x886.join(',')) : ok('ST-886: 打っている最中でもボタンは指を離した瞬間に1回で押せる（先に欄から離れて書きかけを残す・スクロールでは押さない・打っていないときはいつも通り）。日誌を新しく書く画面は、畳みや天気を押してもキーボードを出さず書きかけも残る。上は「記録する」と ×。開いた日誌も右上に ×。見えている範囲に画面を合わせる');
      } catch(e) {
        ng('ST-886: 例外', e.message);
+     }
+
+     // ===== ST-887: 書いた一行は1種類。日誌は一行から日を並べ、風だよりの一言も日誌の一行。日誌からタスクに（v0.99.565〜） =====
+     // 【権威】2026-12-22 きくモンさん「しまい場所を一つにするべきだね。シンプルにしろ」「日誌からはタスクに…あげられるっけ？」「進めて」
+     try {
+       var _x887 = [], _saveAT887 = saveAllTasks, _li887 = window._cloudIsLoggedIn, _uid887 = window._cloudUserId;
+       window.saveAllTasks = function() {}; saveAllTasks = window.saveAllTasks;
+       var _mine887 = function(t) { return t && (/^st887/.test(String(t.id || '')) || /st887/.test(String(t.text || '')) || /^2001-03-/.test(String(t.date || ''))); };
+       try {
+         // ① 前の ritualNote は、同じ番号のまま書いた日の日誌の一行に（できたの印もそのまま）。何度動かしても同じ
+         allTasks.push({ id: 'st887r', kind: 'ritualNote', key: 'sekki-2001-啓蟄', text: 'st887したいこと', done: true, createdAt: '2001-03-05T03:00:00Z', updatedAt: '2001-03-05T03:00:00Z' });
+         var _n1 = koyomiRitualNoteToJournal(), _n2 = koyomiRitualNoteToJournal();
+         var _r887 = allTasks.find(function(t) { return t.id === 'st887r'; });
+         if (!_r887 || _r887.kind !== 'scratch' || _r887.place !== 'journal' || _r887.ritual !== 'sekki-2001-啓蟄' || _r887.done !== true || _r887.date !== '2001-03-05' || _r887.text !== 'この15日でしたいこと：st887したいこと') _x887.push('①変換' + JSON.stringify(_r887));
+         if (_n2 !== 0 || allTasks.filter(function(t) { return t.id === 'st887r'; }).length !== 1) _x887.push('①二重');
+         if (koyomiRitualText('sekki-2001-啓蟄') !== 'st887したいこと' || !koyomiRitualDone('sekki-2001-啓蟄')) _x887.push('①風だよりで読めない');
+         // ② 新しく書く一言も、その日の日誌の一行（頭の言葉付き）。空の札は作らない
+         window._cloudIsLoggedIn = true; window._cloudUserId = 'st887-user';
+         var _jBefore = allTasks.filter(function(t) { return t && t.kind === 'journal'; }).length;
+         koyomiRitualWrite('kan-2001', 'st887寒の入り', '2001-03-07');
+         var _k887 = allTasks.filter(function(t) { return t && t.ritual === 'kan-2001'; });
+         if (_k887.length !== 1 || _k887[0].kind !== 'scratch' || _k887[0].place !== 'journal' || _k887[0].text !== '寒の入り：st887寒の入り' || _k887[0].date !== '2001-03-07') _x887.push('②一言' + JSON.stringify(_k887[0]));
+         if (allTasks.some(function(t) { return t && t.kind === 'ritualNote' && /st887/.test(String(t.text)); })) _x887.push('②ritualNoteを作った');
+         koyomiRitualWrite('kan-2001', 'st887なおした', '2001-03-07');
+         if (allTasks.filter(function(t) { return t && t.ritual === 'kan-2001'; }).length !== 1 || koyomiRitualText('kan-2001') !== 'st887なおした') _x887.push('②書き直しで増えた');
+         allTasks.push({ id: 'st887t', kind: 'scratch', place: 'journal', date: '2001-03-02', text: '朔日参り：st887さくじつ', ritual: 'tsuitachi-2001-2', createdAt: '2001-03-02T01:00:00Z', updatedAt: '2001-03-02T01:00:00Z' });
+         if (koyomiRitualLatestText('tsuitachi-', 'tsuitachi-2001-3') !== 'st887さくじつ') _x887.push('②前の月の一言');
+         if (allTasks.filter(function(t) { return t && t.kind === 'journal'; }).length !== _jBefore) _x887.push('②空の札を作った');
+         // ③ 日誌は一行から日を並べる（札が無くても、雑記帳に置いてある一行でも、その日に出る）
+         allTasks.push({ id: 'st887s', kind: 'scratch', date: '2001-03-09', text: 'st887雑記帳の一行', createdAt: '2001-03-09T01:00:00Z', updatedAt: '2001-03-09T01:00:00Z' });
+         allTasks.push({ id: 'st887j', kind: 'scratch', place: 'journal', date: '2001-03-09', text: 'st887日誌の一行', createdAt: '2001-03-09T02:00:00Z', updatedAt: '2001-03-09T02:00:00Z' });
+         if (koyomiJournalDays().indexOf('2001-03-09') === -1) _x887.push('③日が並ばない');
+         if (koyomiJournalDayLines('2001-03-09').map(function(t) { return t.id; }).join(',') !== 'st887s,st887j') _x887.push('③その日の一行');
+         if (typeof getScratchItems === 'function' && (!getScratchItems().some(function(t) { return t.id === 'st887s'; }) || getScratchItems().some(function(t) { return t.id === 'st887j'; }))) _x887.push('③雑記帳の見せ方');
+         renderJournalView();
+         var _card = document.querySelector('#journalListArea .jnl-card[data-jnl-date="2001-03-09"]');
+         if (!_card || !/st887雑記帳の一行/.test(_card.textContent) || !/st887日誌の一行/.test(_card.textContent)) _x887.push('③一覧に出ない');
+         // ④ 開いて「…」→ 一行をタスクに・雑記帳に・消す。タスクに＝同じ1件の種類を変えるだけ
+         openJournalDay('2001-03-09');
+         var _dm = document.getElementById('journalDetailModal');
+         if (_dm.querySelectorAll('[data-jnl-thought]').length !== 2) _x887.push('④開いた画面の一行');
+         window._jnlTidy = true; openJournalDay('2001-03-09'); _dm = document.getElementById('journalDetailModal');
+         var _rowS = document.getElementById('th_st887s'), _rowJ = document.getElementById('th_st887j');
+         if (!_rowS || !_rowS.querySelector('[data-jnl-line-act="tidyup"]') || !_rowS.querySelector('[data-jnl-line-act="task"]')) _x887.push('④雑記帳の一行のボタン');
+         if (!_rowJ || !_rowJ.querySelector('[data-jnl-line-act="scratch"]')) _x887.push('④日誌の一行のボタン');
+         _rowS.querySelector('[data-jnl-line-act="tidyup"]').click();
+         var _s887 = allTasks.find(function(t) { return t.id === 'st887s'; });
+         if (!_s887 || _s887.place !== 'journal') _x887.push('④片付けない');
+         document.getElementById('th_st887j').querySelector('[data-jnl-line-act="task"]').click();
+         var _t887 = allTasks.find(function(t) { return t.id === 'st887j'; });
+         if (!_t887 || _t887.kind !== 'task' || _t887.text !== 'st887日誌の一行' || allTasks.filter(function(t) { return t.id === 'st887j'; }).length !== 1) _x887.push('④タスクにならない');
+         if (document.getElementById('th_st887j')) _x887.push('④タスクにしたのに日誌に残る');
+         window._jnlTidy = false;
+         // ⑤ 札の無い日に天気を付けると、そのときだけ札ができる
+         window._jnlMetaOpen = true; openJournalDay('2001-03-09'); _dm = document.getElementById('journalDetailModal');
+         if (koyomiJournalCover('2001-03-09', false)) _x887.push('⑤先に札がある');
+         _dm.querySelector('[data-jnl-meta] [data-type="weather"]').click();
+         var _c887 = koyomiJournalCover('2001-03-09', false);
+         if (!_c887 || !_c887.weather) _x887.push('⑤札ができない');
+         window._jnlMetaOpen = false;
+         // ⑥ 札の無い日の「この日の日誌を消す」は、日誌に片付けた一行だけ消す（雑記帳に置いてある一行は残る）
+         allTasks.push({ id: 'st887a', kind: 'scratch', place: 'journal', date: '2001-03-11', text: 'st887消える', createdAt: '2001-03-11T01:00:00Z', updatedAt: '2001-03-11T01:00:00Z' });
+         allTasks.push({ id: 'st887b', kind: 'scratch', date: '2001-03-11', text: 'st887残る', createdAt: '2001-03-11T02:00:00Z', updatedAt: '2001-03-11T02:00:00Z' });
+         openJournalDay('2001-03-11');
+         document.getElementById('journalDetailModal').querySelector('[data-jnl-act="delete"]').click();
+         if (allTasks.some(function(t) { return t.id === 'st887a'; }) || !allTasks.some(function(t) { return t.id === 'st887b'; })) _x887.push('⑥消し方');
+         // ⑦ 書き足しは、その日の日誌の一行（札が無くても、今日ではなくその日に入る）
+         openJournalDay('2001-03-11'); _dm = document.getElementById('journalDetailModal');
+         var _ad = _dm.querySelector('[data-jnl-add]'); _ad.value = 'st887たした'; _ad.oninput(); _dm.querySelector('[data-jnl-add-btn]').click();
+         var _a887 = allTasks.filter(function(t) { return t && t.text === 'st887たした'; });
+         if (_a887.length !== 1 || _a887[0].date !== '2001-03-11' || _a887[0].place !== 'journal' || _a887[0].kind !== 'scratch') _x887.push('⑦書き足し' + JSON.stringify(_a887[0]));
+       } finally {
+         allTasks = allTasks.filter(function(t) { return !_mine887(t); });
+         window._cloudIsLoggedIn = _li887; window._cloudUserId = _uid887;
+         window.saveAllTasks = _saveAT887; saveAllTasks = _saveAT887;
+         window._jnlTidy = false; window._jnlMetaOpen = false;
+         var _dm887 = document.getElementById('journalDetailModal'); if (_dm887) _dm887.style.display = 'none';
+         document.body.style.overflow = '';
+       }
+       _x887.length ? ng('ST-887: 一行は1種類', _x887.join(',')) : ok('ST-887: 風だよりの一言は全部その日の日誌の一行（前の分は同じ番号のまま変える・二重にしない・できたの印も残る）。空の札は作らない。日誌は一行から日を並べ、雑記帳に置いてある一行もその日に出る。日誌の一行は、雑記帳と同じ処理でタスクに（同じ1件の種類を変えるだけ）・雑記帳に置く・片付ける・消すができる。天気を付けたときだけ札ができる');
+     } catch(e) {
+       ng('ST-887: 例外', e.message);
      }
 
      // ===== ST-526: 雑記帳の日誌に送るはクラウドにも伝える・造営は管理者だけ・大福帳は手元のカレンダーだけ・見出し（v0.70.9〜） =====
@@ -123143,6 +123249,37 @@ document.addEventListener('DOMContentLoaded', function() {
       return t;
     }
     window.koyomiJournalOwnText = koyomiJournalOwnText;
+    // v0.99.565: 【権威】2026-12-22 本人「雑記帳に書いた1行と日誌に書いた1行が別々の場所にしまわれている…しまい場所を一つにするべき」「シンプルにしろ」「進めて」
+    //   書いた一行は1種類（kind:'scratch'、1件1つの番号）。日誌は、書いた日ごとに一行を全部並べる見せ方（雑記帳に置いてある一行も、その日に出る）。
+    //   雑記帳は、手元に置いておく一行（place が無いもの）だけを並べる見せ方。日誌の札（kind:'journal'）は、その日の天気・気分・体調だけ
+    function koyomiLineDay(t) {
+      if (t && t.date && /^\d{4}-\d{2}-\d{2}$/.test(t.date)) return t.date;
+      try { var d = new Date(t && t.createdAt); if (!isNaN(d)) return getLocalDateStr(d); } catch (e) {}
+      return '';
+    }
+    function koyomiJournalDayLines(dateStr) {
+      return allTasks.filter(function(t) { return t && t.kind === 'scratch' && !t.deleted && koyomiLineDay(t) === dateStr; })
+        .sort(function(a, b) { return String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.id).localeCompare(String(b.id)); });
+    }
+    function koyomiJournalDays() {
+      var seen = {};
+      allTasks.forEach(function(t) {
+        if (!t) return;
+        if (t.kind === 'journal' && t.date) seen[t.date] = 1;
+        else if (t.kind === 'scratch' && !t.deleted) { var d = koyomiLineDay(t); if (d) seen[d] = 1; }
+      });
+      return Object.keys(seen).sort().reverse();
+    }
+    // その日の札（無ければ、見せるだけの札。保存しない）
+    function koyomiJournalDayEntry(dateStr) {
+      return koyomiJournalCover(dateStr, false) || { id: '', kind: 'journal', date: dateStr, text: '', mood: 0, condition: 0, weather: '', _pseudo: true };
+    }
+    function addJournalLine(dateStr, text) {
+      var now = new Date().toISOString(), id = generateTaskId();
+      allTasks.push({ id: id, kind: 'scratch', place: 'journal', wroteIn: 'journal', date: dateStr || getLocalDateStr(new Date()), text: text, createdAt: now, updatedAt: now });
+      return id;
+    }
+    window.koyomiLineDay = koyomiLineDay; window.koyomiJournalDayLines = koyomiJournalDayLines; window.koyomiJournalDays = koyomiJournalDays; window.koyomiJournalDayEntry = koyomiJournalDayEntry; window.addJournalLine = addJournalLine;
     function renderJournalView() {
       // v0.78.0: 季節の風の自動補完（空の日に日誌を作って一行を書き込む）はやめた。季節の一行は、表示のたびに暦から作る（koyomiJournalSeasonLine）
       try { if (typeof koyomiMemoMigrate === 'function') koyomiMemoMigrate(); if (typeof koyomiMemoTidy === 'function') koyomiMemoTidy(); if (typeof koyomiMemoBackToScratch === 'function') koyomiMemoBackToScratch(); } catch (eMM) {}   // v0.78.6: 起動時の呼び出しは、定義より前の<script>にあって空振りしていた。描くときに必ず動かす   // v0.78.1
@@ -123153,7 +123290,7 @@ document.addEventListener('DOMContentLoaded', function() {
       if (journalEraLabelEl && typeof getKingdomEraLabel === 'function') {
         journalEraLabelEl.textContent = getKingdomEraLabel();
       }
-      const journals = loadJournals();
+      const journals = koyomiJournalDays().map(koyomiJournalDayEntry);   // v0.99.565: 一行から日を並べる
       if (journals.length === 0) {
         area.innerHTML = '<div style="text-align:center;padding:60px 20px;color:var(--ink-faint);font-family:serif;"><div style="font-size:2.2em;margin-bottom:16px;opacity:0.35;">📖</div><div style="font-size:0.85em;line-height:2.2;letter-spacing:0.1em;">まだ日誌がありません。<br>左上の「記す」から始めましょう。</div></div>';
         return;
@@ -123205,7 +123342,7 @@ document.addEventListener('DOMContentLoaded', function() {
               + (j.dates.length > 6 ? '<div style="font-size:0.66em;opacity:0.7;">ほか ' + (j.dates.length - 6) + '日（「記す」で日付を選んで書けます）</div>' : '')
               + '</div>';
           }
-          const _thoughts = getThoughts(j.id);
+          const _thoughts = koyomiJournalDayLines(j.date);
           const _own = koyomiJournalOwnText(j, _thoughts);
           const _empty = !_own && _thoughts.length === 0;
           const _season = koyomiJournalSeasonLine(j.date, _empty);
@@ -123214,7 +123351,7 @@ document.addEventListener('DOMContentLoaded', function() {
           const _monthDay = parseInt(_dp[1]) + '月' + parseInt(_dp[2]) + '日';
           const _year = parseInt(_dp[0]) + '年';
           const _hasMeta = j.weather || j.mood || j.condition;
-          return '<div class="jnl-card" data-jnl-id="' + _escapeHtml(j.id) + '" onclick="openJournalDetail(\'' + _escapeHtml(j.id) + '\')" style="display:flex;align-items:stretch;height:' + _cardH + 'px;background:linear-gradient(135deg,#faf8f3 0%,#f5f1ea 100%);border:1px solid rgba(180,165,140,0.4);border-radius:10px;padding:0;margin:0;cursor:pointer;position:relative;overflow:hidden;">'
+          return '<div class="jnl-card" data-jnl-id="' + _escapeHtml(j.id) + '" data-jnl-date="' + _escapeHtml(j.date) + '" onclick="openJournalDay(\'' + _escapeHtml(j.date) + '\')" style="display:flex;align-items:stretch;height:' + _cardH + 'px;background:linear-gradient(135deg,#faf8f3 0%,#f5f1ea 100%);border:1px solid rgba(180,165,140,0.4);border-radius:10px;padding:0;margin:0;cursor:pointer;position:relative;overflow:hidden;">'
             + '<div style="width:52px;flex-shrink:0;background:rgba(44,36,22,0.035);border-right:1px solid rgba(180,165,140,0.35);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:14px 0;gap:2px;">'
             + '<div style="font-size:0.58em;color:var(--ink-faint);font-family:serif;letter-spacing:0.05em;">' + _year + '</div>'
             + '<div style="font-size:0.88em;font-weight:700;color:var(--ink);font-family:\'Noto Serif JP\',serif;letter-spacing:0.03em;">' + parseInt(_dp[1]) + '/' + parseInt(_dp[2]) + '</div>'
@@ -123330,19 +123467,25 @@ document.addEventListener('DOMContentLoaded', function() {
     window.koyomiFitToVisibleArea = koyomiFitToVisibleArea; window.koyomiKeepInVisibleArea = koyomiKeepInVisibleArea;
     var KOYOMI_JNL_FONT = "-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif";
     function openJournalDetail(id) {
-      var journals = loadJournals();
-      var j = journals.find(function(x){ return x.id === id; });
-      if (!j) return;
+      var c = allTasks.find(function(x){ return x && x.kind === 'journal' && x.id === id; });
+      if (c && c.date) openJournalDay(c.date);
+    }
+    // v0.99.565: 日誌は日で開く（札が無い日も、一行があれば開ける）
+    function openJournalDay(dateStr) {
+      if (!dateStr) return;
+      var j = koyomiJournalDayEntry(dateStr), id = j.id;
       var MOOD_E = ['','😞','😐','🙂','😊','🌟'];
       var COND_E = ['','🤒','😴','😐','💪','⚡'];
       var WEAT_E = ['☀️','🌤️','☁️','🌧️','⛄'];
       var WEEKDAY = ['日','月','火','水','木','金','土'];
-      if (window._currentJournalId !== id) { window._jnlTidy = false; window._jnlMetaOpen = false; }
+      if (window._currentJournalDate !== dateStr) { window._jnlTidy = false; window._jnlMetaOpen = false; }
+      window._currentJournalDate = dateStr;
       window._currentJournalId = id;
+      var _reopen = function() { openJournalDay(dateStr); };
       var modal = document.getElementById('journalDetailModal');
       if (!modal) { modal = document.createElement('div'); modal.id = 'journalDetailModal'; document.body.appendChild(modal); }
       var _keepTop = 0; try { var _oldOuter = modal.querySelector('[data-jnl-paper]'); if (_oldOuter && modal.style.display !== 'none') _keepTop = _oldOuter.scrollTop; } catch (eK) {}
-      var _jThoughts = getThoughts(j.id);
+      var _jThoughts = koyomiJournalDayLines(dateStr);   // その日に書いた一行（日誌に片付けたものも、雑記帳に置いてあるものも）
       var _dp2 = j.date.split('-');
       var _wday2 = WEEKDAY[new Date(j.date.replace(/-/g,'/')).getDay()];
       var _dateDisp2 = parseInt(_dp2[0]) + '年' + parseInt(_dp2[1]) + '月' + parseInt(_dp2[2]) + '日（' + _wday2 + '）';
@@ -123394,11 +123537,19 @@ document.addEventListener('DOMContentLoaded', function() {
         b.onclick = function(e) { e.stopPropagation(); menu.style.display = 'none'; fn(); };
         menu.appendChild(b);
       };
-      if (_jThoughts.length) _menuItem(window._jnlTidy ? '✓ 整えるのをやめる' : '📝 一言を雑記帳へ戻す・消す', 'tidy', function(){ window._jnlTidy = !window._jnlTidy; openJournalDetail(j.id); });
+      var _jOnly = j._pseudo ? [] : getThoughts(j.id);
+      if (_jThoughts.length) _menuItem(window._jnlTidy ? '✓ 整えるのをやめる' : '📋 一行をタスクに・雑記帳に・消す', 'tidy', function(){ window._jnlTidy = !window._jnlTidy; _reopen(); });
       if (_ownD) _menuItem('✂️ 本文を一行ずつに分ける', 'split', function(){ textToThoughts(j.id); });
-      if (_jThoughts.length > 1 || (_jThoughts.length && _ownD)) _menuItem('↩ 一言をひとつの本文にまとめる', 'merge', function(){ thoughtsToText(j.id); });
-      _menuItem('📅 日付を直す', 'edit', function(){ editJournal(j.id); });
-      _menuItem('🗑️ この日の日誌を消す', 'delete', function(){ deleteJournal(j.id); }, true);
+      if (!j._pseudo && (_jOnly.length > 1 || (_jOnly.length && _ownD))) _menuItem('↩ 一言をひとつの本文にまとめる', 'merge', function(){ thoughtsToText(j.id); });
+      if (!j._pseudo) _menuItem('📅 日付を直す', 'edit', function(){ editJournal(j.id); });
+      _menuItem('🗑️ この日の日誌を消す', 'delete', function(){
+        if (!j._pseudo) { deleteJournal(j.id); return; }
+        // 札の無い日：日誌に片付けた一行だけを消す（雑記帳に置いてある一行は残る）
+        allTasks.filter(function(t) { return koyomiIsJournalMemo(t) && koyomiLineDay(t) === dateStr; }).forEach(function(t) {
+          var ix = allTasks.indexOf(t); if (ix !== -1) allTasks.splice(ix, 1); if (typeof _propagateDeletion === 'function') _propagateDeletion(t.id);
+        });
+        saveAllTasks(); _close();
+      }, true);
       moreBtn.onclick = function(e) { e.stopPropagation(); menu.style.display = (menu.style.display === 'none') ? 'block' : 'none'; };
       outer.addEventListener('click', function(e) { if (menu.style.display !== 'none' && !menu.contains(e.target) && e.target !== moreBtn) menu.style.display = 'none'; });
       outer.appendChild(menu);
@@ -123436,21 +123587,33 @@ document.addEventListener('DOMContentLoaded', function() {
         thText.style.cssText = _paraCss;
         thText.textContent = th.text;
         var _orig = th.text;
-        (function(jid,tid){ thText.onblur = function(){ var v = String(this.innerText != null ? this.innerText : this.textContent).replace(/\s+$/, ''); if (v !== _orig) { thoughtSaveEdit(jid,tid,v); _orig = v; } }; })(j.id,th.id);
+        thText.onblur = function(){ var v = String(this.innerText != null ? this.innerText : this.textContent).replace(/\s+$/, ''); if (v !== _orig) { th.text = v; th.updatedAt = new Date().toISOString(); saveAllTasks(); _orig = v; } };   // v0.99.565: 雑記帳に置いてある一行も、同じ1件をその場で直す
         thRow.appendChild(thText);
         if (window._jnlTidy) {
           var thBtns = document.createElement('div');
           thBtns.setAttribute('data-jnl-tidy', '1');
           thBtns.style.cssText = 'display:flex;gap:8px;margin-top:6px;';
+          var _pill = 'padding:5px 12px;border-radius:16px;border:1px solid rgba(0,0,0,0.12);background:#fff;color:#555;font-size:13px;cursor:pointer;';
+          // v0.99.565: 雑記帳と同じ処理を使う（タスクに＝同じ1件の種類を変えるだけ：promoteScratchItem）
+          var taskBtn = document.createElement('button');
+          taskBtn.type='button'; taskBtn.textContent='✅ タスクに'; taskBtn.setAttribute('data-jnl-line-act', 'task');
+          taskBtn.style.cssText = _pill + 'color:#2b6cb0;border-color:rgba(43,108,176,0.35);';
+          taskBtn.onclick = function(){ if (typeof promoteScratchItem === 'function') promoteScratchItem(th.id); if (typeof showToast === 'function') showToast('✅ タスクに上げました', {type:'success'}); _reopen(); };
           var scrBtn = document.createElement('button');
-          scrBtn.type='button'; scrBtn.textContent='📝 雑記帳へ';
-          scrBtn.style.cssText = 'padding:5px 12px;border-radius:16px;border:1px solid rgba(0,0,0,0.12);background:#fff;color:#555;font-size:13px;cursor:pointer;';
-          (function(jid,tid){ scrBtn.onclick = function(){ thoughtToScratch(jid,tid); }; })(j.id,th.id);
+          scrBtn.type='button';
+          if (th.place === 'journal') {
+            scrBtn.textContent='📝 雑記帳に置く'; scrBtn.setAttribute('data-jnl-line-act', 'scratch');
+            scrBtn.onclick = function(){ delete th.place; delete th.wroteIn; th.updatedAt = new Date().toISOString(); saveAllTasks(); if (typeof renderScratchView === 'function') renderScratchView(); _reopen(); };
+          } else {
+            scrBtn.textContent='📥 雑記帳から片付ける'; scrBtn.setAttribute('data-jnl-line-act', 'tidyup');
+            scrBtn.onclick = function(){ th.place = 'journal'; th.wroteIn = 'sent'; th.updatedAt = new Date().toISOString(); saveAllTasks(); if (typeof renderScratchView === 'function') renderScratchView(); _reopen(); };
+          }
+          scrBtn.style.cssText = _pill;
           var delBtn2 = document.createElement('button');
-          delBtn2.type='button'; delBtn2.textContent='消す';
+          delBtn2.type='button'; delBtn2.textContent='消す'; delBtn2.setAttribute('data-jnl-line-act', 'delete');
           delBtn2.style.cssText = 'padding:5px 12px;border-radius:16px;border:1px solid rgba(192,57,43,0.3);background:#fff;color:#c0392b;font-size:13px;cursor:pointer;';
-          (function(jid,tid){ delBtn2.onclick = function(){ thoughtDelete(jid,tid); }; })(j.id,th.id);
-          thBtns.appendChild(scrBtn); thBtns.appendChild(delBtn2);
+          delBtn2.onclick = function(){ var ix = allTasks.indexOf(th); if (ix !== -1) allTasks.splice(ix, 1); if (typeof _propagateDeletion === 'function') _propagateDeletion(th.id); saveAllTasks(); if (typeof renderScratchView === 'function') renderScratchView(); _reopen(); };
+          thBtns.appendChild(taskBtn); thBtns.appendChild(scrBtn); thBtns.appendChild(delBtn2);
           thRow.appendChild(thBtns);
         }
         return thRow;
@@ -123472,7 +123635,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var txt = addInput.value.replace(/\s+$/, '').replace(/^\s*\n/, '');
         if (!txt.trim()) return;
         addInput.value = '';
-        var _nid = addThought(j.id, txt);
+        var _nid = addJournalLine(dateStr, txt);
         saveAllTasks();
         var _th = allTasks.find(function(t){ return t.id === _nid; });
         if (_th) body.insertBefore(_thoughtRow(_th), addInput);
@@ -123494,7 +123657,7 @@ document.addEventListener('DOMContentLoaded', function() {
       var _metaNow = (j.weather || '') + (j.mood ? MOOD_E[j.mood] : '') + (j.condition ? COND_E[j.condition] : '');
       metaToggle.textContent = (window._jnlMetaOpen ? '▾' : '▸') + ' 天気・気分・体調' + (_metaNow ? '　' + _metaNow : '');
       metaToggle.style.cssText = 'width:100%;text-align:left;padding:8px 0;border:none;background:transparent;color:#9a9186;font-size:14px;cursor:pointer;font-family:inherit;';
-      metaToggle.onclick = function() { window._jnlMetaOpen = !window._jnlMetaOpen; openJournalDetail(j.id); };
+      metaToggle.onclick = function() { window._jnlMetaOpen = !window._jnlMetaOpen; _reopen(); };
       metaWrap.appendChild(metaToggle);
       if (window._jnlMetaOpen) {
         var _row = function(label, type, items) {
@@ -123507,9 +123670,10 @@ document.addEventListener('DOMContentLoaded', function() {
             b.type = 'button'; b.setAttribute('data-type', type); b.setAttribute('data-val', String(it.v)); b.textContent = it.e;
             b.style.cssText = 'flex:1;max-width:52px;padding:6px 0;border-radius:10px;border:1.5px solid ' + (cur ? 'rgba(176,118,58,0.7)' : 'rgba(0,0,0,0.08)') + ';background:' + (cur ? 'rgba(176,118,58,0.12)' : 'transparent') + ';font-size:20px;cursor:pointer;';
             b.onclick = function() {
+              if (j._pseudo) { j = koyomiJournalCover(dateStr, true); }   // 天気などを付けたときだけ、その日の札を作る
               j[type] = cur ? (type === 'weather' ? '' : 0) : it.v;   // もう一度押すと外れる
               j.updatedAt = new Date().toISOString(); delete j.autoFilled;
-              saveAllTasks(); openJournalDetail(j.id);
+              saveAllTasks(); _reopen();
             };
             r.appendChild(b);
           });
