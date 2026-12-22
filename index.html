@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.570 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.571 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.570';
+    const APP_VERSION = 'v0.99.571';
   const APP_LAST_UPDATED = '2026-12-22'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -69458,7 +69458,7 @@ var KOYOMI_INVEST_KIND = { decision: '🤖 判断', buy: '🟢 買った', sell:
 var KOYOMI_INVEST_STATUS = { proposed: '提案中', done: '済み', skipped: '見送り' };
 function _koyomiInvestFetch() {
   if (!window.supabaseClient || window._smokeTestRunning || window._isTesting) return Promise.resolve({ rows: null, error: 'offline' });
-  return window.supabaseClient.from('koyomiru_invest_ledger').select('id,kind,status,paper,code,name,amount_yen,shares,price,reason,source,traded_on,created_at,weight_hist,next_check_on,kabupita,current_price,current_at,source_url,market,funds,horizon')
+  return window.supabaseClient.from('koyomiru_invest_ledger').select('id,kind,status,paper,code,name,amount_yen,shares,price,reason,source,traded_on,created_at,weight_hist,next_check_on,kabupita,current_price,current_at,source_url,market,funds,horizon,judged,checks')   // v0.99.571: judged・checks＝答え合わせ台帳
     .order('created_at', { ascending: false }).limit(100)
     .then(function(r) { return { rows: (r && r.data) || [], error: r && r.error ? r.error.message : null }; }, function(e) { return { rows: null, error: String(e) }; });
 }
@@ -69810,6 +69810,77 @@ function koyomiEngineHtml(days, esc) {
   return h + '</div>';
 }
 window.koyomiEngineHtml = koyomiEngineHtml;
+// ===== v0.99.571: 🧾 答え合わせ台帳（判断した日の朝のきくモンエンジンと、1か月後・3か月後の値段） =====
+// 【権威】2026-12-22 本人（メイン経由）「じゃああなたが言う答え合わせ台帳とかできるとこはやっといた方がいいよ。全部やっていいよ」
+//   記録の正は台帳の行（koyomiru_invest_ledger の judged・checks）。毎朝の係（notify-send v16）が1回だけ書く。画面は読むだけ
+//   数字と組み合わせだけ。良し悪しの判定・点数・なぜ動いたかは出さない（なぜはチャットで）
+var KOYOMI_ANSWER_CHECKS = [{ k: '1m', days: 30, label: '1か月後' }, { k: '3m', days: 91, label: '3か月後' }];
+var KOYOMI_ANSWER_STATE = { hot: { icon: '🔥', word: '熱あり', color: '#b8281a' }, watch: { icon: '⚠', word: '注意', color: '#b3701a' }, calm: { icon: '🌿', word: '平熱', color: '#5f6f52' } };
+function _koyomiAnswerAddDays(ymd, n) { var d = new Date(String(ymd) + 'T00:00:00Z'); if (isNaN(d.getTime())) return null; d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function _koyomiAnswerMd(ymd) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || ''); return m ? (+m[2]) + '/' + (+m[3]) : ''; }
+function _koyomiAnswerPct(v) { var n = Number(v); return (n >= 0 ? '+' : '') + n.toFixed(1) + '%'; }
+// 判断の行ごとの答え合わせの中身（並べる数字だけ）
+function koyomiAnswerRows(rows) {
+  return (Array.isArray(rows) ? rows : []).filter(function(r) { return r && r.kind !== 'note' && r.judged && r.judged.d; }).map(function(r) {
+    var j = r.judged, e = j.engine || null, ck = r.checks || {};
+    return { id: r.id, name: r.name || r.code || '', code: r.code || '', market: r.market || 'JP', kind: r.kind, status: r.status, d: j.d,
+      state: e && KOYOMI_ANSWER_STATE[e.state] ? e.state : null, combo: e ? (e.combo || e.watchCombo || '') : '',
+      price: j.price != null ? Number(j.price) : null, priceOn: j.price_on || null,
+      checks: KOYOMI_ANSWER_CHECKS.map(function(c) { var x = ck[c.k]; return { k: c.k, label: c.label, due: _koyomiAnswerAddDays(j.d, c.days), got: !!x, d: x ? x.d : null, pct: x && x.pct != null ? Number(x.pct) : null }; }) };
+  }).sort(function(a, b) { return String(b.d).localeCompare(String(a.d)) || String(a.name).localeCompare(String(b.name)); });
+}
+// 判断の日の朝の様子（熱あり・注意・平熱）ごとに、件数と平均の増減（足して点数にはしない。平均だけ）
+function koyomiAnswerSummary(list) {
+  return ['hot', 'watch', 'calm'].map(function(st) {
+    var xs = list.filter(function(a) { return a.state === st; });
+    return { state: st, n: xs.length, avg: KOYOMI_ANSWER_CHECKS.map(function(c, i) {
+      var ps = xs.map(function(a) { return a.checks[i].pct; }).filter(function(p) { return p != null && isFinite(p); });
+      return { k: c.k, label: c.label, n: ps.length, pct: ps.length ? ps.reduce(function(s, p) { return s + p; }, 0) / ps.length : null };
+    }) };
+  }).filter(function(s) { return s.n > 0; });
+}
+function koyomiAnswerHtml(rows, esc) {
+  var list = koyomiAnswerRows(rows);
+  if (!list.length) return '';
+  var sum = koyomiAnswerSummary(list);
+  var nextDue = list.map(function(a) { return a.checks[0].got ? null : a.checks[0].due; }).filter(function(x) { return x; }).sort()[0] || null;
+  var noPrice = list.filter(function(a) { return a.price == null; }).length;
+  var stTag = function(st) { var s = KOYOMI_ANSWER_STATE[st]; return s ? '<span data-iv-answer-state="' + st + '" style="color:' + s.color + ';font-weight:700;">' + s.icon + ' ' + s.word + '</span>' : '<span style="color:#9a8f7a;">—</span>'; };
+  var statusWord = function(a) { if (a.kind === 'buy') return '買った'; if (a.kind === 'sell') return '売った'; return (typeof KOYOMI_INVEST_STATUS !== 'undefined' && KOYOMI_INVEST_STATUS[a.status]) || a.status || ''; };
+  var y = function(n) { return Math.round(Number(n)).toLocaleString('ja-JP'); };
+  var sumHtml = '<div data-iv-answer-sum style="margin-top:6px;font-size:0.82em;">' + sum.map(function(s) {
+    return '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:baseline;padding:2px 0;">' + stTag(s.state) + '<span style="color:#6b5f4a;">' + s.n + '件</span>' +
+      s.avg.map(function(v) { return '<span data-iv-answer-avg="' + v.k + '" style="color:#3d3326;">' + esc(v.label) + ' ' + (v.pct == null ? '<span style="color:#aaa;">まだ</span>' : '<b>' + _koyomiAnswerPct(v.pct) + '</b><span style="color:#9a8f7a;">（平均・' + v.n + '件）</span>') + '</span>'; }).join('') + '</div>';
+  }).join('') + '</div>';
+  var rowHtml = function(a) {
+    var res = a.checks.map(function(c) {
+      var body;
+      if (c.got && c.pct != null) body = '<b style="color:' + (c.pct >= 0 ? '#2f6b2f' : '#b3261e') + ';">' + _koyomiAnswerPct(c.pct) + '</b><span style="color:#9a8f7a;">（' + _koyomiAnswerMd(c.d) + '）</span>';
+      else if (c.got) body = '<span style="color:#9a8f7a;">' + _koyomiAnswerMd(c.d) + ' 記録済み（判断の日の値段なし）</span>';
+      else if (a.price == null && a.market === 'JP') body = '<span style="color:#9a8f7a;">値段なし</span>';
+      else body = '<span style="color:#9a8f7a;">' + _koyomiAnswerMd(c.due) + 'から</span>';
+      return '<span data-iv-answer-check="' + c.k + '">' + esc(c.label) + ' ' + body + '</span>';
+    }).join('　');
+    return '<div data-iv-answer-row style="padding:6px 0;border-top:1px solid #efe7d6;">' +
+      '<div style="display:flex;justify-content:space-between;gap:6px;"><span style="font-weight:700;">' + (a.market === 'US' ? '🇺🇸 ' : '') + esc(a.name) + (a.code ? ' <span style="color:#9a8f7a;font-weight:400;">' + esc(a.code) + '</span>' : '') + '</span>' +
+      '<span style="white-space:nowrap;color:#8a7f6a;font-size:0.9em;">' + esc(_koyomiAnswerMd(a.d)) + '　' + esc(statusWord(a)) + '</span></div>' +
+      '<div style="font-size:0.85em;margin-top:2px;">その日の朝：' + stTag(a.state) + (a.combo ? ' <span style="color:#6b5f4a;">' + esc(a.combo) + '</span>' : '') + '</div>' +
+      '<div style="font-size:0.85em;margin-top:2px;">' + (a.price != null ? '判断の日 <b>' + y(a.price) + '円</b><span style="color:#9a8f7a;">（' + _koyomiAnswerMd(a.priceOn) + 'の終値）</span>　' : '') + res + '</div>' +
+    '</div>';
+  };
+  return '<details data-iv-answer style="margin-top:12px;padding:12px;border-radius:12px;background:#f3f1ec;">' +
+    '<summary style="cursor:pointer;font-weight:800;color:#3d3326;">🧾 答え合わせ台帳 <span style="font-weight:400;font-size:0.8em;color:#8a7f6a;">' + list.length + '件</span></summary>' +
+    '<div style="font-size:0.78em;color:#6b5f4a;margin-top:4px;line-height:1.6;">判断した日の朝のきくモンエンジンと、1か月後・3か月後の値段（円）を並べます。良し悪しの判定はしません</div>' +
+    sumHtml +
+    (nextDue ? '<div data-iv-answer-next style="font-size:0.78em;color:#7a5a1e;margin-top:4px;">📅 1か月後の値段は ' + _koyomiAnswerMd(nextDue) + ' から順に入ります（毎朝7時半）</div>' : '') +
+    (noPrice ? '<div data-iv-answer-noprice style="font-size:0.75em;color:#9a8f7a;margin-top:2px;">東証の銘柄（' + noPrice + '件）は値段を取れないため、その日の朝のエンジンだけ残しています</div>' : '') +
+    '<div style="margin-top:6px;">' + list.map(rowHtml).join('') + '</div>' +
+  '</details>';
+}
+window.koyomiAnswerRows = koyomiAnswerRows;
+window.koyomiAnswerSummary = koyomiAnswerSummary;
+window.koyomiAnswerHtml = koyomiAnswerHtml;
+// ===== END v0.99.571 =====
 // v0.99.500: 💹の画面に「通知を受け取る」の案内
 // 【権威】2026-12-15 きくモンさん「アプリで、通知の許可を促すしかけがなさすぎる」
 //   この端末で受け取っていれば何も出さない。受け取れない端末（対応していない）でも出さない
@@ -69906,6 +69977,7 @@ function openKoyomiInvest(opt) {
     '<div id="koyomiInvestNotify"></div>' +   // v0.99.500: 通知を受け取る案内
     '<div id="koyomiInvestIndex"></div>' +   // v0.99.422: きくモン指数
     '<div id="koyomiInvestEngine"></div>' +   // v0.99.568: きくモンエンジン（きくモンファンドの見方）
+    '<div id="koyomiInvestAnswer"></div>' +   // v0.99.571: 🧾 答え合わせ台帳（台帳の行の judged・checks を読むだけ）
     '<div style="margin-top:14px;font-weight:700;font-size:0.92em;">台帳</div>' +
     '<div id="koyomiInvestRows" style="margin-top:6px;font-size:0.88em;color:#8a7f6a;">読み込んでいます…</div>' +
     '<div style="margin-top:12px;font-size:0.75em;color:#9a8f7a;line-height:1.6;">ここに並ぶ判断は、きくモンさん自身の運用のための記録です。最後に買うかどうかは、きくモンさんが決めます。</div>' +
@@ -69948,6 +70020,7 @@ function openKoyomiInvest(opt) {
     if (!res || res.rows === null) { box.innerHTML = '<div>台帳を読み込めませんでした。通信のよいところで開き直してください</div>'; return; }
     if (!res.rows.length) { box.innerHTML = '<div>まだ記録はありません。Claudeの判断が始まると、ここに並びます</div>'; return; }
     _lastRes = res;
+    var _ab = document.getElementById('koyomiInvestAnswer'); if (_ab) { var _wasOpen = !!(_ab.querySelector('details[data-iv-answer]') || {}).open; _ab.innerHTML = koyomiAnswerHtml(res.rows, esc); if (_wasOpen) { var _dd = _ab.querySelector('details[data-iv-answer]'); if (_dd) _dd.open = true; } }   // v0.99.571
     var _memos = koyomiAsakuraMemos(), _used = {};   // v0.99.130: 朝倉さんのメモと突き合わせる
     res.rows.forEach(function(r) { var h = _koyomiAsakuraHit(r, _memos); r._asakura = h; if (h) _used[(r.name || '') + '|' + (r.code || '')] = 1; });
     var _rank = { proposed: 0, done: 1, skipped: 2 };   // v0.99.128: 提案中を上に。そのうち、上位に入れているファンドが多いものを上に
@@ -106970,6 +107043,44 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        }
        _x890.length === 0 ? ok('ST-890: 🔥きくモンエンジン（一番上の一行・5つ・熱ありは組み合わせ・地図・5つの問い・記録がまだ・管理者だけ）') : ng('ST-890: きくモンエンジン', _x890.join(','));
      } catch (e) { ng('ST-890: 例外', e.message); }
+     // ===== ST-894: 🧾 答え合わせ台帳（判断の日の朝のエンジンと1か月後・3か月後の値段を並べるだけ）（v0.99.571〜） =====
+     // 【権威】2026-12-22 本人（メイン経由）「答え合わせ台帳とかできるとこはやっといた方がいいよ。全部やっていいよ」
+     try {
+       var _x894 = [], _esc894 = function(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+       var _eng894 = function(st, combo) { return { state: st, combo: st === 'hot' ? combo : null, watchCombo: st === 'watch' ? combo : null, got: 4, items: [] }; };
+       var _rows894 = [
+         { id: 'a', kind: 'decision', status: 'proposed', market: 'US', code: 'V', name: 'ビザ', judged: { d: '2026-11-27', price: 1000, price_on: '2026-11-25', engine: _eng894('watch', '恐怖指数↑（20超）') }, checks: { '1m': { due: '2026-12-27', d: '2026-12-28', price: 1050, pct: 5 } } },
+         { id: 'b', kind: 'decision', status: 'skipped', market: 'US', code: 'INTC', name: 'インテル', judged: { d: '2026-11-27', price: 100, price_on: '2026-11-25', engine: _eng894('watch', '恐怖指数↑（20超）') }, checks: { '1m': { due: '2026-12-27', d: '2026-12-28', price: 90, pct: -10 } } },
+         { id: 'c', kind: 'decision', status: 'proposed', market: 'JP', code: '2802', name: '味の素', judged: { d: '2026-12-01', engine: _eng894('hot', '<b>金↑</b>') } },
+         { id: 'd', kind: 'note', status: 'proposed', market: 'JP', code: '9999', name: 'メモ', judged: { d: '2026-12-01' } },
+         { id: 'e', kind: 'decision', status: 'proposed', market: 'US', code: 'AAPL', name: 'アップル' }
+       ];
+       var _l894 = koyomiAnswerRows(_rows894);
+       if (_l894.length !== 3) _x894.push('行数' + _l894.length);   // 参考と、まだ書かれていない行は出さない
+       if (_l894[0].name !== '味の素') _x894.push('新しい順');
+       var _s894 = koyomiAnswerSummary(_l894), _w894 = _s894.filter(function(x) { return x.state === 'watch'; })[0];
+       if (!_w894 || _w894.n !== 2 || Math.abs(_w894.avg[0].pct - (-2.5)) > 1e-9 || _w894.avg[1].pct !== null) _x894.push('平均');
+       var _h894 = document.createElement('div'); _h894.innerHTML = koyomiAnswerHtml(_rows894, _esc894);
+       var _det894 = _h894.querySelector('details[data-iv-answer]');
+       if (!_det894 || _det894.open) _x894.push('畳んで出す');
+       if (_h894.querySelectorAll('[data-iv-answer-row]').length !== 3) _x894.push('行の表示');
+       if (!/\+5\.0%/.test(_h894.textContent) || !/-10\.0%/.test(_h894.textContent)) _x894.push('増減');
+       if (!/2\/26から/.test(_h894.textContent)) _x894.push('3か月後の期日');
+       if (!_h894.querySelector('[data-iv-answer-noprice]') || !/値段なし/.test(_h894.textContent)) _x894.push('東証は値段なし');
+       if (_h894.querySelector('b b') || !/&lt;b&gt;金/.test(_h894.innerHTML)) _x894.push('組み合わせの文字を逃がす');
+       if (/点|勝ち|負け|正解|不正解/.test(_h894.textContent)) _x894.push('判定の言葉');
+       if (koyomiAnswerHtml([], _esc894) !== '' || koyomiAnswerHtml(null, _esc894) !== '') _x894.push('空なら出さない');
+       // 画面：投資の画面に箱がある（管理者だけ）
+       var _uS894 = window._cloudUserId, _aS894 = window._koyomiruIsAdmin, _fS894 = window._koyomiruAdminFor;
+       try {
+         window._cloudUserId = 'st894'; window._koyomiruIsAdmin = true; window._koyomiruAdminFor = 'st894';
+         if (openKoyomiInvest({ rows: _rows894, daily: [] }) !== true) _x894.push('開けない');
+         var _ov894 = document.getElementById('koyomiInvestOverlay');
+         if (!_ov894 || !_ov894.querySelector('#koyomiInvestAnswer details[data-iv-answer]')) _x894.push('画面に箱がない');
+         if (_ov894) _ov894.remove();
+       } finally { window._cloudUserId = _uS894; window._koyomiruIsAdmin = _aS894; window._koyomiruAdminFor = _fS894; }
+       _x894.length === 0 ? ok('ST-894: 🧾 答え合わせ台帳（判断の日の朝の様子ごとの件数と平均・1か月後と3か月後・東証は値段なし・判定はしない）') : ng('ST-894: 答え合わせ台帳', _x894.join(','));
+     } catch (e) { ng('ST-894: 例外', e.message); }
      // ===== ST-893: 日の札の案内文はスマホ（320px）でも切れない・日誌に残る欄には「📖 日誌に残ります」（v0.99.570〜） =====
      // 【権威】2026-12-22 きくモン「1で直して」（案内文を短く、日誌に残ることは欄の下に小さく、全部そろえる）
      try {
