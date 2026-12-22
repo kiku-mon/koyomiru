@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.571 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.572 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.571';
+    const APP_VERSION = 'v0.99.572';
   const APP_LAST_UPDATED = '2026-12-22'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -56372,7 +56372,10 @@ function addToku(amount, reason) {
   if (window._isTesting) return; // テスト中は加算抑制
   const current = getToku();
   localStorage.setItem('tokuPoints', String(current + amount));
-  const log = JSON.parse(localStorage.getItem('tokuLog') || '[]');
+  // v0.99.572【権威】2026-12-22 きくモンさん「可燃ごみを…1回押してもチェックボックスがならなくて2回押したらできなかった扱いになってしまう」
+  //   原因：ここが const だったので、記録が1000件を超えると「定数に入れ直せない」で止まっていた。止まると、完了の処理の途中で抜けて画面を描き直さず、
+  //   1回目の✓が見えないまま（データは✓）、2回目で〰になっていた。記録は1000件を超えると毎回ここで止まり続けていた
+  var log = JSON.parse(localStorage.getItem('tokuLog') || '[]');
   log.push({ type: 'toku', amount: amount, reason: reason, date: new Date().toISOString() });
   if (log.length > 1000) log = log.slice(-1000);
   localStorage.setItem('tokuLog', JSON.stringify(log));
@@ -56446,6 +56449,8 @@ function triggerPurificationEffect() {
   if (typeof showCraftMessage === 'function') showCraftMessage('✨ 業が浄化された…');
 }
 function onTaskCompleted(task) {
+  // v0.99.572: 造営の進み具合・ごほうびの記録。ここで何かが止まっても、完了そのもの（印・保存・画面の描き直し）は止めない
+  try {
   // 造営（gantt）に紐づいているタスクの進捗を反映
   // ganttはt.doneで進捗管理→task.completedと同期する
   task.done = task.completed;
@@ -56481,6 +56486,7 @@ function onTaskCompleted(task) {
   if (typeof _isTesting === 'undefined' || !_isTesting) {
     if (typeof recordTaskCompletedDate === 'function') recordTaskCompletedDate();
   }
+  } catch (eReward) { console.warn('[完了] 造営・ごほうびの記録で止まりました（完了はそのまま）:', eReward && eReward.message); }
 }
 function closeApplyQR() { var o=document.getElementById('applyQROverlay'); if(o) o.style.display='none'; }
 function showApplyQR(code, deckTitle) {
@@ -116359,6 +116365,35 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (/timeSpan\.textContent = task\.time \+ \(task\.endTime/.test(_src876)) _x876.push('週間・タイムラインに直書きが残る');
        _x876.length ? ng('ST-876: 日をまたぐ予定の時刻', _x876.join(',')) : ok('ST-876: 日をまたぐ予定の時刻（始まりの日は 23:00〜（翌）07:00・終わりの日は（21日から）〜07:00・途中は（21日〜23日）・月が違えば 11/30・時刻の無い期間とふだんの予定は今まで通り・一覧と期間中の帯・データは変えない）');
      } catch (e) { ng('ST-876: 例外', e.message); }
+     // ===== ST-895: ごほうびの記録で止まっても、丸の✓は1回で見える（v0.99.572） =====
+     // 【権威】2026-12-22 きくモンさん「1回押してもチェックボックスがならなくて2回押したらできなかった扱いになってしまう」
+     try {
+       var _x895 = [], _svSave895 = window.saveAllTasks, _svToku895 = window.addToku, _svToast895 = window.showToast;
+       var _svDate895 = _sidebarDateStr, _svAll895 = window._sidebarShowAllCalendars;
+       var _svMeta895 = JSON.stringify((allSettings && allSettings.meta) || {});
+       if (/const log\s*=/.test(String(_svToku895))) _x895.push('徳の記録が定数のまま');
+       allTasks.push({ id: 'st895_a', kind: 'task', date: '2099-08-01', text: 'ST895可燃ごみ', section: 1, completed: false, done: false });
+       try {
+         window.saveAllTasks = function() {}; window.showToast = function() {};
+         window.addToku = function() { throw new TypeError('Assignment to constant variable.'); };   // 記録で止まる場面を作る
+         _sidebarDateStr = '2099-08-01'; window._sidebarShowAllCalendars = true; msbHoldReset();
+         renderMonthlySidebarTasks();
+         var _c895 = function() { return document.querySelector('#monthlySidebarTasks [data-id="st895_a"] .monthly-sidebar-task-check'); };
+         var _threw895 = false;
+         try { _c895().click(); } catch (eC) { _threw895 = true; }
+         var _t895 = allTasks.find(function(x) { return x && x.id === 'st895_a'; });
+         if (_threw895) _x895.push('押すと止まる');
+         if (!_t895.completed) _x895.push('1回で済みにならない');
+         if (!_c895() || !/done/.test(_c895().className) || _c895().textContent !== '\u2713') _x895.push('1回で✓が見えない');
+       } finally {
+         window.saveAllTasks = _svSave895; window.addToku = _svToku895; window.showToast = _svToast895;
+         try { allSettings.meta = JSON.parse(_svMeta895); } catch (eM) {}
+         for (var _i895 = allTasks.length - 1; _i895 >= 0; _i895--) if (allTasks[_i895] && allTasks[_i895].id === 'st895_a') allTasks.splice(_i895, 1);
+         _sidebarDateStr = _svDate895; window._sidebarShowAllCalendars = _svAll895; msbHoldReset();
+         try { renderMonthlySidebarTasks(); } catch (eR895) {}
+       }
+       _x895.length ? ng('ST-895: 丸の✓が1回で見える', _x895.join(',')) : ok('ST-895: 徳の記録が1000件を超えても止まらない／ごほうびの記録で止まっても、丸は1回で✓になって見える');
+     } catch (e) { ng('ST-895: 例外', e.message); }
      // ===== ST-875: できなかった予定を回す・波線の見た目（v0.99.544） =====
      // 【権威】2026-12-20 きくモンさん「回すボタンも作って」「波線が薄いから波線が入ってるのが見えないんだよ。自分老眼だから」
      try {
