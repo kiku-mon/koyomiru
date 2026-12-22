@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.576 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.577 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.576';
+    const APP_VERSION = 'v0.99.577';
   const APP_LAST_UPDATED = '2026-12-22'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -43306,34 +43306,39 @@ window._repairCloudCalendarIds();
     //   v0.78.10: ここ（起動時）で呼んでも、引っ越しの中身はまだ読み込まれていない（後ろの<script>にある）ので空振りしていた。
     //   引っ越しは、雑記帳と日誌を描くときに動かす（renderScratchView／renderJournalView）
 
-    // ===== 自動バックアップ（日次・7世代管理） =====
+    // ===== 自動バックアップ（日次・最新1日分） =====
+    // v0.99.577: 【権威】2026-12-22 きくモンさん「最新1日分にして」。
+    //   7日分（予定まるごと×7）がスマホの保存場所（約5MB）を埋め、ログインの保存まで失敗させていた（v0.99.576）。
+    //   予定の正はクラウド、毎日の控えもクラウド側（kiku-mon/koyomiru-backup）にある。スマホの中は最新1日分だけ持つ。
+    //   書く前に古い分を空けてから今日の分を書き、書けたら前の分を消す（書けなかったときは前の1日分を残す）。
+    //   backup_日付 だけを扱う（backup_before_… などの別の控えには触らない）。
+    function koyomiDailyBackupRun(store, today, dataJson) {
+      var DAILY = /^backup_\d{4}-\d{2}-\d{2}$/;
+      var todayKey = 'backup_' + today, result = { saved: false, kept: null, removed: [] };
+      var dailyKeys = function() { var ks = []; for (var i = 0; i < store.length; i++) { var k = store.key(i); if (k && DAILY.test(k)) ks.push(k); } return ks.sort(); };
+      var drop = function(k) { try { store.removeItem(k); result.removed.push(k); } catch (e) {} };
+      var ks = dailyKeys();
+      if (ks.indexOf(todayKey) === -1) {
+        // 今日の分を書く前に、いちばん新しい1つ以外を空ける
+        ks.slice(0, -1).forEach(drop);
+        if (typeof dataJson === 'string' && dataJson.length < 4 * 1024 * 1024) {
+          try { store.setItem(todayKey, dataJson); result.saved = true; } catch (eW) { result.saved = false; }
+        }
+      }
+      // 残すのは1つだけ（今日の分が書けていれば今日、書けなければ前の1日分）
+      ks = dailyKeys();
+      var keep = ks.indexOf(todayKey) !== -1 ? todayKey : (ks.length ? ks[ks.length - 1] : null);
+      ks.forEach(function(k) { if (k !== keep) drop(k); });
+      result.kept = keep;
+      return result;
+    }
+    window.koyomiDailyBackupRun = koyomiDailyBackupRun;
     (function() {
       try {
         var _backupToday = getLocalDateStr(new Date());
-        var _backupKey = 'backup_' + _backupToday;
-        // 今日分がまだなければ保存
-        if (!localStorage.getItem(_backupKey)) {
-          var _backupData = JSON.stringify(allTasks);
-          // 5MB超えの場合はスキップ（localStorage容量保護）
-          if (_backupData.length < 4 * 1024 * 1024) {
-            localStorage.setItem(_backupKey, _backupData);
-            window._dbgLog && window._dbgLog('autoBackup saved: ' + _backupKey + ' (' + allTasks.length + '件)');
-          } else {
-            window._dbgLog && window._dbgLog('autoBackup skipped: データサイズ超過');
-          }
-        }
-        // 8日以上前のバックアップを削除
-        var _allKeys = Object.keys(localStorage);
-        _allKeys.forEach(function(key) {
-          if (!key.startsWith('backup_')) return;
-          var _keyDate = key.replace('backup_', '');
-          var _diffMs = new Date(_backupToday.replace(/-/g,'/')) - new Date(_keyDate.replace(/-/g,'/'));
-          var _diffDays = Math.floor(_diffMs / (1000 * 60 * 60 * 24));
-          if (_diffDays >= 7) {
-            localStorage.removeItem(key);
-            window._dbgLog && window._dbgLog('autoBackup removed old: ' + key);
-          }
-        });
+        var _needToday = !localStorage.getItem('backup_' + _backupToday);
+        var _r = koyomiDailyBackupRun(localStorage, _backupToday, _needToday ? JSON.stringify(allTasks) : null);
+        window._dbgLog && window._dbgLog('autoBackup: 残した控え=' + _r.kept + (_r.saved ? '（今日の分を保存・' + allTasks.length + '件）' : '') + (_r.removed.length ? ' / 片付けた=' + _r.removed.join(',') : ''));
       } catch(e) { console.error('[autoBackup]', e); }
     })();
 
@@ -57904,7 +57909,7 @@ window._installCloudWriteGate = function _installCloudWriteGate(client) {
 // v0.99.576: 【権威】2026-12-22 きくモンさん「アプデしたら、いちいち、ログインが切れてログアウトさせられる」。
 //   原因（サーバーの記録で確かめた）：ログインの鍵はスマホに残っていたのに、読み込み直したページは鍵を1度も読まなかった。
 //   supabase-js は起動時に localStorage へ試し書きをし、失敗すると黙って「その場限りの入れ物」に切り替える。
-//   スマホの保存場所（約5MB）は、毎日の自動控え（backup_日付、予定まるごと×7日分）などでいっぱいになりやすく、
+//   スマホの保存場所（約5MB）は、毎日の自動控え（backup_日付、予定まるごと×7日分。v0.99.577 から最新1日分）などでいっぱいになりやすく、
 //   試し書きが入らない日は、鍵があっても「ログインしていない」に見えた。入り直しても鍵はその場限りで、次に開くと前の鍵に戻っていた。
 //   直し方：保存場所を supabase-js に自分で渡す（試し書きをさせない）。読むのはいつも本物の保存場所。
 //   書けないときは、いちばん古い自動控えから空けて書き直す（いちばん新しい控えは残す）。それでも書けないときだけ、そのページの間は手元で持つ。
@@ -91261,15 +91266,40 @@ window._stFnSrc = _stFnSrc;
          ? ok('ST-60: #dbBackupLabel 表示確認（' + _st52Label.textContent.trim() + '）')
          : ng('ST-60: #dbBackupLabel', '空または未存在');
 
-       // ⑩ 古いバックアップの自動削除ロジック確認（コード確認）
-       var _st52AutoDeleteSrc = document.documentElement.innerHTML;
-       var _st52HasAutoDelete = _st52AutoDeleteSrc.indexOf('backup_') !== -1 &&
-         _st52AutoDeleteSrc.indexOf('removeItem') !== -1 &&
-         (_st52AutoDeleteSrc.indexOf('_diffDays >= 7') !== -1 || _st52AutoDeleteSrc.indexOf('diffDays') !== -1);
-       var _st52OldGone = _st52HasAutoDelete;
-       _st52OldGone
-         ? ok('ST-60: 古いバックアップ自動削除確認（2000-01-01削除済み）')
-         : ng('ST-60: 古いバックアップ自動削除', '削除されていない');
+       // ⑩ v0.99.577: 毎日の控えは最新1日分だけ（本人「最新1日分にして」）。作りものの保存場所で確かめる（本物には触らない・第7条）
+       var _st60mk = function(limit) { var m = {}; var used = function() { return Object.keys(m).reduce(function(a, k) { return a + k.length + m[k].length; }, 0); };
+         return { get length() { return Object.keys(m).length; }, key: function(i) { return Object.keys(m)[i] || null; },
+           getItem: function(k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; },
+           setItem: function(k, v) { v = String(v); var old = Object.prototype.hasOwnProperty.call(m, k) ? k.length + m[k].length : 0; if (used() - old + k.length + v.length > limit) { var er = new Error('quota'); er.name = 'QuotaExceededError'; throw er; } m[k] = v; },
+           removeItem: function(k) { delete m[k]; }, _m: m }; };
+       var _st60x = [];
+       var _st60daily = function(st) { return Object.keys(st._m).filter(function(k) { return /^backup_\d{4}-\d{2}-\d{2}$/.test(k); }).sort(); };
+       if (typeof koyomiDailyBackupRun !== 'function') _st60x.push('関数が無い');
+       else {
+         // 7日分たまっている → 今日の分を書いて、ほかの日の分は全部片付く。別の控え・予定には触らない
+         var _s1 = _st60mk(100000);
+         ['2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-19','2026-12-20','2026-12-21'].forEach(function(d) { _s1.setItem('backup_' + d, Array(3001).join('x')); });
+         _s1.setItem('backup_before_audio_rescue_2026-01-01', 'a'); _s1.setItem('allTasks', '[]');
+         var _r1 = koyomiDailyBackupRun(_s1, '2026-12-22', '[1]');
+         if (!(_r1.saved && _st60daily(_s1).join() === 'backup_2026-12-22')) _st60x.push('今日の1つだけにならない:' + _st60daily(_s1).join(','));
+         if (_s1.getItem('backup_before_audio_rescue_2026-01-01') !== 'a' || _s1.getItem('allTasks') !== '[]') _st60x.push('ほかの物に触った');
+         // 同じ日の2回目 → 書き直さず、1つのまま
+         var _r2 = koyomiDailyBackupRun(_s1, '2026-12-22', null);
+         if (_r2.saved || _s1.getItem('backup_2026-12-22') !== '[1]' || _st60daily(_s1).length !== 1) _st60x.push('同じ日に書き直した');
+         // 保存場所がいっぱいで今日の分が書けない → 前の1日分を残す（控えが0にならない）
+         var _s3 = _st60mk(7000);
+         ['2026-12-20','2026-12-21'].forEach(function(d) { _s3.setItem('backup_' + d, Array(3001).join('y')); });
+         var _r3 = koyomiDailyBackupRun(_s3, '2026-12-22', Array(5001).join('z'));
+         if (_r3.saved || _st60daily(_s3).join() !== 'backup_2026-12-21') _st60x.push('書けないとき前の分が残らない:' + _st60daily(_s3).join(','));
+         // 古い分を先に空けるので、いっぱいでも今日の分が入る
+         var _s4 = _st60mk(7100);
+         ['2026-12-20','2026-12-21'].forEach(function(d) { _s4.setItem('backup_' + d, Array(3001).join('y')); });
+         var _r4 = koyomiDailyBackupRun(_s4, '2026-12-22', Array(3001).join('n'));
+         if (!_r4.saved || _st60daily(_s4).join() !== 'backup_2026-12-22') _st60x.push('空けてから書けていない:' + _st60daily(_s4).join(','));
+       }
+       _st60x.length === 0
+         ? ok('ST-60: 毎日の控えは最新1日分だけ（今日を書いたら前の分を片付け・書けなければ前の1日分を残す・別の控えと予定には触らない）')
+         : ng('ST-60: 毎日の控え', _st60x.join(','));
 
        ok('ST-60: 自動バックアップ機能 完了');
      } catch(e) { ng('ST-60: 自動バックアップ機能', e.message); }
