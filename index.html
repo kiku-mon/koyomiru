@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.598 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.599 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.598';
+    const APP_VERSION = 'v0.99.599';
   const APP_LAST_UPDATED = '2026-12-23'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -36257,8 +36257,12 @@ function koyomiSmarkLongPress(btn) {
   if (_koyomiSmark.timer) { clearTimeout(_koyomiSmark.timer); _koyomiSmark.timer = null; }
   _koyomiSmark.fired = true;
   setTimeout(function() { _koyomiSmark.fired = false; }, 1500);   // 「押す」が来なかったとき、次の普通の押しを捨てない
-  var _hk = koyomiHaptic();   // v0.99.598: 禅モードが開く瞬間の手応え
-  koyomiSmarkLog('長押し成立' + (_hk ? '（手応え：' + _hk + '）' : ''));
+  // v0.99.599: 【権威】2026-12-23 本人「カチッってなるんじゃなかったっけ？それが一回もなってない」
+  //   iPhone のスイッチの手応えは、利用者の操作の最中（指を離した touchend・click など）に切り替えたときだけ出る。長押しの成立はタイマーから呼ぶので鳴らなかった。
+  //   → 振動できる端末（Android など）はここで振動。iPhone は「あとで鳴らす」印を付け、指を離した瞬間（touchend の中）に鳴らす
+  var _vb = false; try { if (navigator.vibrate) { navigator.vibrate(15); _vb = true; } } catch (eV) {}
+  _koyomiSmark.hapticPending = !_vb;
+  koyomiSmarkLog('長押し成立' + (_vb ? '（振動）' : '（手応えは指を離したときに）'));
   var open = function() {
     _koyomiSmark.popping = false;
     if (btn && btn.classList) { btn.classList.remove('smark-pop'); btn.classList.remove('smark-holding'); btn.classList.remove('smark-touching'); }
@@ -36292,7 +36296,11 @@ function koyomiSmarkMove(e) {
   if (e.pointerType === 'touch' || !_koyomiSmark.timer) return;
   if (Math.abs((e.clientX || 0) - _koyomiSmark.x) > 10 || Math.abs((e.clientY || 0) - _koyomiSmark.y) > 10) koyomiSmarkCancel(e.currentTarget, 'マウスが動いた');
 }
-function koyomiSmarkUp(e) { if (e.pointerType === 'touch') return; koyomiSmarkCancel(e.currentTarget, e.type + '（' + (e.pointerType || '?') + '）'); }
+function koyomiSmarkUp(e) {
+  if (e.pointerType === 'touch') return;
+  if (e.type === 'pointerup' && _koyomiSmark.hapticPending) { _koyomiSmark.hapticPending = false; var _hk = koyomiHaptic(); koyomiSmarkLog('手応えを試した：pointerup の中（' + (_hk || '使えない') + '）'); }   // v0.99.599
+  koyomiSmarkCancel(e.currentTarget, e.type + '（' + (e.pointerType || '?') + '）');
+}
 function koyomiSmarkClick(e) {
   if (_koyomiSmark.fired) { _koyomiSmark.fired = false; if (e && e.preventDefault) e.preventDefault(); return; }   // 長押しで禅モードを開いたあとの「押す」
   if (typeof openQuickAddFromFab === 'function') openQuickAddFromFab();
@@ -36307,7 +36315,7 @@ function koyomiSmarkTouchStart(e) {
   if (e.touches && e.touches.length > 1) { koyomiSmarkCancel(btn, '指が2本'); return; }
   if (e.cancelable) e.preventDefault();   // iPhone の長押し（文字選択・メニュー）と、あとから来る click を止める
   var t = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]) || {};
-  _koyomiSmark.fired = false; _koyomiSmark.touch = true;
+  _koyomiSmark.fired = false; _koyomiSmark.touch = true; _koyomiSmark.hapticPending = false;
   _koyomiSmark.x = t.clientX || 0; _koyomiSmark.y = t.clientY || 0;
   koyomiSmarkCancel(btn, 'やり直し（指）');
   btn.style.setProperty('--smark-hold', KOYOMI_SMARK_HOLD_MS + 'ms');
@@ -36328,7 +36336,12 @@ function koyomiSmarkTouchEnd(e) {
   _koyomiSmark.moved = false;
   koyomiSmarkCancel(btn, '指を離した（0.6秒より前）');
   if (e.cancelable) e.preventDefault();
-  if (_koyomiSmark.fired) { _koyomiSmark.fired = false; koyomiSmarkLog('離した：長押しのあと'); return; }   // 長押しで禅モードを開いたあと
+  if (_koyomiSmark.fired) {   // 長押しで禅モードを開いたあと
+    _koyomiSmark.fired = false;
+    if (_koyomiSmark.hapticPending) { _koyomiSmark.hapticPending = false; var _hk = koyomiHaptic(); koyomiSmarkLog('手応えを試した：touchend の中（' + (_hk || '使えない') + '）'); }   // v0.99.599
+    else koyomiSmarkLog('離した：長押しのあと');
+    return;
+  }
   if (pending && !moved && typeof openQuickAddFromFab === 'function') { koyomiSmarkLog('離した：押す＝予定を足す'); openQuickAddFromFab(); }   // 0.6秒より前に離した＝押す
 }
 function koyomiSmarkTouchCancel(e) { _koyomiSmark.moved = false; koyomiSmarkCancel(e.currentTarget, 'touchcancel（ブラウザが指を取った）'); }
@@ -117402,6 +117415,20 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
            if (_fab905.classList.contains('smark-touching')) _x905.push('マウスでも膨らむ');
            var _pum = new Event('pointerup'); _pum.pointerType = 'mouse'; _fab905.dispatchEvent(_pum);
            var _hk905 = ''; try { _hk905 = koyomiHaptic(); } catch (eHk) { _x905.push('手応えでエラー'); }
+           // v0.99.599: iPhone（振動なし）は、長押しの成立では鳴らさず、指を離した touchend の中で手応えを出す
+           var _vbS905 = navigator.vibrate, _hS905 = window.koyomiHaptic, _hn905 = [];
+           try {
+             try { Object.defineProperty(navigator, 'vibrate', { value: undefined, configurable: true }); } catch (eDv) {}
+             koyomiHaptic = function() { _hn905.push(_koyomiSmark.inTouchEnd ? 'end' : 'other'); return 'switch'; };
+             _te905('touchstart'); koyomiSmarkLongPress(_fab905);
+             if (_hn905.length) _x905.push('手応えをタイマーの中で鳴らしている');
+             if (!_koyomiSmark.hapticPending && !navigator.vibrate) _x905.push('あとで鳴らす印が無い');
+             _te905('touchend');
+             if (_hn905.length !== 1) _x905.push('指を離しても手応えを試さない' + _hn905.length);
+             if (_koyomiSmark.hapticPending) _x905.push('鳴らしたあとも印が残る');
+           } finally {
+             koyomiHaptic = _hS905; try { Object.defineProperty(navigator, 'vibrate', { value: _vbS905, configurable: true }); } catch (eDv2) {}
+           }
            if (typeof _hk905 !== 'string') _x905.push('手応えの戻り');
            var _hl905 = document.getElementById('koyomiHapticLabel'); if (_hl905 && !_hl905.querySelector('input[switch]')) _x905.push('手応えのスイッチが無い');
            // v0.99.597: 禅モードの画面はスマークのすぐ後ろ（読み込みの途中でも長押しで開ける）・はじめのカレンダー選びの上
