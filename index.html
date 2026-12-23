@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.583 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.584 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.583';
+    const APP_VERSION = 'v0.99.584';
   const APP_LAST_UPDATED = '2026-12-23'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -19688,11 +19688,25 @@ function splitTaskByWeek(task, gridStartDate, weekCount) {
 window.splitTaskByWeek = splitTaskByWeek;
 
 // 重なる帯を段に詰める（空いている段を上から探す）
+// v0.99.584【権威】2026-12-23 きくモンさん「おびは全部いかして。＋２とかにすれば？」「帯は無制限。」
+//   前は30段で頭打ちにし、それより下は29段目に重ねていた。段の数に上限を置かない（空いた段は必ず見つかるので止まる）。
+//   詰める順は 週 → 始まりの早い予定 → 長い予定（業界の定石）。前の週から続く帯が先に上の段を取るので、
+//   週が変わっても同じ帯が同じ段に残りやすい。並べ替えるのは詰める順だけで、返す配列の順は変えない。
 function packBandLanes(segs) {
+  var order = segs.map(function(seg, i) { return { seg: seg, i: i }; });
+  order.sort(function(a, b) {
+    var x = a.seg, y = b.seg;
+    if (x.week !== y.week) return x.week - y.week;
+    var xs = (x.task && x.task.date) || x.from || '', ys = (y.task && y.task.date) || y.from || '';
+    if (xs !== ys) return xs < ys ? -1 : 1;
+    var xe = (x.task && (x.task.endDate || x.task.date)) || x.to || '', ye = (y.task && (y.task.endDate || y.task.date)) || y.to || '';
+    if (xe !== ye) return xe > ye ? -1 : 1;
+    return a.i - b.i;
+  });
   var lanes = [];
-  segs.forEach(function(seg) {
-    var lane = 0;
-    while (lane < 30) {   // 暴走防止。30段も重なることは現実には無い
+  order.forEach(function(o) {
+    var seg = o.seg, lane = 0;
+    for (;;) {
       if (!lanes[lane]) lanes[lane] = [];
       var conflict = lanes[lane].some(function(x) {
         return x.week === seg.week &&
@@ -19701,7 +19715,6 @@ function packBandLanes(segs) {
       if (!conflict) { lanes[lane].push(seg); seg.lane = lane; return; }
       lane++;
     }
-    seg.lane = 29;
   });
   return segs;
 }
@@ -19843,6 +19856,61 @@ function _computeMonthlyBands(startDayOfWeek, year, month, weeks) {
 }
 window._computeMonthlyBands = _computeMonthlyBands;
 
+// ===== v0.99.584: 帯が何本あっても、その日だけの予定を黙って隠さない =====
+// 【権威】2026-12-23 きくモンさん「おびは全部いかして。＋２とかにすれば？」「帯は無制限。」
+//   前は行の高さが全部の週で同じだったため、帯が4〜5本通る日は帯だけで升目が埋まり、
+//   その日だけの予定も「+N件」も升目の外（見えない所）に押し出されていた。帯も次の週の行へはみ出していた。
+//   決まり：帯は全部出す。帯が通る週だけ、その週の行を「頭＋帯の段＋予定1件（2件以上なら＋N件の行）」が入る高さまで伸ばす。
+//   入りきらない分は今まで通り「+N件」（押すとその日のシートで全部見える）。帯の通らない週の高さは変えない。
+
+// 月間の1マスに並べる「その日だけの予定」。升目の中と、行の高さを決める下ごしらえの両方がここを見る（第4条）。
+// またぐ予定は帯が描くので外す。tomb は消した予定のID（Set）。
+function _monthlyDayOnlyTasks(dateStr, tomb) {
+  return (allTasks || []).filter(function(t) {
+    if (!t || !isTaskOnDate(t, dateStr) || (t.kind || 'task') !== 'task') return false;
+    if (t.deleted || (tomb && tomb.has(t.id)) || !isCalendarVisible(t.calendarId)) return false;
+    // v0.45.1645: 複数日にまたがる予定は帯として上に描くので、升目からは外す（二重に場所を取らない）
+    if (t.endDate && t.endDate !== t.date) return false;
+    return true;
+  });
+}
+window._monthlyDayOnlyTasks = _monthlyDayOnlyTasks;
+
+// 実機の端数（Safariの丸めなど）で最後の1件が切れないための余白
+var MONTHLY_ROW_SAFE = 4;
+// 帯が通る週ごとに、その行に要る最低の高さを返す（帯の通らない週は0）。
+// laneCount・dayTaskCount はマス（週×7＋列）ごとの数。headH は日付の行＋月齢の行の高さ。
+function _monthlyWeekNeeds(weeks, laneCount, dayTaskCount, headH) {
+  var needs = [];
+  for (var w = 0; w < weeks; w++) {
+    var need = 0;
+    for (var c = 0; c < 7; c++) {
+      var i = w * 7 + c;
+      var lanes = (laneCount && laneCount[i]) || 0;
+      if (!lanes) continue;
+      var n = (dayTaskCount && dayTaskCount[i]) || 0;
+      var h = MONTHLY_CELL_PAD + headH + 2 + lanes * MONTHLY_LANE_H +
+              (n > 0 ? MONTHLY_ITEM_H : 0) + (n > 1 ? MONTHLY_MORE_H : 0) + MONTHLY_ROW_SAFE;
+      if (h > need) need = h;
+    }
+    needs.push(need);
+  }
+  return needs;
+}
+window._monthlyWeekNeeds = _monthlyWeekNeeds;
+// 週ごとの行の高さ（ふだんの高さと、その週に要る高さの大きい方）
+function _monthlyWeekRowHeights(rowH, weeks, needs) {
+  var hs = [];
+  for (var w = 0; w < weeks; w++) hs.push(Math.max(rowH, (needs && needs[w]) || 0));
+  return hs;
+}
+window._monthlyWeekRowHeights = _monthlyWeekRowHeights;
+// グリッドの行の書き方（曜日の見出しの行は呼ぶ側が頭に付ける）
+function _monthlyRowsTemplate(heights) {
+  return heights.map(function(h) { return h + 'px'; }).join(' ');
+}
+window._monthlyRowsTemplate = _monthlyRowsTemplate;
+
 // 帯を描く。升目の上に重ねる層を作り、そこにGridで配置する。
 // 位置の計算はしない。升目の頭の高さも段の高さも決め打ちで、構造として揃っている。
 function _renderMonthlyBands(calendar, bandInfo, rowH, weeks) {
@@ -19852,6 +19920,8 @@ function _renderMonthlyBands(calendar, bandInfo, rowH, weeks) {
   var segs = bandInfo.segs || [];
   if (segs.length === 0) return;
   var _wk = (weeks && weeks >= 1) ? weeks : 6;
+  // v0.99.584: 帯の多い週は行が伸びるので、升目と同じ週ごとの高さを使う（rowH は数でも配列でもよい）
+  var _rowHs = Array.isArray(rowH) ? rowH : _monthlyWeekRowHeights(rowH, _wk, calendar._monthlyWeekNeeds);
 
   var layer = document.createElement('div');
   layer.id = 'monthlyBandLayer';
@@ -19861,7 +19931,7 @@ function _renderMonthlyBands(calendar, bandInfo, rowH, weeks) {
   layer.style.cssText =
     'position:absolute;left:0;right:0;top:0;bottom:0;' +
     'display:grid;grid-template-columns:repeat(7,1fr);' +
-    'grid-template-rows:' + _hdrH + 'px repeat(' + _wk + ',' + rowH + 'px);' +
+    'grid-template-rows:' + _hdrH + 'px ' + _monthlyRowsTemplate(_rowHs) + ';' +
     'pointer-events:none;';   // 帯以外はクリックを透かす（下の升目を押せるように）
 
   // v0.45.1981: 【権威】2026-09-02、帯を3本並べると升目の上半分が
@@ -19885,7 +19955,9 @@ function _renderMonthlyBands(calendar, bandInfo, rowH, weeks) {
       // 曜日ヘッダーのぶんを引いてから、週を割り出す
       var _y = e.clientY - _r.top - _hdrH;
       if (_y < 0) return;   // ヘッダーの上。日ではない
-      var _week = Math.floor(_y / rowH);
+      // v0.99.584: 週ごとに行の高さが違うので、上から足して何週目かを探す
+      var _week = -1, _acc = 0;
+      for (var _w = 0; _w < _wk; _w++) { _acc += _rowHs[_w]; if (_y < _acc) { _week = _w; break; } }
       if (_week < 0 || _week >= _wk) return;
       // その位置の升目を、実際の要素から引き当てる（日付の計算をここでしない）
       var _cells = calendar.querySelectorAll('.monthly-day-cell');
@@ -26089,7 +26161,7 @@ function myDeckApply(idx) {
       calendar.style.width = '100%';
       // v0.45.1639: 行の高さはグリッド側でも固定する。
       // 升目の height だけでは、中身が多い日に行が押し広げられて画面から溢れる。
-      calendar.style.gridTemplateRows = 'auto repeat(' + _weeks + ',' + _mRowH + 'px)';
+      // v0.99.584: 書くのは帯の段を数えたあと（帯の多い週だけ伸ばすため）。下の _mWeekRowH を見ること。
       // v0.45.1808: 升目の高さを決める共通の変数も、ここで合わせておく。
       document.documentElement.style.setProperty('--monthly-row-h', _mRowH + 'px');
       // スライダーの初期値を反映
@@ -26144,6 +26216,25 @@ function myDeckApply(idx) {
       try {
         _bandInfo = _computeMonthlyBands(startDayOfWeek, year, month, _weeks);
       } catch(eCb) { console.warn('[月間] 帯の計算に失敗:', eCb && eCb.message); }
+      // v0.99.584: 消した予定のID（マスごとに読み直さず、1回だけ読む）
+      var _tombG;
+      try { _tombG = new Set(JSON.parse(localStorage.getItem('deletedTaskIds') || '[]')); }
+      catch(eT) { _tombG = new Set(); }
+      // v0.45.2034: 月齢を出していないときは、その10pxを予定に回す（升目の頭の高さ）
+      var _headH = MONTHLY_HEAD_H - ((typeof isKoyomiVisible === 'function' && !isKoyomiVisible()) ? MONTHLY_MOON_H : 0);
+      // v0.99.584: 帯が通る週は、帯を全部出したうえで、その日だけの予定が1件と「+N件」が入る高さまで行を伸ばす
+      var _mWeekRowH = [];
+      try {
+        var _gridStartStr = getLocalDateStr(new Date(year, month, 1 - startDayOfWeek));
+        var _dayOnlyCount = [];
+        for (var _ci = 0; _ci < _cellCount; _ci++) {
+          _dayOnlyCount[_ci] = ((_bandInfo && _bandInfo.laneCount && _bandInfo.laneCount[_ci]) || 0)
+            ? _monthlyDayOnlyTasks(_bandAddDays(_gridStartStr, _ci), _tombG).length : 0;
+        }
+        calendar._monthlyWeekNeeds = _monthlyWeekNeeds(_weeks, _bandInfo && _bandInfo.laneCount, _dayOnlyCount, _headH);
+      } catch (eNeed) { calendar._monthlyWeekNeeds = []; console.warn('[月間] 行の高さの計算に失敗:', eNeed && eNeed.message); }
+      _mWeekRowH = _monthlyWeekRowHeights(_mRowH, _weeks, calendar._monthlyWeekNeeds);
+      calendar.style.gridTemplateRows = 'auto ' + _monthlyRowsTemplate(_mWeekRowH);
       // v0.45.1622: その月に必要な週数だけ描く（4〜6週）
       let currentDate = 1;
       let nextMonthDate = 1;
@@ -26378,21 +26469,8 @@ function myDeckApply(idx) {
         }
         // この日のタスクを表示（dailyStatusは除外）
         // v0.45.1580: 削除したものは升目にも出さない（シートと同じ基準・第4条）
-        var _tombG;
-        try { _tombG = new Set(JSON.parse(localStorage.getItem('deletedTaskIds') || '[]')); }
-        catch(eT) { _tombG = new Set(); }
-        // v0.45.1590: またぎ予定は、始まりの日だけでなく途中の日にも出す
-        let dayTasks = allTasks.filter(function(t) {
-          if (!isTaskOnDate(t, dateStr) || (t.kind || 'task') !== 'task') return false;
-          if (t.deleted || _tombG.has(t.id) || !isCalendarVisible(t.calendarId)) return false;
-          // v0.45.1645: 【権威】2026-08-19、予定チップの中身が読めない件。
-          // 複数日にまたがる予定は帯として上に描いているのに、
-          // 升目の中にも同じものを毎日ぶん描いていた（途中の日は文字なしの空チップ）。
-          // 二重に場所を取り、単日の予定を「+N件」へ押し出していた。
-          // 帯があるならそちらに任せ、升目からは外す。
-          if (t.endDate && t.endDate !== t.date) return false;
-          return true;
-        });
+        // v0.99.584: 拾い方は _monthlyDayOnlyTasks の1か所（行の高さを決める下ごしらえと同じ物を見る）
+        let dayTasks = _monthlyDayOnlyTasks(dateStr, _tombG);
         // v0.45.2056: 月間は並べていなかった。allTasks に入っている順＝作った順だった。
         // だから後から入れた 7:00 の予定が一番下になり、日次で直しても効かなかった。
         // 日次・週間と同じ基準で並べる。
@@ -26401,7 +26479,7 @@ function myDeckApply(idx) {
         // 溢れた分は「+N件」に畳む。こよみるは全件を描いていたため、
         // 予定が多い日は升目からはみ出していた。帯を入れたことで場所がさらに減り、
         // 悪化している。升目の高さから入る件数を求めて、超えた分は畳む。
-        var _cellH = _mRowH;
+        var _cellH = _mWeekRowH[Math.floor(i / 7)] || _mRowH;   // v0.99.584: 帯の多い週は伸びた高さ
         // v0.45.1621: 表示件数は「升目の高さ − 日付の行 − 帯の段数」から先に決める。
         // 描いた後で畳み直す方式はやめた（帯と升目が別々の数字を見て食い違うため）。
         // v0.45.2034: 【権威】2026-09-04、暦を消したのに予定が増えず、
@@ -26411,7 +26489,7 @@ function myDeckApply(idx) {
         // 月齢を消しても28のまま数えるので、空いた10pxは誰にも渡らない。
         // 消したのに狭いままでは、消す意味がない。
         // 月齢を出していないときは、その10pxを予定に回す。
-        var _headH = MONTHLY_HEAD_H - ((typeof isKoyomiVisible === 'function' && !isKoyomiVisible()) ? MONTHLY_MOON_H : 0);
+        // _headH は升目を作る前に1回だけ求めている（v0.99.584）
         var _usedTop = MONTHLY_CELL_PAD + _headH + 2 + (_lanes * MONTHLY_LANE_H);
         var _itemH = MONTHLY_ITEM_H;
         var _maxItems = Math.floor((_cellH - _usedTop) / _itemH);
@@ -26821,7 +26899,9 @@ function myDeckApply(idx) {
         });
         // 月間モードに応じたセルスタイル
         if (monthlyMode === 'fixed') {
-          cell.style.maxHeight = _mRowH + 'px';
+          cell.style.maxHeight = _cellH + 'px';
+          // v0.99.584: 帯が多くて伸ばした週だけ、マスの高さも書く（ふだんの週は共通の変数 --monthly-row-h のまま）
+          if (_cellH > _mRowH) cell.style.height = _cellH + 'px';
           cell.style.overflow = 'hidden';
         } else {
           // expandモード：制限なし、全タスク表示
@@ -26835,7 +26915,7 @@ function myDeckApply(idx) {
       // v0.45.1611: 複数日にまたがる予定を帯で重ねる。
       // 升目を全部作り終えてから描く（グリッドの寸法が確定している必要があるため）。
       try {
-        _renderMonthlyBands(calendar, _bandInfo, _mRowH, _weeks);
+        _renderMonthlyBands(calendar, _bandInfo, _mWeekRowH, _weeks);
       } catch(eBand) { console.warn('[月間] 帯の描画に失敗:', eBand && eBand.message); }
       // v0.45.1621: 月齢が埋まっても升目の高さは変わらなくなったので、
       // 300ms後に帯を描き直す処置は不要になった（第31条・残骸を残さない）。
@@ -27109,14 +27189,24 @@ function myDeckApply(idx) {
         // 直し方を誤ったので、いったん元の方式に戻す。
         // ずれの問題自体は残っているので、別途あらためて設計すること。
         var weeks = Math.max(1, Math.round(cells.length / 7));
-        // 行の高さは変数を見る。数値を直接書かないので、升目とずれない。
-        cal.style.gridTemplateRows = 'auto repeat(' + weeks + ',' + v + 'px)';
+        // v0.99.584: 帯の多い週は、つまみで縮めても帯と予定1件が入る高さより低くしない
+        var needs = cal._monthlyWeekNeeds || [];
+        var rowHs = _monthlyWeekRowHeights(v, weeks, needs);
+        cal.style.gridTemplateRows = 'auto ' + _monthlyRowsTemplate(rowHs);
+        // 伸ばした週のマスだけ高さを書き直す（ふだんの週は変数を見るので書かない）
+        for (var wk = 0; wk < weeks; wk++) {
+          if (!(needs[wk] > 0)) continue;
+          for (var ck = wk * 7; ck < wk * 7 + 7 && ck < cells.length; ck++) {
+            cells[ck].style.height = rowHs[wk] + 'px';
+            cells[ck].style.maxHeight = rowHs[wk] + 'px';
+          }
+        }
         // 帯は升目に重ねているので、行の高さが変われば一緒に伸ばさないとずれる
         var layer = document.getElementById('monthlyBandLayer');
         if (layer) {
           var hdr = cal.querySelector('.monthly-weekday-header');
           var hdrH = hdr ? hdr.offsetHeight : 28;
-          layer.style.gridTemplateRows = hdrH + 'px repeat(' + weeks + ',' + v + 'px)';
+          layer.style.gridTemplateRows = hdrH + 'px ' + _monthlyRowsTemplate(rowHs);
         }
       } catch(eFast) {}
     }
@@ -88922,7 +89012,7 @@ function showDebugLog(_initOnly) {
        ['クイズ',         'openQuizMode',     ['_quizShowStart']],
        ['SDF履歴編集',   '_sdfHistoryEdit',  ['_sdfHistorySave','_sdfShowHistory']],
        ['ビュー切替',     'switchView',       ['renderMonthlyView','renderWeeklyView']],
-       ['月間ビュー',     'renderMonthlyView',['renderCalendarFilter','isCalendarVisible','getLocalDateStr']],
+       ['月間ビュー',     'renderMonthlyView',['renderCalendarFilter','_monthlyDayOnlyTasks','getLocalDateStr']],   // v0.99.584: カレンダーの表示・非表示は _monthlyDayOnlyTasks の中で見る
        ['週間ビュー',     'renderWeeklyView', ['renderCalendarFilter','isCalendarVisible','getLocalDateStr']],
        ['造営recalc',    'recalcAll',        ['recalcGanttDateFromTasks','recalcBlueprintFromGants']],
        ['造営天国',       'sendBlueprintToHeaven', ['getBlueprintProgress','getGantsByBlueprint','closeBlueprintEditor']],
@@ -117989,6 +118079,99 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          end();
        }).catch(function(e) { _x.push('例外:' + ((e && e.message) || e)); end(); });
      });
+     // ===== ST-903: 月間は帯を全部出し、その日だけの予定は帯の下に「+N件」で必ず見せる（v0.99.584） =====
+     // 【権威】2026-12-23 きくモンさん「おびは全部いかして。＋２とかにすれば？」「帯は無制限。」
+     //   前は行の高さが全週同じで、帯が5本以上通る日は、その日だけの予定も「+N件」も升目の外に押し出されて見えなかった。
+     try {
+       var _x903 = [], _bk903 = allTasks, _sv903 = window.saveAllTasks, _was903 = currentMonthDate ? new Date(currentMonthDate.getTime()) : null;
+       var _ms903 = window.openMonthlySidebar, _opened903 = [];
+       try {
+         window.saveAllTasks = function() {};
+         switchView('monthly');
+         currentMonthDate = new Date(2099, 2, 1);
+         var _t903 = [];
+         for (var _b903 = 1; _b903 <= 6; _b903++) _t903.push({ id: 'st903_b' + _b903, kind: 'task', date: '2099-03-10', endDate: '2099-03-12', text: 'ST903帯' + _b903 });
+         _t903.push({ id: 'st903_w', kind: 'task', date: '2099-03-13', endDate: '2099-03-17', text: 'ST903週またぎ' });
+         for (var _s903 = 1; _s903 <= 3; _s903++) _t903.push({ id: 'st903_s' + _s903, kind: 'task', date: '2099-03-11', time: '1' + _s903 + ':00', text: 'ST903その日' + _s903 });
+         _t903.push({ id: 'st903_same', kind: 'task', date: '2099-03-10', text: 'ST903同じ日' });
+         for (var _m903 = 0; _m903 < 12; _m903++) _t903.push({ id: 'st903_m' + _m903, kind: 'task', date: '2099-03-25', text: 'ST903多い' + _m903 });
+         allTasks = _t903.slice();
+         renderMonthlyView();
+         var _cal903 = document.getElementById('monthlyCalendar');
+         var _cells903 = _cal903 ? Array.prototype.slice.call(_cal903.querySelectorAll('.monthly-day-cell')) : [];
+         var _rows903 = String(_cal903 && _cal903.style.gridTemplateRows || '').split(' ').slice(1).map(function(v) { return parseInt(v, 10); });
+         var _idx903 = function(ds) { for (var i = 0; i < _cells903.length; i++) if (_cells903[i].dataset.date === ds) return i; return -1; };
+         var _cell903 = function(ds) { return _cells903[_idx903(ds)] || null; };
+         var _wk903 = function(ds) { return Math.floor(_idx903(ds) / 7); };
+         var _shown903 = function(c) { return c ? c.querySelectorAll('.monthly-task-item').length : -1; };
+         var _more903 = function(c) { var m = c && c.querySelector('.monthly-more-count'); return m ? parseInt(m.textContent.replace(/\D/g, ''), 10) : 0; };
+         if (_rows903.length !== Math.round(_cells903.length / 7) || _rows903.some(function(h) { return !(h > 0); })) _x903.push('行の高さが週の数だけ無い：' + (_cal903 && _cal903.style.gridTemplateRows));
+         var _base903 = Math.min.apply(null, _rows903);
+         // ① 帯は全部描く（6本＋週をまたぐ1本は2つに切れる）
+         var _bands903 = Array.prototype.filter.call(document.querySelectorAll('#monthlyBandLayer > div'), function(el) { return /ST903/.test(el.textContent || ''); });
+         var _b6 = _bands903.filter(function(el) { return /ST903帯/.test(el.textContent); });
+         if (_b6.length !== 6) _x903.push('6本の帯が全部出ない：' + _b6.length);
+         var _tops903 = {}; _b6.forEach(function(el) { _tops903[el.style.marginTop] = 1; });
+         if (Object.keys(_tops903).length !== 6) _x903.push('6本の帯が別々の段にない');
+         var _wb903 = _bands903.filter(function(el) { return /ST903週またぎ/.test(el.textContent); });
+         if (_wb903.length !== 2 || !/^◀/.test(_wb903[1].textContent)) _x903.push('週をまたぐ帯が次の週に続かない');
+         // ② 帯が通る週だけ伸びる。帯＋予定1件＋「+N件」が入る高さ
+         var _headH903 = MONTHLY_HEAD_H - ((typeof isKoyomiVisible === 'function' && !isKoyomiVisible()) ? MONTHLY_MOON_H : 0);
+         var _need903 = MONTHLY_CELL_PAD + _headH903 + 2 + 6 * MONTHLY_LANE_H + MONTHLY_ITEM_H + MONTHLY_MORE_H;
+         var _h11 = _rows903[_wk903('2099-03-11')];
+         if (!(_h11 >= _need903)) _x903.push('帯の多い週が伸びない：' + _h11 + 'px（要る高さ ' + _need903 + 'px）');
+         if (_rows903[_wk903('2099-03-25')] !== _base903) _x903.push('帯の無い週まで伸びた');
+         if (_rows903[_wk903('2099-03-04')] !== _base903) _x903.push('帯の無い週の高さが変わった');
+         // ③ その日だけの予定は帯の下に出し、入りきらない分は「+N件」で数を出す（黙って隠さない）
+         var _c11 = _cell903('2099-03-11');
+         if (!_c11 || _shown903(_c11) < 1) _x903.push('帯の多い日に、その日だけの予定が1件も出ない');
+         if (_c11 && _shown903(_c11) + _more903(_c11) !== 3) _x903.push('出した数と+Nの数が合わない：' + _shown903(_c11) + '+' + _more903(_c11));
+         if (_c11 && _shown903(_c11) < 3 && !_c11.querySelector('.monthly-more-count')) _x903.push('+N件が無い');
+         if (_c11 && parseInt(_c11.style.height, 10) !== _h11) _x903.push('伸ばした週のマスの高さが行と違う');
+         var _c10 = _cell903('2099-03-10');
+         if (!_c10 || !/ST903同じ日/.test(_c10.textContent) || _more903(_c10) !== 0) _x903.push('帯と同じ日に始まる予定が出ない');
+         var _c25 = _cell903('2099-03-25');
+         if (!_c25 || _shown903(_c25) + _more903(_c25) !== 12 || _shown903(_c25) < 1) _x903.push('予定が多い日の+N件');
+         // ④ 「+N件」を押すと、その日のシートが開く（その日の全部が見える）
+         window.openMonthlySidebar = function(ds) { _opened903.push(ds); };
+         var _mEl903 = _c11 && _c11.querySelector('.monthly-more-count');
+         if (_mEl903) _mEl903.onclick({ stopPropagation: function() {} });
+         if (_opened903.join() !== '2099-03-11') _x903.push('+N件を押してもその日が開かない：' + _opened903.join());
+         window.openMonthlySidebar = _ms903;
+         // ⑤ つまみで縮めても、帯の多い週は帯と予定1件が入る高さより低くならない
+         _applyMonthlyRowHFast(MONTHLY_ROWH_MIN);
+         var _rowsF903 = String(_cal903.style.gridTemplateRows).split(' ').slice(1).map(function(v) { return parseInt(v, 10); });
+         if (!(_rowsF903[_wk903('2099-03-11')] >= _need903) || _rowsF903[_wk903('2099-03-04')] !== MONTHLY_ROWH_MIN) _x903.push('つまみで縮めると帯の週も潰れる：' + _rowsF903.join(','));
+         var _lay903 = document.getElementById('monthlyBandLayer');
+         if (!_lay903 || _lay903.style.gridTemplateRows.split(' ').slice(1).join(' ') !== _cal903.style.gridTemplateRows.split(' ').slice(1).join(' ')) _x903.push('帯の層の行が升目とずれる');
+         // ⑥ 帯の段に上限が無い（40本重なっても40段）。返す順は変えない
+         var _segs903 = [];
+         for (var _k903 = 0; _k903 < 40; _k903++) _segs903.push({ task: { id: 'p' + _k903, date: '2099-03-10', endDate: '2099-03-12' }, week: 1, colStart: 1, span: 3, from: '2099-03-10', to: '2099-03-12' });
+         packBandLanes(_segs903);
+         var _ln903 = {}; _segs903.forEach(function(s) { _ln903[s.lane] = 1; });
+         if (Object.keys(_ln903).length !== 40 || _segs903[39].task.id !== 'p39') _x903.push('段に上限がある／順が変わる');
+         // 前の週から続く帯が先に上の段を取る（週が変わっても同じ段に残りやすい）
+         var _segs903b = [
+           { task: { id: 'late', date: '2099-03-16', endDate: '2099-03-17' }, week: 2, colStart: 0, span: 2 },
+           { task: { id: 'early', date: '2099-03-13', endDate: '2099-03-17' }, week: 2, colStart: 0, span: 2 }
+         ];
+         packBandLanes(_segs903b);
+         if (_segs903b[1].lane !== 0 || _segs903b[0].lane !== 1) _x903.push('前の週から続く帯が上の段にならない');
+         // ⑦ 帯が無ければ、どの週も伸ばさない
+         allTasks = _t903.filter(function(t) { return !t.endDate; });
+         renderMonthlyView();
+         var _rowsN903 = String(_cal903.style.gridTemplateRows).split(' ').slice(1);
+         if (_rowsN903.some(function(v) { return v !== _rowsN903[0]; }) || (_cal903._monthlyWeekNeeds || []).some(function(n) { return n > 0; })) _x903.push('帯が無いのに行が伸びた');
+       } finally {
+         window.openMonthlySidebar = _ms903;
+         allTasks = _bk903;
+         window.saveAllTasks = _sv903;
+         if (_was903) currentMonthDate = _was903;
+         try { renderMonthlyView(); } catch (eR903) {}
+       }
+       _x903.length === 0 ? ok('ST-903: 月間は帯を全部出す（6本・週またぎ・40段でも上限なし）。帯の多い週だけ伸ばし、その日だけの予定は帯の下に出して、入らない分は「+N件」（押すとその日が開く）')
+         : ng('ST-903: 帯が多い日の月間', _x903.join(' / '));
+     } catch (e) { ng('ST-903: 例外', e.message); }
      // ===== APAG LAUNCH SEQUENCE =====
      // v0.48.23: 【権威】2026-09-29、最高峰会議①。この目印より前が普通のテスト（新しいテストは目印の直前に足す）。
      // 後から結果が返るテストはキューに並んでいるので、1本ずつ順番に走らせ、
