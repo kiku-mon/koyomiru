@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.604 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.605 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.604';
+    const APP_VERSION = 'v0.99.605';
   const APP_LAST_UPDATED = '2026-12-24'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -25153,7 +25153,8 @@ function myDeckApply(idx) {
       // IDを頼りに中身を直す移行が、新規の方の環境で相手を見失っていた（v0.48.8で発覚）。
       // 既に新しい形式のIDには触らない。古い形式のものだけを付け替える。
       const _isUuidV7 = function(id) {
-        return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+        // v0.99.605: 名前は v7 のままだが、正しいUUIDならどの版も付け替えない（クラウドの行と番号がずれて写しが増えるため。migrateRemainingNonUUIDIds と同じ）
+        return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
       };
       const idMap = {};
       allTasks.forEach(t => { if (t && !_isUuidV7(t.id)) idMap[t.id] = generateTaskId(); });
@@ -25204,7 +25205,11 @@ function myDeckApply(idx) {
     }
 
     function migrateRemainingNonUUIDIds() {
-      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+      // v0.99.605: 【権威】2026-12-24 きくモンさん「同じものが重複してませんか？すっきりさせてください」。
+      //   ここは起動のたびに走り、UUID v7 でない番号を全部新しい番号に付け替えていた。クラウドの行が v7 以外の正しいUUID（v4 など）だと、
+      //   手元だけ番号が変わり、次の取り込みで元の番号の行がもう一度届く＝起動のたびに写しが1つ増える（献立が4つずつ重なった）。
+      //   クラウドの列は uuid 型でどの版も入るので、付け替えるのは UUID の形をしていない番号だけにする（この関数の本来の目的）。
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const nonUuidTasks = allTasks.filter(t => t.id && !uuidRe.test(t.id));
       if (nonUuidTasks.length === 0) return;
       const idMap = {};
@@ -86703,6 +86708,38 @@ function koyomiKondateAdopt() {
   saveAllTasks();
   return stray.length;
 }
+// v0.99.605: 起動のたびの番号の付け替えでできた写しを片付ける（同じ日・同じ食事・同じ作った時刻・同じ人の献立は、写し）。
+//   残すのは、クラウドの元の行（UUID v7 でない番号）があればそれ、無ければいちばん新しく直したもの。毎回呼んでよい（写しが無ければ何もしない）。
+//   写しは手元だけで生まれたもの。消した印（墓石）を付けて外し、念のためクラウドにも消した印を送る（行が無ければ何も起きない）。
+function koyomiKondateDedupe() {
+  var groups = {}, drop = [], v7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7/i;
+  koyomiKondateMeals().forEach(function(t) {
+    if (!t.createdAt) return;
+    var k = [t.date, t.meal, t.createdAt, t.createdBy || ''].join('\u0001');
+    (groups[k] = groups[k] || []).push(t);
+  });
+  Object.keys(groups).forEach(function(k) {
+    var g = groups[k]; if (g.length < 2) return;
+    var keep = g.filter(function(t) { return !v7.test(String(t.id)); })[0] ||
+      g.slice().sort(function(a, b) { return String(a.updatedAt || '') < String(b.updatedAt || '') ? 1 : -1; })[0];
+    g.forEach(function(t) { if (t !== keep) drop.push(t.id); });
+  });
+  if (!drop.length) return 0;
+  var ids = {}; drop.forEach(function(id) { ids[id] = true; });
+  if (!window._isTesting) {
+    try { var tomb = _kdTomb(); drop.forEach(function(id) { tomb.add(id); }); localStorage.setItem('deletedTaskIds', JSON.stringify(Array.from(tomb))); } catch (eT) {}
+    try {
+      if (window._cloudIsLoggedIn && window.supabaseClient) {
+        var now = new Date().toISOString();
+        window.supabaseClient.from('koyomiru_shared_tasks').update({ deleted_at: now, updated_at: now }).in('id', drop).then(function() {}, function() {});
+      }
+    } catch (eC) {}
+  }
+  for (var i = allTasks.length - 1; i >= 0; i--) { if (allTasks[i] && ids[allTasks[i].id]) allTasks.splice(i, 1); }
+  saveAllTasks();
+  return drop.length;
+}
+window.koyomiKondateDedupe = koyomiKondateDedupe;
 // 書く・直す・消す（text が空なら消す）。返すのはその1件（消したら null）
 function koyomiKondateSave(ymd, slot, text, yen, mealId) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || '')) || !_kdSlotName(slot)) return null;
@@ -86737,6 +86774,7 @@ function koyomiKondateNextSlot(d) {
 // ナビタブの画面
 function renderKondateView() {
   var host = document.getElementById('kondateView'); if (!host) return;
+  try { koyomiKondateDedupe(); } catch (eD) {}
   try { koyomiKondateAdopt(); } catch (eA) {}
   var today = _kdTodayYmd();
   if (!_koyomiKondate.month) _koyomiKondate.month = today.slice(0, 7);
@@ -86815,6 +86853,7 @@ function koyomiKondateEdit(ymd, slot, mealId) {
 }
 // 日付のシートの「今日のごはん」（献立のカレンダーが無く、その日の献立も無ければ出さない。月間のチップで隠したら出さない）
 function koyomiKondateSheetHtml(ymd) {
+  try { koyomiKondateDedupe(); } catch (eD) {}
   var cals = koyomiKondateCalendars(), meals = koyomiKondateMeals(ymd);
   if (!cals.length && !meals.length) return '';
   if (cals.length && typeof isCalendarVisible === 'function' && !window._sidebarShowAllCalendars && !cals.some(function(c) { return isCalendarVisible(c.id); })) return '';
@@ -119281,18 +119320,30 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          window.isCalendarVisible = function() { return false; };
          if (koyomiKondateSheetHtml('2001-01-01') !== '') _x907.push('献立のカレンダーを隠しても出る');
          window.isCalendarVisible = _vis907;
+         // v0.99.605「同じものが重複してませんか？」：クラウドの v4 の番号の献立を、起動の付け替えが写しにしない・できた写しは1つに戻す
+         var _v4907 = { id: '0a233fb7-a96a-4eab-9c14-03f466cdef16', kind: 'meal', meal: 'yugata', date: '2001-01-03', text: '元の行', calendarId: 'st907-kondate', createdBy: null, createdAt: '2001-01-03T00:00:00.000Z', updatedAt: '2001-01-03T05:00:00.000Z' };
+         allTasks.push(_v4907);
+         if (typeof migrateRemainingNonUUIDIds === 'function') migrateRemainingNonUUIDIds();
+         var _c3907 = allTasks.filter(function(t) { return t && t.kind === 'meal' && t.date === '2001-01-03'; });
+         if (_c3907.length !== 1 || _c3907[0].id !== _v4907.id) _x907.push('起動の付け替えがクラウドの番号（v4）を写しにする：' + _c3907.length + '件');
+         allTasks.push(Object.assign({}, _v4907, { id: '019b4f00-0000-7000-8000-000000000907', text: '古い写し', updatedAt: '2001-01-03T01:00:00.000Z' }));
+         allTasks.push(Object.assign({}, _v4907, { id: '019b4f00-0000-7000-8000-000000000908', text: '古い写し' }));
+         allTasks.push({ id: '019b4f00-0000-7000-8000-000000000909', kind: 'meal', meal: 'yugata', date: '2001-01-03', text: '別に足した1食', calendarId: 'st907-kondate', createdAt: '2001-01-03T09:00:00.000Z', updatedAt: '2001-01-03T09:00:00.000Z' });
+         var _dd907 = koyomiKondateDedupe();
+         var _left907 = allTasks.filter(function(t) { return t && t.kind === 'meal' && t.date === '2001-01-03'; }).map(function(t) { return t.text; }).sort().join(',');
+         if (_dd907 !== 2 || _left907 !== '元の行,別に足した1食') _x907.push('写しが1つに戻らない：' + _dd907 + ' / ' + _left907);
          // 消す（空で残すと消える）
          koyomiKondateSave('2001-01-01', 'hiru', '', '', _m907.id);
          if (allTasks.some(function(t) { return t && t.id === _m907.id; })) _x907.push('空にしても消えない');
          if (_m907c) koyomiKondateSave('2001-01-02', 'yoru', '', '', _m907c.id);
        } finally {
          window.isCalendarVisible = _vis907;
-         for (var _i907 = allTasks.length - 1; _i907 >= 0; _i907--) { var _t907 = allTasks[_i907]; if (_t907 && _t907.kind === 'meal' && /^2001-01-0[12]$/.test(_t907.date || '')) allTasks.splice(_i907, 1); }
+         for (var _i907 = allTasks.length - 1; _i907 >= 0; _i907--) { var _t907 = allTasks[_i907]; if (_t907 && _t907.kind === 'meal' && /^2001-01-0[123]$/.test(_t907.date || '')) allTasks.splice(_i907, 1); }
          var _fi907 = _cl907.indexOf(_fake907); if (_fi907 !== -1) _cl907.splice(_fi907, 1);
          _koyomiKondate.month = _kd907.m; _koyomiKondate.focus = _kd907.f;
          try { switchView('monthly'); } catch (eSv907) {}
        }
-       _x907.length === 0 ? ok('ST-907: 🍱 献立のナビタブ（投資の隣）・給食表（1日4マス・仮の印・目安の合計・行事食のお手本）・日付のシートのその日のごはん・予定には混ぜない')
+       _x907.length === 0 ? ok('ST-907: 🍱 献立のナビタブ（投資の隣）・写しが重ならない・給食表（1日4マス・仮の印・目安の合計・行事食のお手本）・日付のシートのその日のごはん・予定には混ぜない')
          : ng('ST-907: 献立', _x907.join(' / '));
      } catch (e) { ng('ST-907: 例外', e.message); }
      // ===== ST-909: 💹 朝の窓（管理者だけ、今朝のきくモン指数と「昨日の投資、どうやった？」）（v0.99.604） =====
