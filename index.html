@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.608 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.609 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.608';
+    const APP_VERSION = 'v0.99.609';
   const APP_LAST_UPDATED = '2026-12-24'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -46019,7 +46019,19 @@ window._repairCloudCalendarIds();
       } else if (view === 'kondate') {   // v0.99.601: 🍱 献立
         var _kdv = document.getElementById('kondateView'); if (_kdv) _kdv.style.display = 'block';
         var _kdn = document.getElementById('navKondate'); if (_kdn) _kdn.classList.add('active');
+        // v0.99.609【不具合】2026-12-24「献立表が白点してる…何も出ない」→ 献立の部品はファイルのずっと後ろ（約8割の所）にある。
+        //   スマホで読み込みが終わる前に献立を押すと、描く関数がまだ無く、真っ白のまま描き直されなかった。読み込み中と出して、部品が来たら描く
         if (typeof renderKondateView === 'function') renderKondateView();
+        else if (_kdv) {
+          _kdv.innerHTML = '<div style="padding:40px 16px;text-align:center;color:#8a7c66;">🍱 献立を読み込んでいます…</div>';
+          var _kdWaitN = 0, _kdWait = setInterval(function() {
+            _kdWaitN++;
+            if (typeof renderKondateView === 'function' || _kdWaitN > 200) {
+              clearInterval(_kdWait);
+              if (typeof renderKondateView === 'function' && currentView === 'kondate') renderKondateView();
+            }
+          }, 300);
+        }
       } else if (view === 'shops') {   // v0.99.61: 🍜 おいしいお店
         var _shv = document.getElementById('shopsView'); if (_shv) _shv.style.display = 'block';
         var _shn = document.getElementById('navShops'); if (_shn) _shn.classList.add('active');
@@ -86900,6 +86912,12 @@ function koyomiKondateSave(ymd, slot, text, yen, mealId, recipeIds) {
   saveAllTasks();
   return meal;
 }
+// v0.99.609: 献立表の上のシーラたんの行。ここで何か起きても、表は出す（行だけ出さない）
+function _kdShiiraNextHtml(meals) {
+  try {
+    return '<div class="kd-shiira kd-shiira-next" data-kd-shiira-next><span class="kd-shiira-say">' + _kdEsc(koyomiKondateNextLine(koyomiKondateNextMeal(meals))) + '</span>' + koyomiShiiraSvg(58) + '</div>';
+  } catch (e) { return ''; }
+}
 // v0.99.608: 次の食事の献立（今の食事＝koyomiKondateNextSlot から、7日先まで）。見つからなければ null（純粋な関数。now を渡せる）
 function koyomiKondateNextMeal(meals, now) {
   var n = now || new Date(), today = _kdYmd(n.getFullYear(), n.getMonth() + 1, n.getDate());
@@ -86940,6 +86958,16 @@ function _kdWeekStart(ymd) {
 // ナビタブの画面（v0.99.606：縦＝朝・昼・夕方・夜、横＝7日。週間カレンダーと同じ並び。本人「縦を朝昼晩にしたい…週間カレンダーの縦時間軸に慣れているから」）
 function renderKondateView() {
   var host = document.getElementById('kondateView'); if (!host) return;
+  // v0.99.609: 描く途中で止まっても真っ白にしない（何が起きたかを出し、記録に残す）
+  try { _renderKondateViewBody(host); }
+  catch (e) {
+    try { if (typeof window._dbgLog === 'function') window._dbgLog('献立表を描けなかった: ' + (e && e.message)); } catch (eL) {}
+    host.innerHTML = '<div style="padding:32px 16px;text-align:center;color:#6b5d48;line-height:1.7;">🍱 献立表を出せませんでした。<br>' +
+      '<span style="font-size:0.82em;color:#9a8f7a;">' + _kdEsc(e && e.message || String(e)) + '</span><br>' +
+      '<button type="button" class="kd-btn" style="margin-top:12px;" onclick="location.reload()">読み込み直す</button></div>';
+  }
+}
+function _renderKondateViewBody(host) {
   try { koyomiKondateDedupe(); } catch (eD) {}
   try { koyomiKondateAdopt(); } catch (eA) {}
   var today = _kdTodayYmd();
@@ -86982,7 +87010,7 @@ function renderKondateView() {
   host.innerHTML = '<div class="kd-wrap">' +
     '<div class="kd-head"><div class="kd-title">🍱 献立</div><button type="button" class="kd-todaybtn" data-kd-book>📖 料理帳</button></div>' +
     // v0.99.608【権威】2026-12-24「献立を見るときは、シーラたんでろ」「次の予測献立をつぶやけ」
-    '<div class="kd-shiira kd-shiira-next" data-kd-shiira-next><span class="kd-shiira-say">' + _kdEsc(koyomiKondateNextLine(koyomiKondateNextMeal(meals))) + '</span>' + koyomiShiiraSvg(58) + '</div>' +
+    _kdShiiraNextHtml(meals) +
     '<div class="kd-head kd-weekbar"><button type="button" class="kd-nav" data-kd-prev aria-label="前の週">‹</button><div class="kd-month">' + sp[1] + '/' + sp[2] + '〜' + (ep[1] !== sp[1] ? ep[1] + '/' : '') + ep[2] + '</div><button type="button" class="kd-nav" data-kd-next aria-label="次の週">›</button>' +
       (!inWeek ? '<button type="button" class="kd-todaybtn" data-kd-today>今週</button>' : '') + '</div>' +
     (shun ? '<div class="kd-shun">' + rd(sekNow.name) + 'の旬：' + _kdEsc(shun.join('・')) + '</div>' : '') +
@@ -120044,6 +120072,15 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          renderKondateView();
          var _kv911 = document.querySelector('#kondateView [data-kd-shiira-next]');
          if (!_kv911 || !_kv911.querySelector('svg[data-shiira]') || !/でカンス$/.test(_kv911.textContent)) _x911.push('献立表にシーラたんがいない');
+         // v0.99.609: 白くしない（シーラたんの行で止まっても表は出す／表で止まっても理由を出す／読み込み前に押されたら待って描く）
+         var _nm911 = window.koyomiKondateNextMeal;
+         try { window.koyomiKondateNextMeal = function() { throw new Error('st911'); }; renderKondateView(); } finally { window.koyomiKondateNextMeal = _nm911; }
+         if (!document.querySelector('#kondateView table.kd-table') || document.querySelector('#kondateView [data-kd-shiira-next]')) _x911.push('シーラたんの行で止まると表が消える');
+         var _rb911 = window._renderKondateViewBody;
+         try { window._renderKondateViewBody = function() { throw new Error('st911b'); }; renderKondateView(); } finally { window._renderKondateViewBody = _rb911; }
+         if (!/出せませんでした/.test(document.getElementById('kondateView').textContent) || !/st911b/.test(document.getElementById('kondateView').textContent)) _x911.push('止まったとき白いまま');
+         renderKondateView();
+         if (!/献立を読み込んでいます/.test(switchView.toString())) _x911.push('読み込み前に押したときの待ち');
          var _m911 = koyomiKondateMeals().filter(function(m) { return m.date === '2001-02-01'; })[0];
          if (_m911) { koyomiKondateEdit('2001-02-01', 'asa', _m911.id); var _eo2 = document.getElementById('kondateEditOverlay'); var _db911 = _eo2 && _eo2.querySelector('[data-kd-del]'); if (_db911) _db911.click(); }
          // 調理モード：案内役・🔊 はシーラたんの声・めくったら読む
