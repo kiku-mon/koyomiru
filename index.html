@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.616 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.617 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.616';
+    const APP_VERSION = 'v0.99.617';
   const APP_LAST_UPDATED = '2026-12-24'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -7113,6 +7113,7 @@ function _showInviteWelcome() {
 function koyomiIsNotifyQuery(q) {
   if (!q || typeof q.get !== 'function') return false;
   if (q.get('invest') === '1' || q.get('n') === '1') return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q.get('osasoi') || '')) return true;   // v0.99.617 おさそいカードに答えが届いた通知
   return !!(q.get('d') && (q.get('t') || q.get('list') === '1'));
 }
 window.koyomiIsNotifyQuery = koyomiIsNotifyQuery;
@@ -10900,7 +10901,7 @@ window.koyomiJustFromNotify = koyomiJustFromNotify;
 //   ひな形の型（設計案 https://claude.ai/artifact/Yc4iUtSbC26bLHvZTxVEbe ）：日時を具体的に（実行意図）・断っていいと言う（でも、あなたは自由）・2つから選ばせる・軽い案を入れる。
 //   急かす・罪悪感・作り話の「みんな行く」は使わない（みんなバーはキャラの答え）。
 //   部品をファイルの頭のほうに置くのは、献立の白い画面（v0.99.609）の教訓：ナビタブを押した瞬間に描けるように。
-var KOYOMI_OSASOI_LIMITS = { title: 40, msg: 80, fromName: 20, q: 60, side: 24, questions: 8, dates: 5 };
+var KOYOMI_OSASOI_LIMITS = { title: 40, msg: 80, fromName: 20, toName: 20, q: 60, side: 24, questions: 8, dates: 5 };
 // v0.99.614【権威】2026-12-24「行かない理由の自己確認でしかなくなっている」→「この形で作り直して」：どのカードも2択、前の答えで次のカードが分かれる（問いの when＝{id: 前の問い, a: 'l'|'r'}）。
 //   逃げ道のカードは無くし、パスは相手の画面の最後にだけ出す（「別の日ならいける？」につなぐ）。答えとひとことは koyomiru_invite_answers（見る・消すのは作った人だけ、自動では消さない）
 var KOYOMI_OSASOI_TEMPLATES = [
@@ -10946,7 +10947,7 @@ function koyomiOsasoiNormalize(d) {
   var ds = (Array.isArray(d.dates) ? d.dates : []).map(function(x) {
     return { d: /^\d{4}-\d{2}-\d{2}$/.test(String(x && x.d || '')) ? String(x.d) : '', t: /^\d{2}:\d{2}$/.test(String(x && x.t || '')) ? String(x.t) : '' };
   }).filter(function(x) { return x.d; }).slice(0, L.dates);
-  return { title: _osClip(d.title, L.title), msg: _osClip(d.msg, L.msg), fromName: _osClip(d.fromName, L.fromName), questions: qs, dates: ds, minna: d.minna !== false };
+  return { title: _osClip(d.title, L.title), msg: _osClip(d.msg, L.msg), fromName: _osClip(d.fromName, L.fromName), toName: _osClip(d.toName, L.toName), questions: qs, dates: ds, minna: d.minna !== false };
 }
 function _osTomb() { try { return new Set(JSON.parse(localStorage.getItem('deletedTaskIds') || '[]')); } catch (e) { return new Set(); } }
 // 自分のおさそいカード（新しく直した順）
@@ -11022,6 +11023,13 @@ function _osAnswersHtml(id) {
   });
   return h + '</div>';
 }
+// 届いた答えを開いて見せる（通知から来たとき。開いていても閉じない）
+function koyomiOsasoiShowAnswers(id) {
+  var st = _koyomiOsasoi.answers[id] || (_koyomiOsasoi.answers[id] = {});
+  st.open = true; st.loading = true; renderOsasoiView();
+  try { var c = document.querySelector('#osasoiView .os-card[data-os-id="' + id + '"]'); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'start' }); } catch (e) {}
+  return koyomiOsasoiAnswers(id).then(function(list) { st.loading = false; st.list = list; renderOsasoiView(); });
+}
 function _osOpenAnswers(id) {
   var st = _koyomiOsasoi.answers[id] || (_koyomiOsasoi.answers[id] = {});
   if (st.open && !st.loading) { st.open = false; renderOsasoiView(); return Promise.resolve(); }
@@ -11036,20 +11044,20 @@ function _osDateLabel(d, t) { var p = String(d || '').split('-').map(Number); if
 // 新しい下書き（ひな形の key か、空＝一から）
 function koyomiOsasoiNewDraft(key) {
   var tp = KOYOMI_OSASOI_TEMPLATES.filter(function(t) { return t.key === key; })[0];
-  return { id: null, title: tp ? tp.title : '', msg: '', fromName: koyomiOsasoiDefaultName(),
+  return { id: null, title: tp ? tp.title : '', msg: '', toName: '', fromName: koyomiOsasoiDefaultName(),
     questions: tp ? tp.questions.map(function(q, i) { return { id: 'q' + (i + 1), q: q[0], l: q[1], r: q[2] }; }) : [{ id: 'q1', q: '', l: '', r: '' }],
     dates: [{ d: '', t: '' }], minna: true };
 }
 function koyomiOsasoiEdit(id) {
   var cur = id ? koyomiOsasoiGet(id) : null;
-  _koyomiOsasoi.draft = cur ? JSON.parse(JSON.stringify({ id: cur.id, title: cur.title, msg: cur.msg || '', fromName: cur.fromName, questions: cur.questions || [], dates: (cur.dates && cur.dates.length) ? cur.dates : [{ d: '', t: '' }], minna: cur.minna !== false })) : koyomiOsasoiNewDraft('gohan');
+  _koyomiOsasoi.draft = cur ? JSON.parse(JSON.stringify({ id: cur.id, title: cur.title, msg: cur.msg || '', toName: cur.toName || '', fromName: cur.fromName, questions: cur.questions || [], dates: (cur.dates && cur.dates.length) ? cur.dates : [{ d: '', t: '' }], minna: cur.minna !== false })) : koyomiOsasoiNewDraft('gohan');
   renderOsasoiView();
 }
 // 画面の入力を下書きへ写す（描き直しの前に呼ぶ）
 function _osReadDraft() {
   var dr = _koyomiOsasoi.draft, host = document.getElementById('osasoiView'); if (!dr || !host) return dr;
   var v = function(sel) { var e = host.querySelector(sel); return e ? e.value : ''; };
-  dr.title = v('[data-os-f="title"]'); dr.msg = v('[data-os-f="msg"]'); dr.fromName = v('[data-os-f="fromName"]');
+  dr.title = v('[data-os-f="title"]'); dr.msg = v('[data-os-f="msg"]'); dr.fromName = v('[data-os-f="fromName"]'); dr.toName = v('[data-os-f="toName"]');
   var mc = host.querySelector('[data-os-f="minna"]'); if (mc) dr.minna = !!mc.checked;
   dr.questions.forEach(function(q, i) { ['q', 'l', 'r'].forEach(function(k) { var e = host.querySelector('[data-os-qi="' + i + '"][data-os-qf="' + k + '"]'); if (e) q[k] = e.value; });
     var w = host.querySelector('[data-os-qi="' + i + '"][data-os-qf="when"]');
@@ -11062,6 +11070,7 @@ function _osEditorHtml(dr) {
   h += '<label>タイトル（相手がいちばん最初に見る一行）</label><input class="os-in" data-os-f="title" maxlength="' + L.title + '" value="' + _osEsc(dr.title) + '" placeholder="例：25日、ごはん行かない？">';
   h += '<label>タイトルの下のひとこと（なくてもよい）</label><input class="os-in" data-os-f="msg" maxlength="' + L.msg + '" value="' + _osEsc(dr.msg || '') + '" placeholder="例：バイクでそっち行くよ、時間は合わせる">';
   h += '<label>あなたの呼び名（「〇〇さんからのおさそいカード」）</label><input class="os-in" data-os-f="fromName" maxlength="' + L.fromName + '" value="' + _osEsc(dr.fromName) + '" placeholder="例：きくモン">';
+  h += '<label>送る相手の呼び名（答えが届いた通知に使います。相手には見せません）</label><input class="os-in" data-os-f="toName" maxlength="' + L.toName + '" value="' + _osEsc(dr.toName || '') + '" placeholder="例：かにゃん">';
   h += '<label>問いのカード（左右にはらって、どちらかを選ぶ。' + L.questions + '枚まで）</label>';
   dr.questions.forEach(function(q, i) {
     h += '<div class="os-q"><div class="os-qh"><span>' + (i + 1) + '枚目</span>' +
@@ -70080,6 +70089,15 @@ function _koyomiOpenDateFromNotify(urlStr, _tries) {
       if ((_tries || 0) < 20) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
       return false;
     }
+    var osId = u.searchParams.get('osasoi') || '';
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(osId)) {   // v0.99.617: 🐰 答えが届いた通知 → おさそいタブのそのカードの「届いた答え」を開く
+      if (!urlStr) { u.searchParams.delete('osasoi'); try { history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } catch (eH) {} urlStr = 'https://koyomiru.com/?osasoi=' + osId; }
+      var ready = window._cloudIsLoggedIn && typeof koyomiOsasoiGet === 'function' && koyomiOsasoiGet(osId);
+      if (!ready && (_tries || 0) < 20) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
+      if (typeof switchView === 'function') switchView('osasoi');
+      if (ready && typeof koyomiOsasoiShowAnswers === 'function') koyomiOsasoiShowAnswers(osId);
+      return true;
+    }
     var tid = u.searchParams.get('t') || '', isList = u.searchParams.get('list') === '1';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
     if (tid && !/^[\w.:-]{1,80}$/.test(tid)) tid = '';
@@ -120534,6 +120552,9 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
            { id: 'c', q: 'C', l: 'x', r: 'y', when: { id: 'zz', a: 'r' } }, { id: 'd', q: 'D', l: 'x', r: 'y', when: { id: 'a', a: 'm' } }] });
          if (_w912.questions[0].when || !_w912.questions[1].when || _w912.questions[1].when.a !== 'l' || _w912.questions[2].when || _w912.questions[3].when) _x912.push('分かれ道の整え方：' + JSON.stringify(_w912.questions));
          if (_w912.msg !== '一言') _x912.push('タイトルの下のひとこと');
+         // v0.99.617 送る相手の呼び名（通知だけに使う）と、答えが届いた通知の行き先
+         if (koyomiOsasoiNormalize({ title: 't', toName: '  かにゃん  ' }).toName !== 'かにゃん') _x912.push('相手の呼び名の整え方');
+         if (!koyomiIsNotifyQuery(new URLSearchParams('?osasoi=01a2a753-5c0a-7c7c-9cfe-075227f49d45')) || koyomiIsNotifyQuery(new URLSearchParams('?osasoi=abc'))) _x912.push('通知の行き先の見分け');
          // 期限：最後の候補日の2日後の0時／候補日が無ければ30日後／いつでも今から1日は開ける
          var _now = new Date(2001, 0, 1, 12);
          if (koyomiOsasoiExpires([{ d: '2001-01-05' }, { d: '2001-01-10' }], _now) !== new Date(2001, 0, 12).toISOString()) _x912.push('期限（最後の候補日）');
@@ -120586,6 +120607,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          if (_v912.querySelectorAll('[data-os-df="d"]').length !== 2) _x912.push('候補日を足す');
          if (/誘/.test(_v912.textContent)) _x912.push('作る画面に漢字の「誘」');
          if (_v912.querySelector('[data-os-f="escape"]')) _x912.push('逃げ道の欄が残る');
+         if (!_v912.querySelector('[data-os-f="toName"]')) _x912.push('相手の呼び名の欄が無い');
          // 分かれ道：2枚目に「1枚目で〇〇のとき」を選んで保存すると when が残る
          var _ws912 = _v912.querySelector('[data-os-qi="1"][data-os-qf="when"]');
          if (!_ws912 || _ws912.options.length !== 3 || _v912.querySelector('[data-os-qi="0"][data-os-qf="when"]')) _x912.push('出すときの選び方');
