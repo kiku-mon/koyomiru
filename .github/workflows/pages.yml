@@ -1,0 +1,53 @@
+# 本番に出す（v0.100.3〜）。点検が全部通ったときだけ、軽くしたもの（dist/）を koyomiru.com に出す。
+# 【権威】2026-12-23 きくモンさん「書くのは index.html 1枚のまま、本番に出すときだけ外す」案に「それの方でやってもらえて最高」。
+#   点検が赤なら本番は前の版のまま残る（今までは赤でも出ていた）。
+# これを使うには GitHub の設定 Settings → Pages → Source を「GitHub Actions」にする（本人の操作）。
+# 戻すとき：同じ場所を「Deploy from a branch（main / root）」に戻せば、今までどおり index.html がそのまま出る。
+# 手で流すとき：GitHub の Actions → pages → Run workflow
+name: pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # 読み上げMP3の自動作業（koyomi-audio）が入れた分は、GitHub の決まりで push から本番に出す処理が動かない。終わったらここで出す
+  workflow_run:
+    workflows: [koyomi-audio]
+    types: [completed]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node tools/check-news.js
+      - run: node tools/build-koyomi-core.js --check
+      - run: node tools/test-koyomi-api.mjs
+      - run: node tools/test-koyomi-voice.mjs
+      - run: node tools/test-koyomi-visit.mjs
+      - run: node tools/test-build-dist.mjs
+      - run: node tools/build-dist.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
