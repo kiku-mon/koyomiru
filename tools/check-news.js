@@ -91,6 +91,12 @@ if (require.main === module) {
   let news = '';
   try { news = fs.readFileSync(path.join(root, 'news.json'), 'utf8'); } catch (e) { news = ''; }
   const errors = checkNews(html, news);
+  // v0.100.1 「更新を確認」は小さな version.json で版を知る（遅い回線で index.html 全部を読むと打ち切られ、新しい版が届かなかった）。版を上げたら version.json も同じにする
+  const appVer = (html.match(/const APP_VERSION = '(v[0-9.]+)';/) || [])[1];
+  try {
+    const vj = JSON.parse(fs.readFileSync(path.join(root, 'version.json'), 'utf8'));
+    if (!vj || vj.v !== appVer) errors.push('version.json の版（' + (vj && vj.v) + '）が APP_VERSION（' + appVer + '）と違う');
+  } catch (e) { errors.push('version.json が読めない（' + e.message + '）'); }
   if (errors.length) {
     console.error('✋ 出す前の点検（お知らせ）で止めました：');
     errors.forEach((e) => console.error('  - ' + e));

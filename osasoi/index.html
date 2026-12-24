@@ -139,7 +139,12 @@ var MIHON=(function(){ try{ return new URLSearchParams(location.search).get('mih
 var WD=['日','月','火','水','木','金','土'];
 function dateLabel(d,t){ var p=String(d||'').split('-').map(Number); if(p.length<3||!p[0]) return ''; var w=new Date(p[0],p[1]-1,p[2]).getDay(); return p[1]+'/'+p[2]+'('+WD[w]+')'+(t?' '+t:''); }
 function token(){ try{ return new URLSearchParams(location.search).get('t')||''; }catch(e){ return ''; } }
-function rpc(name,body){ return fetch(SB+'/rest/v1/rpc/'+name,{method:'POST',headers:{'apikey':SBK,'Authorization':'Bearer '+SBK,'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); }); }
+// v0.100.1【権威】2026-12-24 きくモンさん「自分から自分へっていうのも、ちゃんと明示的に」
+//   この端末でこよみるにログインしていれば、そのログインの鍵で届ける（作った本人かどうかはサーバーが確かめて「自分で答えた答え」の印を付ける。名乗りでは付かない）。
+//   鍵が古い・使えないときは、ログインなしでもう一度届ける（答えが届かないことは起こさない）
+function myAuth(){ try{ var j=JSON.parse(localStorage.getItem('sb-xycuxzvejevyylwmkwsk-auth-token')||'null'); if(j&&j.access_token&&(!j.expires_at||j.expires_at*1000>Date.now()+30000)) return j.access_token; }catch(e){} return ''; }
+function rpc0(name,body,key){ return fetch(SB+'/rest/v1/rpc/'+name,{method:'POST',headers:{'apikey':SBK,'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body||{})}); }
+function rpc(name,body,useMe){ var me=useMe?myAuth():''; return rpc0(name,body,me||SBK).then(function(r){ if(!r.ok&&me&&(r.status===401||r.status===403)) return rpc0(name,body,SBK); return r; }).then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); }); }
 function fail(msg){ $('hero').innerHTML=USA.n; $('h0').textContent='おさそいカードを開けませんでした'; $('cover').innerHTML='<div class="err">'+esc(msg)+'</div>'; }
 // カードの並び：問い（前の答えで分かれる when つき）→ 候補日（○×△）。パスは最後にだけ（v0.99.614）
 function buildCards(inv){ var c=[]; QIDX={};
@@ -354,7 +359,7 @@ function finish(){ show(2);
     if(MIHON){ done('見本の画面なので、届けていません。本物は相手が開いたリンクから届きます'); return; }
     b.disabled=true; done('届けています…');
     if(!SEND_ID) SEND_ID=uuid7();
-    rpc('koyomiru_invite_answer',{p_token:token(),p_id:SEND_ID,p_escaped:MODE==='pass',p_answers:answersList(),p_note:NOTE.trim(),p_name:nm})
+    rpc('koyomiru_invite_answer',{p_token:token(),p_id:SEND_ID,p_escaped:MODE==='pass',p_answers:answersList(),p_note:NOTE.trim(),p_name:nm},true)
       .then(function(ok){ if(ok!==true) throw new Error('no'); SENT=true; sent(); })
       .catch(function(){ b.disabled=false; done('うまく届かなかったぴょん。下の「まとめをコピーする」で送ってね'); }); };
   $('copy').onclick=function(){ var s=summary(true), ok=function(){ done('コピーしたぴょん。LINEやDiscordに貼ってね'); };
