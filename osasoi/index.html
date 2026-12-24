@@ -8,7 +8,9 @@
        「つまり、みんなバーもだせ」「既存の実装を流用してデザインしろ」「おさそいカード：カードをめくって答える形と合う、、これにする」「キャラの答え」「おさそいカード、はかんじでなく、ひらがなにしとけ」「作って本番まで出して」
      土台は恋うさ占い（/usagi/）のカードと左右のはらい・みんなの答えの帯。カード・はらい・みんなの答えの帯は恋うさ占いの処理と CSS をそのまま写した（決まるのはカード幅の3割か、すばやく30px）。
      みんなバーは、うさっぴー・つきっぴー・シーラたんの答え（本物の人の集計に見せない。冗談だとすぐ分かり、断る道をふさがない）。
-     問いと候補日は、関数 koyomiru_invite_view で合言葉から読む（返す項目は決め打ち）。答えはこの画面の中だけ。クラウドには送らず、まとめを自分で送る。
+     問いと候補日は、関数 koyomiru_invite_view で合言葉から読む（返す項目は決め打ち）。答えとひとことは関数 koyomiru_invite_answer で届け、見られるのはカードを作った人だけ（v0.99.614）。
+     v0.99.614【権威】2026-12-24「行かない理由の自己確認でしかなくなっている」→「この形で作り直して」：どのカードも2択で選ぶ形、前の答えで次のカードが分かれる（問いの when）。
+       パスは最後にだけ出し、「別の日ならいける？」につなぐ（本人「パスの前に一言」）。罪悪感を持たせる言い回しは使わない。
      絵の写し：うさっぴー・つきっぴー＝名曲集の USA・CH.tsuki、シーラたん＝本体の KOYOMI_SHIIRA_SVG_INNER（直すときは写し元と一緒に） -->
 <title>おさそいカード｜こよみる</title>
 <meta name="robots" content="noindex,nofollow">
@@ -39,7 +41,6 @@ h1{font-size:1.35em;text-align:center;margin:14px 0 4px;color:#b04a6a;letter-spa
 .small{font-size:.75em;opacity:.7;text-align:center;line-height:1.6;margin-top:12px}
 #deck{position:relative;height:300px;margin:6px 0 10px;touch-action:none;user-select:none;-webkit-user-select:none}
 .card{position:absolute;inset:0;background:#fff;border:2px solid #f2c6d4;border-radius:22px;box-shadow:0 10px 28px rgba(176,74,106,.22);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px;text-align:center;will-change:transform;transform-origin:50% 120%;transition:transform .32s cubic-bezier(.2,.8,.3,1.2),opacity .32s}
-.card.esc{background:#fffdf4;border-color:#ecd9a8}
 .card.dt{background:#f7fbff;border-color:#c9d6f5}
 .tint{position:absolute;inset:0;border-radius:20px;opacity:0;pointer-events:none}
 .tint.y{background:linear-gradient(135deg,rgba(255,120,160,.0),rgba(255,120,160,.38))}
@@ -86,6 +87,10 @@ h1{font-size:1.35em;text-align:center;margin:14px 0 4px;color:#b04a6a;letter-spa
 .sum{white-space:pre-wrap;background:#fff;border:2px solid #f2c6d4;border-radius:16px;padding:12px 14px;font-size:.92em;line-height:1.7;margin:8px 0 12px;overflow-wrap:anywhere;font-family:inherit}
 .done{font-size:.85em;text-align:center;color:#b04a6a;font-weight:700;min-height:1.4em;margin-top:6px}
 .err{background:#fff;border:2px solid #f2c6d4;border-radius:18px;padding:18px;text-align:center;line-height:1.8;margin-top:20px}
+.msg{text-align:center;font-size:.9em;line-height:1.7;margin:-2px 0 12px;overflow-wrap:anywhere}
+.nl{display:block;font-size:.85em;font-weight:700;color:#b04a6a;margin:4px 2px 4px}
+.note,.alt-in{display:block;width:100%;box-sizing:border-box;border:2px solid #f2c6d4;border-radius:14px;padding:10px 12px;font-size:1em;font-family:inherit;background:#fff;margin:0 0 10px;resize:vertical}
+.linkbtn{display:block;margin:14px auto 0;background:none;border:none;color:#8a6474;font-size:.85em;font-family:inherit;text-decoration:underline;cursor:pointer;padding:6px}
 .kyo{display:block;text-align:center;margin:18px 0 4px;color:#b04a6a;font-size:.85em;font-weight:700;text-decoration:none}
 @media (prefers-reduced-motion:reduce){.card,.mn .bar .r{transition:none}.mn.open{animation:none}}
 </style>
@@ -110,6 +115,10 @@ h1{font-size:1.35em;text-align:center;margin:14px 0 4px;color:#b04a6a;letter-spa
     <div id="res"></div>
     <a class="kyo" href="/" rel="noopener">こよみるへ ›</a>
   </section>
+  <section class="scr" id="s3">
+    <div class="top"><span></span><button class="undo" id="back3">↶ もどる</button></div>
+    <div id="alt"></div>
+  </section>
 </div>
 <script>
 var SB='https://xycuxzvejevyylwmkwsk.supabase.co', SBK='sb_publishable_dW2N9PS9rcVlMBgsfh20pw_uBEA0QAv';
@@ -118,25 +127,41 @@ var TSUKI='<svg viewBox="-50 -50 100 100"><circle r="44" fill="#fff3c4" stroke="
 var SHIIRA='<svg viewBox="46 26 276 126" aria-hidden="true">'+'<g transform="translate(0,36)"><polygon points="148,20 154,-2 162,18 168,-4 176,18 182,0 188,20" fill="#1A2645"/><path d="M236 34 C266 10 302 12 314 38 C310 46 308 52 306 56 L280 52 Z" fill="#1A2645"/><path d="M236 86 C266 110 302 108 314 82 C310 74 308 68 306 64 L280 68 Z" fill="#1A2645"/><ellipse cx="218" cy="26" rx="13" ry="7" fill="#1A2645" transform="rotate(-20 218 26)"/><ellipse cx="218" cy="94" rx="13" ry="7" fill="#1A2645" transform="rotate(20 218 94)"/><ellipse cx="118" cy="100" rx="13" ry="7" fill="#1A2645" transform="rotate(25 118 100)"/><ellipse cx="166" cy="104" rx="12" ry="6" fill="#1A2645" transform="rotate(20 166 104)"/><path d="M52 60 C52 22 88 16 126 16 C196 16 252 34 306 52 Q314 60 306 68 C252 86 196 104 126 104 C88 104 52 98 52 60 Z" fill="#2C3E6E"/><path d="M258 40 Q276 28 296 22" fill="none" stroke="#F4E3A1" stroke-width="2" stroke-linecap="round" opacity="0.85"/><path d="M262 60 L298 60" fill="none" stroke="#F4E3A1" stroke-width="2" stroke-linecap="round" opacity="0.85"/><path d="M258 80 Q276 92 296 98" fill="none" stroke="#F4E3A1" stroke-width="2" stroke-linecap="round" opacity="0.85"/><path d="M104 24 Q92 60 106 98" fill="none" stroke="#1A2645" stroke-width="2"/><ellipse cx="146" cy="38" rx="8" ry="5" fill="#F4E3A1"/><ellipse cx="176" cy="72" rx="9" ry="5" fill="#F4E3A1"/><ellipse cx="206" cy="46" rx="7" ry="4" fill="#F4E3A1"/><ellipse cx="230" cy="68" rx="6" ry="4" fill="#F4E3A1"/><ellipse cx="132" cy="82" rx="6" ry="3.5" fill="#F4E3A1"/><circle cx="80" cy="48" r="12" fill="#FFFFFF"/><circle cx="78" cy="49" r="7" fill="#1D2433"/><circle cx="75" cy="46" r="2.2" fill="#FFFFFF"/><ellipse cx="84" cy="74" rx="7" ry="4" fill="#E59AB4"/><path d="M54 70 Q64 80 78 74" fill="none" stroke="#F4E3A1" stroke-width="2" stroke-linecap="round"/></g>'+'</svg>';
 var $=function(id){return document.getElementById(id);};
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-function show(n){ ['s0','s1','s2'].forEach(function(k,i){ $(k).classList.toggle('on',i===n); }); window.scrollTo(0,0); }
-var INV=null, CARDS=[], ans=[], idx=0, busy=false, ESCAPED=false;
+function show(n){ ['s0','s1','s2','s3'].forEach(function(k,i){ $(k).classList.toggle('on',i===n); }); window.scrollTo(0,0); }
+var INV=null, CARDS=[], QIDX={}, ans=[], idx=0, busy=false;
+var MODE='yes', ALT='', ALT_FROM='cards', NOTE='', SEND_ID='', SENT=false;   // MODE：yes＝答えた／alt＝別の日なら／pass＝今回はパス
 var WD=['日','月','火','水','木','金','土'];
 function dateLabel(d,t){ var p=String(d||'').split('-').map(Number); if(p.length<3||!p[0]) return ''; var w=new Date(p[0],p[1]-1,p[2]).getDay(); return p[1]+'/'+p[2]+'('+WD[w]+')'+(t?' '+t:''); }
 function token(){ try{ return new URLSearchParams(location.search).get('t')||''; }catch(e){ return ''; } }
 function rpc(name,body){ return fetch(SB+'/rest/v1/rpc/'+name,{method:'POST',headers:{'apikey':SBK,'Authorization':'Bearer '+SBK,'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); }); }
 function fail(msg){ $('hero').innerHTML=USA.n; $('h0').textContent='おさそいカードを開けませんでした'; $('cover').innerHTML='<div class="err">'+esc(msg)+'</div>'; }
-// カードの並び：問い → 逃げ道（行ってみたい？）→ 候補日（○×△）
-function buildCards(inv){ var c=[]; (inv.questions||[]).forEach(function(q){ if(q&&q.q&&q.l&&q.r) c.push({type:'q',q:q.q,l:q.l,r:q.r}); });
-  c.push({type:'esc'}); (inv.dates||[]).forEach(function(d){ if(d&&/^\d{4}-\d{2}-\d{2}$/.test(d.d)) c.push({type:'date',d:d.d,t:/^\d{2}:\d{2}$/.test(d.t||'')?d.t:''}); }); return c; }
+// カードの並び：問い（前の答えで分かれる when つき）→ 候補日（○×△）。パスは最後にだけ（v0.99.614）
+function buildCards(inv){ var c=[]; QIDX={};
+  (inv.questions||[]).forEach(function(q){ if(!(q&&q.q&&q.l&&q.r)) return;
+    var w=q.when&&q.when.id&&(q.when.a==='l'||q.when.a==='r')?{id:String(q.when.id),a:q.when.a}:null;
+    if(w&&QIDX[w.id]==null) w=null;   // 前の問いを指していない分かれ道は、いつも出す
+    if(q.id&&QIDX[String(q.id)]==null) QIDX[String(q.id)]=c.length;
+    c.push({type:'q',q:q.q,l:q.l,r:q.r,when:w}); });
+  (inv.dates||[]).forEach(function(d){ if(d&&/^\d{4}-\d{2}-\d{2}$/.test(d.d)) c.push({type:'date',d:d.d,t:/^\d{2}:\d{2}$/.test(d.t||'')?d.t:''}); }); return c; }
+// 分かれ道：指した問いの答えが違えば、このカードは出さない
+function skip(i){ var c=CARDS[i], w=c&&c.when; if(!w) return false; return ans[QIDX[w.id]]!==(w.a==='l'?0:1); }
+function firstFrom(i){ while(i<CARDS.length&&skip(i)) i++; return i; }
+function lastAnswered(){ for(var i=ans.length-1;i>=0;i--) if(ans[i]!=null) return i; return -1; }
+// 何枚目／全部で何枚（まだ決まっていない分かれ道は、右の道の枚数で数える）
+function shownTotal(){ var n=0; for(var i=0;i<CARDS.length;i++){ var w=CARDS[i].when; if(!w){ n++; continue; }
+  var k=QIDX[w.id]; if(ans[k]!=null||k<idx){ if(!skip(i)) n++; } else if(w.a==='r') n++; } return n; }
+function shownPos(){ var n=1; for(var i=0;i<idx;i++) if(ans[i]!=null) n++; return n; }
+function resetAnswers(){ idx=firstFrom(0); ans=[]; MODE='yes'; ALT=''; SEND_ID=''; SENT=false; }
 function cover(inv){
   var from=inv.fromName?inv.fromName+'さんからの':'';
   $('hero').innerHTML=USA.y; $('h0').textContent=from+'おさそいカード';
-  var nQ=CARDS.filter(function(c){return c.type==='q';}).length, nD=CARDS.filter(function(c){return c.type==='date';}).length;
+  resetAnswers();
   $('cover').innerHTML='<div class="ttl">'+esc(inv.title||'おさそい')+'</div>'+
-    '<p class="sub">カードをめくって、近いほうへ<br>左右にはらうだけ（'+(nQ+1+nD)+'枚）。<br>断っても、だいじょうぶだぴょん。</p>'+
+    (inv.msg?'<p class="msg">'+esc(inv.msg)+'</p>':'')+
+    '<p class="sub">カードをめくって、いいほうへ<br>左右にはらうだけ（'+shownTotal()+'枚）。</p>'+
     '<button class="btn pri" id="go">カードをめくる</button>'+
-    '<p class="small">答えは、この画面の中だけ。最後に出るまとめを、<br>あなたが自分で'+esc(inv.fromName||'相手')+'さんに送ります。</p>';
-  $('go').onclick=function(){ idx=0; ans=[]; ESCAPED=false; show(1); renderCard(); };
+    '<p class="small">最後に「届ける」を押すと、答えは<br>'+esc(inv.fromName||'送ってくれた人')+'さんだけに届きます。</p>';
+  $('go').onclick=function(){ resetAnswers(); show(1); renderCard(); };
 }
 // ---- 恋うさ占い（/usagi/）の絵の部品と miniUsa の写し ----
 var O='#5a3a3a';
@@ -185,12 +210,11 @@ function miniUsa(mood){ // カードのすみのうさっぴー：はい→に�
 // ---------- カード（恋うさ占いの cardHtml・renderCard・answer・bindCard・もどる・タップで先へ、をそのまま写し、問いの中身だけ差し替え） ----------
 function sides(k){ var c=CARDS[k];
   if(c.type==='q') return {L:c.l,R:c.r,body:'<div class="q">'+esc(c.q)+'</div>'};
-  if(c.type==='esc') return {L:INV.escape||'今回は月に帰るぴょん🌙',R:'行ってみたい',body:'<div class="q">'+esc(INV.title||'おさそい')+'<br>行ってみたい？</div><div class="ex">断っても、だいじょうぶだぴょん</div>'};
   return {L:'× むずかしい',R:'○ 行ける',body:'<div class="q">'+esc(dateLabel(c.d,c.t))+'</div><div class="ex">この日は、どう？（まよったら下の △）</div>'}; }
-function cardHtml(k){ var s=sides(k), c=CARDS[k]; return '<div class="card'+(c.type==='esc'?' esc':c.type==='date'?' dt':'')+'"><div class="tint y"></div><div class="tint n"></div><div class="tint m"></div>'+
+function cardHtml(k){ var s=sides(k), c=CARDS[k]; return '<div class="card'+(c.type==='date'?' dt':'')+'"><div class="tint y"></div><div class="tint n"></div><div class="tint m"></div>'+
   '<div class="badge n">'+esc(s.L)+'</div><div class="badge y">'+esc(s.R)+'</div>'+s.body+'<div class="opts"><div class="ol">← '+esc(s.L)+'</div><div class="vs">どっち？</div><div class="or">'+esc(s.R)+' →</div></div><div class="mini">'+miniUsa('')+'</div></div>'; }
-function renderCard(){ var c=CARDS[idx]; $('deck').innerHTML=cardHtml(idx); if(KEEP_BAND) KEEP_BAND=false; else paintMinna(); $('bar').style.width=(idx/CARDS.length*100)+'%'; $('cnt').textContent=(idx+1)+' / '+CARDS.length;
-  $('undo').style.visibility=idx>0?'visible':'hidden';
+function renderCard(){ var c=CARDS[idx]; $('deck').innerHTML=cardHtml(idx); if(KEEP_BAND) KEEP_BAND=false; else paintMinna(); var pos=shownPos(), tot=Math.max(shownTotal(),pos); $('bar').style.width=((pos-1)/tot*100)+'%'; $('cnt').textContent=pos+' / '+tot;
+  $('undo').style.visibility=idx>firstFrom(0)?'visible':'hidden';
   var dt=c.type==='date'; $('bm').style.display=dt?'':'none'; $('bn').textContent=dt?'← ×':'← こっち'; $('by').textContent=dt?'○ →':'こっち →';
   bindCard($('deck').lastChild); }
 // ---------- みんなの答え（恋うさ占いと同じ帯・同じ出方：答える前は伏せ、はらった瞬間に開く。1.8秒かタップで次へ） ----------
@@ -206,7 +230,7 @@ function famRow(k,open){ var s=k==null?null:sides(k), p=k==null?null:famPick(k);
   return '<div class="mf">'+FAM.map(function(f,i){ return '<span class="mfi" data-who="'+f[0]+'">'+famFace(f[0])+'<i>'+(open?esc(f[2](shortSide(p[i]===1?s.R:s.L))):'？')+'</i></span>'; }).join('')+'</div>'; }
 function paintMinna(){ var box=$('minna'); if(!box)return; if(INV.minna===false||idx>=CARDS.length){ box.innerHTML=''; return; }
   box.innerHTML='<div class="mn"><div class="t">みんなはどうしてる？</div><div class="bar zero"><div class="l" style="width:50%">？</div><div class="r" style="width:50%">？</div></div><div class="ft"><span></span><span>答えると、みんなの答えが見られるよ</span><span></span></div>'+famRow(null,false)+'</div>'; }
-function bandOf(k){ var c=CARDS[k]; var t=c.type==='q'?c.q:c.type==='esc'?'行ってみたい？':dateLabel(c.d,c.t); return t.length>16?t.slice(0,15)+'…':t; }
+function bandOf(k){ var c=CARDS[k]; var t=c.type==='q'?c.q:dateLabel(c.d,c.t); return t.length>16?t.slice(0,15)+'…':t; }
 function revealMinna(k,a){ var box=$('minna'); if(!box||INV.minna===false)return false;
   var p=famPick(k), R=p[0]+p[1]+p[2], L=3-R, l=Math.round(L/3*100), r=100-l, same=a===1?R:a===0?L:-1;
   var tag=same===3?'全員いっしょ！':same===0?'あなただけ！':'';
@@ -217,19 +241,21 @@ function revealMinna(k,a){ var box=$('minna'); if(!box||INV.minna===false)return
 //     帯は待たずに出したまま、次のカードを出す（帯はひとつ前のカードの答え。次にはらうと入れかわる）
 var FLY_MS=160, NEXT_MS=170, KEEP_BAND=false;
 var pendT=0, ansAt=0;
-function next(){ if(CARDS[idx].type==='esc'&&ans[idx]===0){ ESCAPED=true; finish(); return; } idx++; if(idx>=CARDS.length) finish(); else renderCard(); }
+function next(){ idx=firstFrom(idx+1); if(idx>=CARDS.length) afterCards(); else renderCard(); }
+// 候補日が全部 × なら「別の日ならいける？」へ。それ以外はまとめへ
+function afterCards(){ var ds=[]; CARDS.forEach(function(c,i){ if(c.type==='date'&&ans[i]!=null) ds.push(ans[i]); });
+  if(ds.length&&ds.every(function(v){ return v===0; })) showAlt('cards'); else { MODE='yes'; finish(); } }
 function advance(){ if(!pendT)return; clearTimeout(pendT); pendT=0; busy=false; next(); }
 function answer(v,dir){
   if(pendT){ advance(); return; }   // 答え合わせを見ている途中に、もう一度はらう／キーを押したら先へ
-  if(busy)return; busy=true; ansAt=Date.now();
+  if(busy||idx>=CARDS.length||!$('s1').classList.contains('on'))return; busy=true; ansAt=Date.now();
   var c=$('deck').lastChild, dx=dir==='r'?1:dir==='l'?-1:0;
   try{ if(navigator.vibrate) navigator.vibrate(12); }catch(e){}   // 決まった瞬間に1回だけ、ぶるっ
   if(c){ var mini=c.querySelector('.mini'); if(mini) mini.innerHTML=miniUsa(dir==='u'?'m':'y');
     var tt=c.querySelector('.tint.'+(dir==='r'?'y':dir==='l'?'n':'m')); if(tt)tt.style.opacity=1; var bb=c.querySelector('.badge.'+(dir==='r'?'y':'n')); if(bb&&dir!=='u')bb.style.opacity=1;
     c.style.transition='transform '+FLY_MS+'ms cubic-bezier(.4,0,1,1), opacity '+FLY_MS+'ms'; c.style.transform=dir==='u'?'translate(0,-460px) rotate(0deg)':'translate('+(dx*560)+'px,60px) rotate('+(dx*28)+'deg)'; c.style.opacity='0'; }
   ans[idx]=v;
-  var pass=CARDS[idx].type==='esc'&&v===0;   // 逃げ道を選んだ人には、みんなバーを見せない（断る道をふさがない）
-  var shown=!pass&&revealMinna(idx,v);
+  var shown=revealMinna(idx,v);
   KEEP_BAND=!!shown;   // 帯は出したまま、待たずに次へ
   setTimeout(function(){ busy=false; next(); }, NEXT_MS);
 }
@@ -250,21 +276,45 @@ function bindCard(c){ if(!c)return;
   c.addEventListener('pointerup',end); c.addEventListener('pointercancel',end);
 }
 $('by').onclick=function(){answer(1,'r');}; $('bn').onclick=function(){answer(0,'l');}; $('bm').onclick=function(){ if(CARDS[idx]&&CARDS[idx].type==='date') answer(2,'u'); };
-$('undo').onclick=function(){ KEEP_BAND=false; if(pendT){ clearTimeout(pendT); pendT=0; busy=false; ans.length=idx; renderCard(); return; } if(busy||idx===0)return; idx--; ans.length=idx; renderCard(); };
+$('undo').onclick=function(){ KEEP_BAND=false; if(pendT){ clearTimeout(pendT); pendT=0; busy=false; ans.length=idx; renderCard(); return; } if(busy||idx<=firstFrom(0))return; var k=lastAnswered(); idx=k<0?firstFrom(0):k; ans.length=idx; renderCard(); };
 document.addEventListener('click',function(e){ if(!pendT||!$('s1').classList.contains('on')||Date.now()-ansAt<250)return; if(e.target.closest&&e.target.closest('#undo'))return; advance(); });
 document.addEventListener('keydown',function(e){ if(!$('s1').classList.contains('on'))return; if(e.key==='ArrowRight')answer(1,'r'); else if(e.key==='ArrowLeft')answer(0,'l'); else if(e.key==='ArrowUp'&&CARDS[idx]&&CARDS[idx].type==='date')answer(2,'u'); else if(e.key==='Backspace')$('undo').onclick(); });
 // まとめ（送る文）
-function summary(){ var t=INV.title||'おさそい';
-  if(ESCAPED) return '【'+t+'】\n今回はパスするね。またさそってね🌙';
+// 答えの一覧（まとめと、届ける中身）。パスのときは何も入れない
+function answersList(){ var L=[]; if(MODE==='pass') return L;
+  CARDS.forEach(function(c,i){ if(ans[i]==null) return;
+    if(c.type==='q') L.push({q:c.q,a:ans[i]===1?c.r:c.l});
+    else L.push({q:dateLabel(c.d,c.t),a:ans[i]===1?'○':ans[i]===2?'△':'×'}); });
+  if(MODE==='alt'&&ALT) L.push({q:'別の日なら',a:ALT});
+  return L; }
+function summary(withNote){ var t=INV.title||'おさそい', n=withNote&&NOTE.trim()?'\nひとこと：'+NOTE.trim():'';
+  if(MODE==='pass') return '【'+t+'】\n今回はパスするね。またさそってね🌙'+n;
   var L=['【'+t+'】の答え'], ds=[];
-  CARDS.forEach(function(c,i){ if(ans[i]==null)return;
-    if(c.type==='q') L.push(c.q+'：'+(ans[i]===1?c.r:c.l));
-    else if(c.type==='date') ds.push(dateLabel(c.d,c.t)+' '+(ans[i]===1?'○':ans[i]===2?'△':'×')); });
+  answersList().forEach(function(x){ if(x.q==='別の日なら') return; if(/^\d+\/\d+\(/.test(x.q)&&/^[○×△]$/.test(x.a)) ds.push(x.q+' '+x.a); else L.push(x.q+'：'+x.a); });
   if(ds.length) L.push('日程：'+ds.join('／'));
-  return L.join('\n'); }
+  if(MODE==='alt'&&ALT) L.push('別の日なら：'+ALT);
+  return L.join('\n')+n; }
+// UUID v7（届ける答えの番号。二度押ししても同じ番号なので1件だけ）
+function uuid7(){ var b=new Uint8Array(16), i; try{ crypto.getRandomValues(b); }catch(e){ for(i=0;i<16;i++) b[i]=Math.random()*256|0; }
+  var ms=Date.now(); for(i=5;i>=0;i--){ b[i]=ms%256; ms=Math.floor(ms/256); }
+  b[6]=(b[6]&15)|112; b[8]=(b[8]&63)|128;
+  var h=Array.prototype.map.call(b,function(x){ return (x<16?'0':'')+x.toString(16); }).join('');
+  return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20); }
+// 「別の日ならいける？」（パスの前に一言。本人「パスの前に一言」2026-12-24）
+function showAlt(from){ ALT_FROM=from; show(3);
+  $('alt').innerHTML='<div class="hero">'+TSUKI+'</div><h1>別の日ならいける？</h1>'+
+    '<p class="sub">'+(from==='cards'?'候補の日は、合わなかったぴょん。<br>':'')+'行けそうな日があれば、書いてね。</p>'+
+    '<input class="alt-in" id="altin" maxlength="24" placeholder="例：1月の土曜の夜" value="'+esc(ALT)+'">'+
+    '<button class="btn pri" id="altok">この日なら行けるかも</button><div class="done" id="altmsg"></div>'+
+    '<button class="btn sec" id="altno">今回はほんとにパス</button>';
+  $('altok').onclick=function(){ var v=$('altin').value.replace(/\s+/g,' ').trim().slice(0,24);
+    if(!v){ $('altmsg').textContent='行けそうな日を書いてね'; $('altin').focus(); return; }
+    if(v!==ALT||MODE!=='alt'){ SEND_ID=''; SENT=false; } ALT=v; MODE='alt'; finish(); };
+  $('altno').onclick=function(){ if(MODE!=='pass'){ SEND_ID=''; SENT=false; } ALT=''; MODE='pass'; finish(); }; }
 function finish(){ show(2);
-  var from=INV.fromName||'相手', s=summary(), h='';
-  if(ESCAPED){ h+='<div class="hero">'+TSUKI+'</div><h1>わかったぴょん。またね🌙</h1><p class="sub">「今回はパス」を、'+esc(from)+'さんに送ってあげてね。</p>'; }
+  var from=INV.fromName||'送ってくれた人', h='';
+  if(MODE==='pass') h+='<div class="hero">'+TSUKI+'</div><h1>わかったぴょん。またね🌙</h1>';
+  else if(MODE==='alt') h+='<div class="hero">'+TSUKI+'</div><h1>ありがとうぴょん！</h1><p class="sub">「別の日なら」も、いっしょに届けるね。</p>';
   else {
     h+='<h1>答えられたぴょん！</h1>';
     if(INV.minna!==false){   // みんなバー：キャラの答え（本人「キャラの答え」2026-12-24）
@@ -273,18 +323,32 @@ function finish(){ show(2);
         '<div class="fam"><div class="f">'+miniUsa('y')+'<b>うさっぴー</b>参加するぴょん！</div><div class="f">'+TSUKI+'<b>つきっぴー</b>ぼくも行くよ〜</div><div class="f">'+SHIIRA+'<b>シーラたん</b>行くでカンス！</div></div></div>';
     }
   }
-  h+='<div class="sum" id="sum">'+esc(s)+'</div>'+
-    '<button class="btn pri" id="send">'+esc(from)+'さんに送る</button><button class="btn sec" id="copy">まとめをコピーする</button><div class="done" id="done"></div>'+
-    '<button class="btn sec" id="again">↻ 答えなおす</button>';
+  h+='<div class="sum" id="sum">'+esc(summary(false))+'</div>'+
+    '<label class="nl" for="note">なにかあればひとこと（空でもOK）</label>'+
+    '<textarea class="note" id="note" maxlength="200" rows="3" placeholder="例：行きたいところがあれば、ここに"></textarea>'+
+    '<button class="btn pri" id="send">'+esc(from)+'さんに届ける</button><div class="done" id="done"></div>'+
+    '<button class="btn sec" id="copy">まとめをコピーする</button>'+
+    '<button class="btn sec" id="again">↻ 答えなおす</button>'+
+    (MODE==='yes'?'<button class="linkbtn" id="pass">今回はパスにする</button>':'');
   $('res').innerHTML=h;
+  $('note').value=NOTE; $('note').oninput=function(){ NOTE=this.value.slice(0,200); };
   if($('mnr')) setTimeout(function(){ $('mnr').style.width='100%'; },60);
   var done=function(t){ $('done').textContent=t; };
-  var copy=function(){ if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(s).then(function(){ done('コピーしたぴょん。LINEやDiscordに貼ってね'); },function(){ prompt('このまとめをコピーしてね',s); }); else prompt('このまとめをコピーしてね',s); };
-  $('send').onclick=function(){ if(navigator.share){ navigator.share({text:s}).then(function(){ done('送る画面を開いたぴょん'); },function(e){ if(!(e&&e.name==='AbortError')) copy(); }); } else copy(); };
-  $('copy').onclick=copy;
-  $('again').onclick=function(){ idx=0; ans=[]; ESCAPED=false; show(1); renderCard(); }; }
-// 最後の画面から、最後に答えたカードへもどる（途中の「1つもどる」と同じ）
-$('back').onclick=function(){ var k=ESCAPED?idx:CARDS.length-1; ESCAPED=false; KEEP_BAND=false; idx=Math.max(0,k); ans.length=idx; busy=false; show(1); renderCard(); };
+  var sent=function(){ $('send').disabled=true; $('send').textContent='届いたぴょん🐰'; $('note').disabled=true; done('見られるのは、'+from+'さんだけだよ'); };
+  if(SENT) sent();
+  $('send').onclick=function(){ if(SENT) return; var b=$('send'); b.disabled=true; done('届けています…');
+    if(!SEND_ID) SEND_ID=uuid7();
+    rpc('koyomiru_invite_answer',{p_token:token(),p_id:SEND_ID,p_escaped:MODE==='pass',p_answers:answersList(),p_note:NOTE.trim()})
+      .then(function(ok){ if(ok!==true) throw new Error('no'); SENT=true; sent(); })
+      .catch(function(){ b.disabled=false; done('うまく届かなかったぴょん。下の「まとめをコピーする」で送ってね'); }); };
+  $('copy').onclick=function(){ var s=summary(true), ok=function(){ done('コピーしたぴょん。LINEやDiscordに貼ってね'); };
+    if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(s).then(ok,function(){ prompt('このまとめをコピーしてね',s); }); else prompt('このまとめをコピーしてね',s); };
+  $('again').onclick=function(){ resetAnswers(); show(1); renderCard(); };
+  if($('pass')) $('pass').onclick=function(){ showAlt('final'); }; }
+// もどる：最後の画面 → パス・別の日なら「別の日ならいける？」へ、それ以外は最後に答えたカードへ
+function backToCard(){ var k=lastAnswered(); MODE='yes'; SEND_ID=''; SENT=false; KEEP_BAND=false; idx=k<0?firstFrom(0):k; ans.length=idx; busy=false; show(1); renderCard(); }
+$('back').onclick=function(){ if(MODE==='alt'||MODE==='pass') showAlt(ALT_FROM); else backToCard(); };
+$('back3').onclick=function(){ if(ALT_FROM==='final'){ MODE='yes'; ALT=''; finish(); } else backToCard(); };
 (function start(){ var t=token();
   if(!/^[A-Za-z0-9]{20,64}$/.test(t)){ fail('リンクが途中で切れているみたい。もらったリンクを、もう一度まるごと開いてね。'); return; }
   rpc('koyomiru_invite_view',{p_token:t}).then(function(j){

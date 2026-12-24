@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.613 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.614 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.613';
+    const APP_VERSION = 'v0.99.614';
   const APP_LAST_UPDATED = '2026-12-24'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -10861,6 +10861,12 @@ window.koyomiJustFromNotify = koyomiJustFromNotify;
 .os-meta{font-size:.82em;color:#8a6474;margin:4px 0 8px;line-height:1.6;overflow-wrap:anywhere;}
 .os-acts{display:flex;flex-wrap:wrap;gap:6px;}
 .os-status{font-size:.82em;color:#b04a6a;font-weight:700;margin-top:6px;min-height:1.2em;}
+.os-when{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:.82em;color:#8a6474;}.os-when span{white-space:nowrap;}.os-when select{flex:1;margin:0;}
+.os-ans{margin-top:8px;border-top:1px dashed #f2c6d4;padding-top:8px;}
+.os-ans-none{font-size:.84em;color:#8a6474;}
+.os-ans-1{background:#fff7fa;border-radius:12px;padding:8px 10px;margin-bottom:8px;font-size:.86em;line-height:1.6;overflow-wrap:anywhere;}
+.os-ans-h{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:#b04a6a;}
+.os-ans-n{margin-top:4px;color:#5a3a3a;}
 .os-empty{text-align:center;color:#a98a95;padding:24px 8px;line-height:1.8;}
 .os-ed label{display:block;font-size:.82em;font-weight:700;color:#8a6474;margin:12px 0 4px;}
 .os-in{width:100%;box-sizing:border-box;height:44px;border:1.5px solid #f2c6d4;border-radius:10px;padding:0 10px;font-size:16px;font-family:inherit;background:#fff;color:#4a2f35;}
@@ -10891,8 +10897,9 @@ window.koyomiJustFromNotify = koyomiJustFromNotify;
 //   ひな形の型（設計案 https://claude.ai/artifact/Yc4iUtSbC26bLHvZTxVEbe ）：日時を具体的に（実行意図）・断っていいと言う（でも、あなたは自由）・2つから選ばせる・軽い案を入れる。
 //   急かす・罪悪感・作り話の「みんな行く」は使わない（みんなバーはキャラの答え）。
 //   部品をファイルの頭のほうに置くのは、献立の白い画面（v0.99.609）の教訓：ナビタブを押した瞬間に描けるように。
-var KOYOMI_OSASOI_LIMITS = { title: 40, fromName: 20, q: 60, side: 24, escape: 30, questions: 8, dates: 5 };
-var KOYOMI_OSASOI_ESCAPE = '今回は月に帰るぴょん🌙';
+var KOYOMI_OSASOI_LIMITS = { title: 40, msg: 80, fromName: 20, q: 60, side: 24, questions: 8, dates: 5 };
+// v0.99.614【権威】2026-12-24「行かない理由の自己確認でしかなくなっている」→「この形で作り直して」：どのカードも2択、前の答えで次のカードが分かれる（問いの when＝{id: 前の問い, a: 'l'|'r'}）。
+//   逃げ道のカードは無くし、パスは相手の画面の最後にだけ出す（「別の日ならいける？」につなぐ）。答えとひとことは koyomiru_invite_answers（見る・消すのは作った人だけ、自動では消さない）
 var KOYOMI_OSASOI_TEMPLATES = [
   { key: 'gohan', name: 'ごはんのおさそい', title: 'ごはん行かない？', questions: [
     ['ごはんの気分は？', 'がっつり（焼肉・食べ放題）', '軽め（カフェ・軽く1軒）'],
@@ -10902,7 +10909,7 @@ var KOYOMI_OSASOI_TEMPLATES = [
     ['にがてなものはある？', 'とくになし', 'ある（あとで教える）']
   ] }
 ];
-var _koyomiOsasoi = { draft: null, status: {} };
+var _koyomiOsasoi = { draft: null, status: {}, answers: {} };
 function _osEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function _osClip(s, n) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n); }
 // 合言葉（24字の英数字。推測できない長さ）
@@ -10925,13 +10932,17 @@ function koyomiOsasoiExpires(dates, now) {
 function koyomiOsasoiNormalize(d) {
   var L = KOYOMI_OSASOI_LIMITS; d = d || {};
   var qs = (Array.isArray(d.questions) ? d.questions : []).map(function(q) {
-    return { id: _osClip(q && q.id, 40) || ('q' + Math.random().toString(36).slice(2, 9)), q: _osClip(q && q.q, L.q), l: _osClip(q && q.l, L.side), r: _osClip(q && q.r, L.side) };
+    var o = { id: _osClip(q && q.id, 40) || ('q' + Math.random().toString(36).slice(2, 9)), q: _osClip(q && q.q, L.q), l: _osClip(q && q.l, L.side), r: _osClip(q && q.r, L.side) };
+    var w = q && q.when; if (w && w.id && (w.a === 'l' || w.a === 'r')) o.when = { id: _osClip(w.id, 40), a: w.a };
+    return o;
   }).filter(function(q) { return q.q && q.l && q.r; }).slice(0, L.questions);
+  // 分かれ道（when）は、自分より前にある問いを指すときだけ残す
+  var seen = {};
+  qs.forEach(function(q) { if (q.when && !seen[q.when.id]) delete q.when; seen[q.id] = true; });
   var ds = (Array.isArray(d.dates) ? d.dates : []).map(function(x) {
     return { d: /^\d{4}-\d{2}-\d{2}$/.test(String(x && x.d || '')) ? String(x.d) : '', t: /^\d{2}:\d{2}$/.test(String(x && x.t || '')) ? String(x.t) : '' };
   }).filter(function(x) { return x.d; }).slice(0, L.dates);
-  return { title: _osClip(d.title, L.title), fromName: _osClip(d.fromName, L.fromName), questions: qs, dates: ds,
-    escape: _osClip(d.escape, L.escape) || KOYOMI_OSASOI_ESCAPE, minna: d.minna !== false };
+  return { title: _osClip(d.title, L.title), msg: _osClip(d.msg, L.msg), fromName: _osClip(d.fromName, L.fromName), questions: qs, dates: ds, minna: d.minna !== false };
 }
 function _osTomb() { try { return new Set(JSON.parse(localStorage.getItem('deletedTaskIds') || '[]')); } catch (e) { return new Set(); } }
 // 自分のおさそいカード（新しく直した順）
@@ -10951,6 +10962,7 @@ function koyomiOsasoiSave(data, id) {
   var now = new Date().toISOString(), cur = id ? koyomiOsasoiGet(id) : null;
   if (cur) {
     Object.keys(n).forEach(function(k) { cur[k] = n[k]; });
+    delete cur.escape;   // 逃げ道のカードは v0.99.614 で無くした
     if (!cur.token) cur.token = koyomiOsasoiToken();
     cur.tokenExpiresAt = koyomiOsasoiExpires(n.dates);
     cur.updatedAt = now;
@@ -10967,7 +10979,51 @@ function koyomiOsasoiSave(data, id) {
   saveAllTasks();
   return inv;
 }
-function koyomiOsasoiDelete(id) { var cur = koyomiOsasoiGet(id); if (!cur) return false; removeTaskFromMaster(cur.id); return true; }
+function koyomiOsasoiDelete(id) {
+  var cur = koyomiOsasoiGet(id); if (!cur) return false;
+  removeTaskFromMaster(cur.id);
+  koyomiOsasoiAnswersDeleteAll(cur.id);   // 届いた答えも一緒に消す（作った人だけが消せる）
+  delete _koyomiOsasoi.answers[cur.id];
+  return true;
+}
+// 届いた答え（koyomiru_invite_answers。読める・消せるのは作った人だけ＝RLS）。返すのは配列（新しい順）、読めなければ null
+function koyomiOsasoiAnswers(inviteId) {
+  var c = window.supabaseClient; if (!c || !inviteId) return Promise.resolve(null);
+  try {
+    return c.from('koyomiru_invite_answers').select('id, escaped, answers, note, created_at').eq('invite_id', inviteId).order('created_at', { ascending: false }).limit(50)
+      .then(function(r) { return r && !r.error && Array.isArray(r.data) ? r.data : null; }, function() { return null; });
+  } catch (e) { return Promise.resolve(null); }
+}
+function koyomiOsasoiAnswerDelete(answerId) {
+  var c = window.supabaseClient; if (!c || !answerId) return Promise.resolve(false);
+  try { return c.from('koyomiru_invite_answers').delete().eq('id', answerId).then(function(r) { return !!(r && !r.error); }, function() { return false; }); } catch (e) { return Promise.resolve(false); }
+}
+function koyomiOsasoiAnswersDeleteAll(inviteId) {
+  var c = window.supabaseClient; if (!c || !inviteId) return Promise.resolve(false);
+  try { return c.from('koyomiru_invite_answers').delete().eq('invite_id', inviteId).then(function(r) { return !!(r && !r.error); }, function() { return false; }); } catch (e) { return Promise.resolve(false); }
+}
+function _osAnswersHtml(id) {
+  var st = _koyomiOsasoi.answers[id]; if (!st || !st.open) return '';
+  var h = '<div class="os-ans">';
+  if (st.loading) return h + '<div class="os-ans-none">読んでいます…</div></div>';
+  if (st.list === null) return h + '<div class="os-ans-none">届いた答えを読めませんでした。少し待って、もう一度開いてください。</div></div>';
+  if (!st.list.length) return h + '<div class="os-ans-none">まだ届いた答えはありません。</div></div>';
+  st.list.forEach(function(a) {
+    var t = a.created_at ? new Date(a.created_at) : null, tl = t ? (t.getMonth() + 1) + '/' + t.getDate() + ' ' + ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) : '';
+    h += '<div class="os-ans-1"><div class="os-ans-h"><span>' + _osEsc(tl) + (a.escaped ? '　今回はパス' : '') + '</span>' +
+      '<button class="os-mini" data-os-act="adel" data-os-id="' + _osEsc(id) + '" data-os-aid="' + _osEsc(a.id) + '" aria-label="この答えを消す">🗑</button></div>';
+    (Array.isArray(a.answers) ? a.answers : []).forEach(function(x) { h += '<div class="os-ans-l">' + _osEsc(x && x.q) + '：<b>' + _osEsc(x && x.a) + '</b></div>'; });
+    if (a.note) h += '<div class="os-ans-n">ひとこと：' + _osEsc(a.note) + '</div>';
+    h += '</div>';
+  });
+  return h + '</div>';
+}
+function _osOpenAnswers(id) {
+  var st = _koyomiOsasoi.answers[id] || (_koyomiOsasoi.answers[id] = {});
+  if (st.open && !st.loading) { st.open = false; renderOsasoiView(); return Promise.resolve(); }
+  st.open = true; st.loading = true; renderOsasoiView();
+  return koyomiOsasoiAnswers(id).then(function(list) { st.loading = false; st.list = list; renderOsasoiView(); });
+}
 function koyomiOsasoiUrl(inv) {
   var o = (location.protocol === 'https:' || location.protocol === 'http:') ? location.origin : 'https://koyomiru.com';
   return o + '/osasoi/?t=' + encodeURIComponent(inv && inv.token || '');   // v0.99.611【権威】2026-12-24「このリンク、/osasoiとかにしなくていいの？」（前の /sasoi/ は転送）
@@ -10976,30 +11032,33 @@ function _osDateLabel(d, t) { var p = String(d || '').split('-').map(Number); if
 // 新しい下書き（ひな形の key か、空＝一から）
 function koyomiOsasoiNewDraft(key) {
   var tp = KOYOMI_OSASOI_TEMPLATES.filter(function(t) { return t.key === key; })[0];
-  return { id: null, title: tp ? tp.title : '', fromName: koyomiOsasoiDefaultName(),
+  return { id: null, title: tp ? tp.title : '', msg: '', fromName: koyomiOsasoiDefaultName(),
     questions: tp ? tp.questions.map(function(q, i) { return { id: 'q' + (i + 1), q: q[0], l: q[1], r: q[2] }; }) : [{ id: 'q1', q: '', l: '', r: '' }],
-    dates: [{ d: '', t: '' }], escape: KOYOMI_OSASOI_ESCAPE, minna: true };
+    dates: [{ d: '', t: '' }], minna: true };
 }
 function koyomiOsasoiEdit(id) {
   var cur = id ? koyomiOsasoiGet(id) : null;
-  _koyomiOsasoi.draft = cur ? JSON.parse(JSON.stringify({ id: cur.id, title: cur.title, fromName: cur.fromName, questions: cur.questions || [], dates: (cur.dates && cur.dates.length) ? cur.dates : [{ d: '', t: '' }], escape: cur.escape, minna: cur.minna !== false })) : koyomiOsasoiNewDraft('gohan');
+  _koyomiOsasoi.draft = cur ? JSON.parse(JSON.stringify({ id: cur.id, title: cur.title, msg: cur.msg || '', fromName: cur.fromName, questions: cur.questions || [], dates: (cur.dates && cur.dates.length) ? cur.dates : [{ d: '', t: '' }], minna: cur.minna !== false })) : koyomiOsasoiNewDraft('gohan');
   renderOsasoiView();
 }
 // 画面の入力を下書きへ写す（描き直しの前に呼ぶ）
 function _osReadDraft() {
   var dr = _koyomiOsasoi.draft, host = document.getElementById('osasoiView'); if (!dr || !host) return dr;
   var v = function(sel) { var e = host.querySelector(sel); return e ? e.value : ''; };
-  dr.title = v('[data-os-f="title"]'); dr.fromName = v('[data-os-f="fromName"]'); dr.escape = v('[data-os-f="escape"]');
+  dr.title = v('[data-os-f="title"]'); dr.msg = v('[data-os-f="msg"]'); dr.fromName = v('[data-os-f="fromName"]');
   var mc = host.querySelector('[data-os-f="minna"]'); if (mc) dr.minna = !!mc.checked;
-  dr.questions.forEach(function(q, i) { ['q', 'l', 'r'].forEach(function(k) { var e = host.querySelector('[data-os-qi="' + i + '"][data-os-qf="' + k + '"]'); if (e) q[k] = e.value; }); });
+  dr.questions.forEach(function(q, i) { ['q', 'l', 'r'].forEach(function(k) { var e = host.querySelector('[data-os-qi="' + i + '"][data-os-qf="' + k + '"]'); if (e) q[k] = e.value; });
+    var w = host.querySelector('[data-os-qi="' + i + '"][data-os-qf="when"]');
+    if (w) { var p = String(w.value || '').split('|'); if (p[0] && (p[1] === 'l' || p[1] === 'r')) q.when = { id: p[0], a: p[1] }; else delete q.when; } });
   dr.dates.forEach(function(d, i) { ['d', 't'].forEach(function(k) { var e = host.querySelector('[data-os-di="' + i + '"][data-os-df="' + k + '"]'); if (e) d[k] = e.value; }); });
   return dr;
 }
 function _osEditorHtml(dr) {
   var L = KOYOMI_OSASOI_LIMITS, h = '<div class="os-ed">';
   h += '<label>タイトル（相手がいちばん最初に見る一行）</label><input class="os-in" data-os-f="title" maxlength="' + L.title + '" value="' + _osEsc(dr.title) + '" placeholder="例：25日、ごはん行かない？">';
+  h += '<label>タイトルの下のひとこと（なくてもよい）</label><input class="os-in" data-os-f="msg" maxlength="' + L.msg + '" value="' + _osEsc(dr.msg || '') + '" placeholder="例：バイクでそっち行くよ、時間は合わせる">';
   h += '<label>あなたの呼び名（「〇〇さんからのおさそいカード」）</label><input class="os-in" data-os-f="fromName" maxlength="' + L.fromName + '" value="' + _osEsc(dr.fromName) + '" placeholder="例：きくモン">';
-  h += '<label>問いのカード（左右にはらって答える。' + L.questions + '枚まで）</label>';
+  h += '<label>問いのカード（左右にはらって、どちらかを選ぶ。' + L.questions + '枚まで）</label>';
   dr.questions.forEach(function(q, i) {
     h += '<div class="os-q"><div class="os-qh"><span>' + (i + 1) + '枚目</span>' +
       '<button class="os-mini" data-os-act="qup" data-os-i="' + i + '" aria-label="上へ"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
@@ -11007,7 +11066,8 @@ function _osEditorHtml(dr) {
       '<button class="os-mini" data-os-act="qdel" data-os-i="' + i + '" aria-label="この問いを消す">🗑</button></div>' +
       '<input class="os-in" data-os-qi="' + i + '" data-os-qf="q" maxlength="' + L.q + '" value="' + _osEsc(q.q) + '" placeholder="問い（例：ごはんの気分は？）">' +
       '<div class="os-lr"><input class="os-in" data-os-qi="' + i + '" data-os-qf="l" maxlength="' + L.side + '" value="' + _osEsc(q.l) + '" placeholder="← 左の答え">' +
-      '<input class="os-in" data-os-qi="' + i + '" data-os-qf="r" maxlength="' + L.side + '" value="' + _osEsc(q.r) + '" placeholder="右の答え →"></div></div>';
+      '<input class="os-in" data-os-qi="' + i + '" data-os-qf="r" maxlength="' + L.side + '" value="' + _osEsc(q.r) + '" placeholder="右の答え →"></div>' +
+      _osWhenSelect(dr.questions, i) + '</div>';
   });
   if (dr.questions.length < L.questions) h += '<button class="os-btn" data-os-act="qadd">＋ 問いを足す</button>';
   h += '<label>候補日（○×△で答えてもらう。' + L.dates + 'つまで）</label>';
@@ -11016,11 +11076,20 @@ function _osEditorHtml(dr) {
       '<button class="os-mini" data-os-act="ddel" data-os-i="' + i + '" aria-label="この候補日を消す">🗑</button></div>';
   });
   if (dr.dates.length < L.dates) h += '<button class="os-btn" data-os-act="dadd">＋ 候補日を足す</button>';
-  h += '<label>逃げ道のカード（左にはらうと「今回はパス」）</label><input class="os-in" data-os-f="escape" maxlength="' + L.escape + '" value="' + _osEsc(dr.escape) + '">';
   h += '<label class="os-chk"><input type="checkbox" data-os-f="minna"' + (dr.minna !== false ? ' checked' : '') + '>答えたあとに「みんなのこたえ」（うさっぴーたちが全員「参加する」）を出す</label>';
   h += '<div class="os-foot"><button class="os-btn" data-os-act="cancel">やめる</button><button class="os-btn os-pri" data-os-act="save">保存する</button></div>';
-  h += '<div class="os-note">問いと左右の答えがそろったカードだけが相手に出ます。相手は最後に「行ってみたい？」のカードで、断ることもできます。</div>';
+  h += '<div class="os-note">問いと左右の答えがそろったカードだけが相手に出ます。「出すとき」を決めると、前のカードの答えで次のカードが分かれます。相手は最後にひとことを書いて、答えを届けます（「今回はパス」も最後にだけ選べます）。</div>';
   return h + '</div>';
+}
+// 分かれ道：この問いを出すとき（前の問いで、どちらを選んだときか）
+function _osWhenSelect(qs, i) {
+  if (i === 0) return '';
+  var q = qs[i], cur = q.when ? q.when.id + '|' + q.when.a : '', h = '<div class="os-when"><span>出すとき</span><select class="os-in" data-os-qi="' + i + '" data-os-qf="when"><option value="">いつも出す</option>', found = !cur;
+  for (var j = 0; j < i; j++) {
+    var p = qs[j]; if (!p || !p.id) continue;
+    ['l', 'r'].forEach(function(a) { var v = p.id + '|' + a, lab = (j + 1) + '枚目で「' + (_osClip(p[a], 14) || (a === 'l' ? '左' : '右')) + '」のとき'; if (v === cur) found = true; h += '<option value="' + _osEsc(v) + '"' + (v === cur ? ' selected' : '') + '>' + _osEsc(lab) + '</option>'; });
+  }
+  return h + '</select></div>' + (found ? '' : '<div class="os-note">前のカードの並びが変わったので、「いつも出す」に戻りました。</div>');
 }
 function _osListHtml(list) {
   var h = '';
@@ -11033,10 +11102,11 @@ function _osListHtml(list) {
       (exp ? '<br>リンクは ' + (exp.getMonth() + 1) + '/' + exp.getDate() + ' まで' + (past ? '（期限切れ。直して保存すると開けるようになります）' : '') : '') + '</div>' +
       '<div class="os-acts"><button class="os-btn os-pri" data-os-act="copy" data-os-id="' + _osEsc(inv.id) + '">リンクをコピー</button>' +
       '<button class="os-btn" data-os-act="share" data-os-id="' + _osEsc(inv.id) + '">送る</button>' +
+      '<button class="os-btn" data-os-act="answers" data-os-id="' + _osEsc(inv.id) + '">届いた答え</button>' +
       '<button class="os-btn" data-os-act="preview" data-os-id="' + _osEsc(inv.id) + '">見てみる</button>' +
       '<button class="os-btn" data-os-act="edit" data-os-id="' + _osEsc(inv.id) + '">直す</button>' +
       '<button class="os-btn os-danger" data-os-act="del" data-os-id="' + _osEsc(inv.id) + '">消す</button></div>' +
-      '<div class="os-status" data-os-status="' + _osEsc(inv.id) + '">' + _osEsc(_koyomiOsasoi.status[inv.id] || '') + '</div></div>';
+      '<div class="os-status" data-os-status="' + _osEsc(inv.id) + '">' + _osEsc(_koyomiOsasoi.status[inv.id] || '') + '</div>' + _osAnswersHtml(inv.id) + '</div>';
   });
   return h;
 }
@@ -11050,7 +11120,7 @@ function renderOsasoiView() {
     h += '<div class="os-lead">' + (dr.id ? 'カードを直します。送ったリンクはそのままで、新しい中身が出ます。' : '相手はリンクを開いて、うさっぴーのカードを左右にはらって答えます。ログインはいりません。') + '</div>';
     h += _osEditorHtml(dr);
   } else {
-    h += '<div class="os-lead">うさっぴーのカードで、相手の気分と都合を聞けます。相手はリンクを開いて左右にはらうだけ。最後に「今回はパス」も選べます。</div>';
+    h += '<div class="os-lead">うさっぴーのカードで、相手の気分と都合を聞けます。相手はリンクを開いて左右にはらって選ぶだけ。答えは「届いた答え」で、あなただけが見られます。</div>';
     if (!window._cloudIsLoggedIn && !window._isTesting) h += '<div class="os-warn">おさそいカードは、ログインすると作れます。リンクで相手に届けるため、クラウドに置きます。</div>';
     h += '<div class="os-new">';
     KOYOMI_OSASOI_TEMPLATES.forEach(function(t) { h += '<button class="os-btn os-pri" data-os-act="newtp" data-os-key="' + t.key + '">＋ ' + _osEsc(t.name) + '（ひな形）</button>'; });
@@ -11072,10 +11142,21 @@ function _osOnClick(ev) {
   if (act === 'edit') { koyomiOsasoiEdit(id); return; }
   if (act === 'del') {
     var cur = koyomiOsasoiGet(id); if (!cur) return;
-    if (!window._isTesting && !confirm('「' + cur.title + '」を消しますか？\n送ったリンクも開けなくなります。')) return;
+    if (!window._isTesting && !confirm('「' + cur.title + '」を消しますか？\n送ったリンクも開けなくなり、届いた答えも消えます。')) return;
     koyomiOsasoiDelete(id); renderOsasoiView(); return;
   }
   if (act === 'share') { koyomiOsasoiShare(id); return; }
+  if (act === 'answers') { _osOpenAnswers(id); return; }
+  if (act === 'adel') {
+    var aid = b.getAttribute('data-os-aid'), st = _koyomiOsasoi.answers[id];
+    if (!aid || !st) return;
+    if (!window._isTesting && !confirm('この答えを消しますか？（もとに戻せません）')) return;
+    return koyomiOsasoiAnswerDelete(aid).then(function(ok) {
+      if (ok && Array.isArray(st.list)) st.list = st.list.filter(function(a) { return a.id !== aid; });
+      else if (!ok) _koyomiOsasoi.status[id] = '答えを消せませんでした。少し待って、もう一度押してください。';
+      renderOsasoiView();
+    });
+  }
   if (act === 'copy') { koyomiOsasoiShare(id, 'copy'); return; }   // v0.99.611【権威】2026-12-24「リンクだして、やってもらえれば、あいてもたのしめる。つまり、はれるようのりんく」
   if (act === 'preview') { var p = koyomiOsasoiGet(id); if (p) { try { window.open(koyomiOsasoiUrl(p), '_blank', 'noopener'); } catch (e) {} } return; }
   if (!dr) return;
@@ -120432,14 +120513,19 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          if (!_tp912 || _tp912.questions.length !== 5) _x912.push('ごはんのひな形が5問でない');
          KOYOMI_OSASOI_TEMPLATES.forEach(function(t) { [t.name, t.title].concat.apply([t.name, t.title], t.questions).forEach(function(w) {
            if (!w) _x912.push('ひな形に空の言葉'); if (/誘|今日だけ|残りわずか|みんな行く|来ないと/.test(w)) _x912.push('ひな形の言葉：' + w); }); });
-         if (/誘/.test(KOYOMI_OSASOI_ESCAPE)) _x912.push('逃げ道の言葉に漢字');
-         // 整える（純粋）：そろわない問いは落とす・8枚まで・候補日は日付があるものだけ・逃げ道は空なら決まりの言葉
+         // 整える（純粋）：そろわない問いは落とす・8枚まで・候補日は日付があるものだけ
          var _qs = []; for (var _i = 0; _i < 10; _i++) _qs.push({ q: '問い' + _i, l: '左', r: '右' });
          _qs.push({ q: '右が無い', l: '左', r: ' ' });
-         var _n912 = koyomiOsasoiNormalize({ title: '  あ  い ', questions: [{ q: '', l: 'a', r: 'b' }].concat(_qs), dates: [{ d: '2001-01-05', t: '19:30' }, { d: '', t: '10:00' }, { d: 'x', t: '' }, { d: '2001-01-06', t: '7時' }], escape: '' });
+         var _n912 = koyomiOsasoiNormalize({ title: '  あ  い ', questions: [{ q: '', l: 'a', r: 'b' }].concat(_qs), dates: [{ d: '2001-01-05', t: '19:30' }, { d: '', t: '10:00' }, { d: 'x', t: '' }, { d: '2001-01-06', t: '7時' }], escape: 'x' });
          if (_n912.title !== 'あ い' || _n912.questions.length !== 8 || _n912.questions[0].q !== '問い0') _x912.push('問いの整え方');
          if (_n912.dates.length !== 2 || _n912.dates[1].t !== '' || _n912.dates[0].t !== '19:30') _x912.push('候補日の整え方：' + JSON.stringify(_n912.dates));
-         if (_n912.escape !== KOYOMI_OSASOI_ESCAPE || _n912.minna !== true) _x912.push('逃げ道・みんなバーの初期');
+         if ('escape' in _n912 || _n912.minna !== true) _x912.push('逃げ道が残る・みんなバーの初期');
+         // v0.99.614 分かれ道（when）：前の問いを指すものだけ残す（後ろ・無い問い・a が l/r 以外は落とす）
+         var _w912 = koyomiOsasoiNormalize({ title: 't', msg: ' 一言 ', questions: [
+           { id: 'a', q: 'A', l: 'x', r: 'y', when: { id: 'b', a: 'r' } }, { id: 'b', q: 'B', l: 'x', r: 'y', when: { id: 'a', a: 'l' } },
+           { id: 'c', q: 'C', l: 'x', r: 'y', when: { id: 'zz', a: 'r' } }, { id: 'd', q: 'D', l: 'x', r: 'y', when: { id: 'a', a: 'm' } }] });
+         if (_w912.questions[0].when || !_w912.questions[1].when || _w912.questions[1].when.a !== 'l' || _w912.questions[2].when || _w912.questions[3].when) _x912.push('分かれ道の整え方：' + JSON.stringify(_w912.questions));
+         if (_w912.msg !== '一言') _x912.push('タイトルの下のひとこと');
          // 期限：最後の候補日の2日後の0時／候補日が無ければ30日後／いつでも今から1日は開ける
          var _now = new Date(2001, 0, 1, 12);
          if (koyomiOsasoiExpires([{ d: '2001-01-05' }, { d: '2001-01-10' }], _now) !== new Date(2001, 0, 12).toISOString()) _x912.push('期限（最後の候補日）');
@@ -120465,6 +120551,15 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          if (!_v912.querySelector('[data-os-id="' + _inv.id + '"]')) _x912.push('一覧のカードが無い');
          if (!_v912.querySelector('[data-os-act="copy"][data-os-id="' + _inv.id + '"]')) _x912.push('リンクをコピーのボタンが無い');
          if (koyomiOsasoiShareText({ fromName: 'きくモン' }).indexOf('きくモンさんからのおさそいカード') !== 0) _x912.push('貼る文に名前が無い');
+         // 届いた答え（v0.99.614）：中の文字は逃がす・パスと別の日・ひとことが出る
+         if (!_v912.querySelector('[data-os-act="answers"][data-os-id="' + _inv.id + '"]')) _x912.push('届いた答えのボタンが無い');
+         _koyomiOsasoi.answers[_inv.id] = { open: true, list: [{ id: 'a1', escaped: false, created_at: '2099-01-01T10:05:00Z', answers: [{ q: '焼肉？', a: '<img src=y onerror=1>' }, { q: '別の日なら', a: '1月の土曜' }], note: '<b>楽しみ</b>' }, { id: 'a2', escaped: true, answers: [], note: null }] };
+         renderOsasoiView();
+         var _ab912 = _v912.querySelector('[data-os-id="' + _inv.id + '"] .os-ans');
+         if (!_ab912 || _ab912.querySelectorAll('.os-ans-1').length !== 2 || _ab912.querySelector('img') || _ab912.textContent.indexOf('<b>楽しみ</b>') === -1 || _ab912.textContent.indexOf('別の日なら：1月の土曜') === -1 || _ab912.textContent.indexOf('今回はパス') === -1 || _ab912.querySelectorAll('[data-os-act="adel"]').length !== 2) _x912.push('届いた答えの出し方');
+         _koyomiOsasoi.answers[_inv.id] = { open: true, list: [] }; renderOsasoiView();
+         if ((_v912.querySelector('[data-os-id="' + _inv.id + '"] .os-ans') || {}).textContent !== 'まだ届いた答えはありません。') _x912.push('答えが無いときの文');
+         delete _koyomiOsasoi.answers[_inv.id]; renderOsasoiView();
          if (_v912.querySelector('img[src="x"]')) _x912.push('タイトルの文字が逃げていない');
          if (/誘/.test(_v912.textContent)) _x912.push('画面に漢字の「誘」');
          // ひな形から作る画面：5問が並び、足す・消す・並べ替えができる
@@ -120479,12 +120574,18 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          _v912.querySelector('[data-os-act="dadd"]').click();
          if (_v912.querySelectorAll('[data-os-df="d"]').length !== 2) _x912.push('候補日を足す');
          if (/誘/.test(_v912.textContent)) _x912.push('作る画面に漢字の「誘」');
+         if (_v912.querySelector('[data-os-f="escape"]')) _x912.push('逃げ道の欄が残る');
+         // 分かれ道：2枚目に「1枚目で〇〇のとき」を選んで保存すると when が残る
+         var _ws912 = _v912.querySelector('[data-os-qi="1"][data-os-qf="when"]');
+         if (!_ws912 || _ws912.options.length !== 3 || _v912.querySelector('[data-os-qi="0"][data-os-qf="when"]')) _x912.push('出すときの選び方');
+         else _ws912.value = _ws912.options[2].value;
          _v912.querySelector('[data-os-f="title"]').value = 'st912ひな形';
          _v912.querySelector('[data-os-di="0"][data-os-df="d"]').value = '2099-02-03';
          var _len = koyomiOsasoiList().length;
          _v912.querySelector('[data-os-act="save"]').click();
          var _nw = koyomiOsasoiList().filter(function(t) { return t.title === 'st912ひな形'; })[0];
          if (_nw) _ids912.push(_nw.id);
+         if (_nw && !(_nw.questions[1].when && _nw.questions[1].when.id === _nw.questions[0].id && _nw.questions[1].when.a === 'r')) _x912.push('出すときが保存されない：' + JSON.stringify(_nw.questions[1]));
          if (!_nw || koyomiOsasoiList().length !== _len + 1 || _nw.questions.length !== 5 || _nw.questions[0].q !== _q1 || _nw.dates.length !== 1) _x912.push('画面から保存した1枚：' + JSON.stringify(_nw && { q: _nw.questions.length, d: _nw.dates }));
          if (_koyomiOsasoi.draft) _x912.push('保存しても作る画面が閉じない');
          // 消す
@@ -120496,7 +120597,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          _koyomiOsasoi.draft = _dr912;
          try { switchView('monthly'); } catch (eSv912) {}
        }
-       _x912.length === 0 ? ok('ST-912: おさそいカード（ナビタブは献立の右、ひな形5問、作る・直す・消す・並べ替え、合言葉と期限、月間に混ざらない、画面は「おさそい」）')
+       _x912.length === 0 ? ok('ST-912: おさそいカード（ナビタブは献立の右、ひな形5問、作る・直す・消す・並べ替え、分かれ道、届いた答え、合言葉と期限、月間に混ざらない、画面は「おさそい」）')
          : ng('ST-912: おさそいカード', _x912.join(' / '));
      } catch (e) { ng('ST-912: 例外', e.message); }
      // ===== APAG LAUNCH SEQUENCE =====
