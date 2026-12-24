@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.603 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.604 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.603';
+    const APP_VERSION = 'v0.99.604';
   const APP_LAST_UPDATED = '2026-12-24'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -70396,21 +70396,110 @@ window._koyomiInvestDetail = _koyomiInvestDetail;
 
 // ===== v0.99.422: 💹 きくモン指数（毎朝の記録を読むだけ） =====
 // 【権威】2026-12-13 きくモンさん「毎日通知してもいい…毎日にしよっか」「値動きも見たい」「大体その方向でいい」「とりあえず作ってもらいたい」
-//   指数の中身の正は台帳（長期の判断）。毎朝7時半にサーバー（notify-send op=daily）が値段を取り、koyomiru_invest_daily に1行書いて通知する
+//   指数の中身の正は台帳（長期の判断）。毎朝6時（v0.99.604〜、前は7時半）にサーバー（notify-send op=daily）が値段を取り、koyomiru_invest_daily に1行書いて通知する
 //   画面は読むだけ。AIは使わない。買えなかった日は記録も表示もしない（責めない）
 function _koyomiInvestDailyFetch() {
   if (!window.supabaseClient || window._smokeTestRunning || window._isTesting) return Promise.resolve(null);
-  return window.supabaseClient.from('koyomiru_invest_daily').select('day,level,change_pct,members,pick_code,pick_name,priced,engine,fintech')   // v0.99.568: engine＝きくモンエンジン／v0.99.575: fintech＝きくモンフィンテックの点検
+  return window.supabaseClient.from('koyomiru_invest_daily').select('day,level,change_pct,members,pick_code,pick_name,priced,engine,fintech,review')   // v0.99.568: engine＝きくモンエンジン／v0.99.575: fintech＝きくモンフィンテックの点検
    
     .order('day', { ascending: false }).limit(60)
     .then(function(r) { return (r && !r.error && Array.isArray(r.data)) ? r.data : null; }, function() { return null; });
 }
+// ===== v0.99.604: 💹 朝の窓（管理者だけ、その日はじめて開いたとき1回） =====
+// 【権威】2026-12-24 きくモンさん（メイン経由）「管理者だけだよ…アプリを開いたらさ、通知を見せるようにしろよ…今日どうでしたってさ、通知じゃなくてさ、窓が出るんだよ。昨日のタスクの振り返りとか」「投資も進めて」
+//   中身は今朝の記録（koyomiru_invest_daily の今日の行）。開いた印と「昨日の投資、どうやった？」の答えは同じ行の review（クラウド・本人だけ、koyomiru_invest_review）
+//   端末には何も持たない。今朝の行がまだ無い（6時より前など）ときは出さず、印も付けない
+function koyomiInvestMorningHtml(d, esc) {
+  var lvTxt = d && d.level != null ? Number(d.level).toFixed(1) : '—', chg = d ? d.change_pct : null;
+  var eg = d && d.engine && Array.isArray(d.engine.items) ? d.engine : null;
+  var h = '<div data-im-index style="display:flex;align-items:baseline;gap:10px;"><span style="font-size:0.85em;color:#5f6f52;">🧭 きくモン指数</span><span data-im-level style="font-size:1.5em;font-weight:800;color:#2f4a22;">' + lvTxt + '</span>' +
+    '<span style="font-weight:700;color:' + (chg == null ? '#7a8a6a' : chg >= 0 ? '#2f6b2f' : '#b3261e') + ';">' + (chg == null ? '' : (chg === 0 ? '±0.0%' : _koyomiInvestPct(chg))) + '</span></div>';
+  if (d && d.pick_name) h += '<div style="font-size:0.85em;margin-top:2px;">🪙 今日の100円：' + esc(d.pick_name) + '</div>';
+  if (eg) {
+    var st = eg.hot && eg.combo ? ['hot', '🔥 熱あり：' + eg.combo, '#fde8e4', '#8a2416'] : eg.watchCombo ? ['watch', '⚠ 注意：' + eg.watchCombo, '#fff1d6', '#7a4a00'] : ['calm', '🌿 平熱：注意や熱ありの数字はありません', '#eef5e8', '#2f6b2f'];
+    h += '<div data-im-heat="' + st[0] + '" style="margin-top:8px;padding:7px 10px;border-radius:10px;background:' + st[2] + ';color:' + st[3] + ';font-weight:800;font-size:0.9em;">' + esc(st[1]) + '</div>';
+    var byKey = {}; eg.items.forEach(function(x) { if (x && x.key) byKey[x.key] = x; });
+    h += '<div data-im-items style="margin-top:6px;font-size:0.85em;">' + KOYOMI_ENGINE_ITEMS.map(function(it) {
+      var x = byKey[it.key], f = _koyomiEngineFmt(x), l = _koyomiEngineLevel(x);
+      var mark = x && x.untrusted ? '<span style="color:#7a6a50;">古い値</span>' : l.level === 'hot' ? '<span style="color:#b3261e;font-weight:800;">🔥熱' + (l.dir === 'up' ? '↑' : '↓') + '</span>' :
+        l.level === 'watch' ? '<span style="color:#b06a00;font-weight:800;">⚠注意' + (l.dir === 'up' ? '↑' : '↓') + '</span>' : '<span style="color:#9a8f7a;">普段どおり</span>';
+      return '<div data-im-item="' + it.key + '" style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px dashed #ecd9bf;"><span>' + esc(it.label) + '</span><span style="white-space:nowrap;"><b>' + esc(f.v) + '</b>' + (f.c ? ' <span style="color:#7a6a50;">' + esc(f.c) + '</span>' : '') + '　' + mark + '</span></div>';
+    }).join('') + '</div>';
+  } else h += '<div style="font-size:0.82em;color:#8a7a5a;margin-top:6px;">今朝の5つの数字はまだ取れていません</div>';
+  if (d && d.fintech && d.fintech.health && typeof koyomiFintechLine === 'function') h += '<div data-im-fintech style="font-size:0.78em;color:#6a7a5a;margin-top:4px;">🛠 きくモンフィンテック：' + esc(koyomiFintechLine(d.fintech.health)) + '</div>';
+  return h;
+}
+window.koyomiInvestMorningHtml = koyomiInvestMorningHtml;
+function koyomiInvestMorningMaybe(opt) {
+  opt = opt || {};
+  if (!opt.test && (window._smokeTestRunning || window._isTesting || window._viewOnlyBackup)) return Promise.resolve(false);
+  var uid = window._cloudUserId || null;
+  if (!window.supabaseClient || !uid) return Promise.resolve(false);
+  var today = opt.today || getLocalDateStr(new Date());
+  if (window._koyomiInvestMorningDay === today) return Promise.resolve(false);   // 同じ起動の中で2回聞かない（印の正はクラウドの review）
+  window._koyomiInvestMorningDay = today;
+  var admin = (typeof _koyomiruAdminNow === 'function' && _koyomiruAdminNow()) ? Promise.resolve(true) : (typeof koyomiruRefreshAdmin === 'function' ? koyomiruRefreshAdmin() : Promise.resolve(false));
+  return admin.then(function(isAdmin) {
+    if (!isAdmin || window._cloudUserId !== uid) return false;
+    return window.supabaseClient.from('koyomiru_invest_daily').select('day,level,change_pct,pick_name,engine,fintech,review').eq('day', today).maybeSingle().then(function(r) {
+      var d = r && !r.error ? r.data : null;
+      if (!d) { window._koyomiInvestMorningDay = null; return false; }   // 今朝の行がまだ無い：あとで開いたときに出す
+      if (d.review && d.review.seen_at) return false;
+      var show = function() {
+        if (document.getElementById('koyomiMorningOverlay')) { setTimeout(show, 1500); return; }   // きのうの予定の窓が閉じてから
+        try { window.supabaseClient.rpc('koyomiru_invest_review', { p_day: today, p_text: null }); } catch (eR) {}
+        openKoyomiInvestMorning(d, today);
+      };
+      if (typeof whenStartupClear === 'function') whenStartupClear(show); else show();
+      return true;
+    }, function() { window._koyomiInvestMorningDay = null; return false; });
+  });
+}
+window.koyomiInvestMorningMaybe = koyomiInvestMorningMaybe;
+function openKoyomiInvestMorning(d, today, opt) {
+  opt = opt || {};
+  var old = document.getElementById('koyomiInvestMorningOverlay'); if (old) old.remove();
+  var esc = function(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function(ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); };
+  var ov = document.createElement('div');
+  ov.id = 'koyomiInvestMorningOverlay';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box;';
+  var btn = 'min-height:38px;border-radius:9px;font-size:0.88em;font-weight:700;cursor:pointer;font-family:inherit;padding:0 14px;';
+  ov.innerHTML = '<div role="dialog" style="background:#fffdf8;border-radius:18px;width:100%;max-width:440px;max-height:calc(100dvh - 28px);overflow-y:auto;padding:18px;box-sizing:border-box;color:#3d3326;">' +
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><div style="font-weight:800;font-size:1.05em;">💹 おはようございます。今朝のきくモン指数です</div>' +
+    '<button type="button" data-im-close aria-label="閉じる" style="border:none;background:none;font-size:1.3em;color:#999;cursor:pointer;">×</button></div>' +
+    '<div style="font-size:0.78em;color:#8a7f6a;margin:2px 0 8px;">この窓は管理者だけに出ます</div>' + koyomiInvestMorningHtml(d, esc) +
+    '<div style="margin-top:12px;font-weight:800;">昨日の投資、どうやった？</div>' +
+    '<textarea data-im-text maxlength="2000" rows="3" placeholder="買った・見送った・気づいたことなど" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #d9cdb4;border-radius:10px;padding:8px;font-size:16px;font-family:inherit;resize:vertical;">' + esc((d.review && d.review.text) || '') + '</textarea>' +
+    '<div data-im-res style="display:none;font-size:0.85em;color:#4f7a3a;margin-top:4px;"></div>' +
+    '<div style="display:flex;gap:8px;margin-top:8px;"><button type="button" data-im-save style="' + btn + 'flex:1;border:none;background:#4f7a3a;color:#fff;">記録する</button>' +
+    '<button type="button" data-im-open style="' + btn + 'border:1px solid #d9cdb4;background:#fff;color:#6b5f4a;">💹 投資の画面へ</button></div>' +
+    '<div style="text-align:center;margin-top:10px;"><button type="button" data-im-close style="border:none;background:none;color:#9a8f7a;font-size:0.85em;text-decoration:underline;cursor:pointer;font-family:inherit;">あとで（今日はもう出しません）</button></div></div>';
+  ov.addEventListener('click', function(e) {
+    if (e.target === ov) { ov.remove(); return; }
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-im-close')) { ov.remove(); return; }
+    if (b.hasAttribute('data-im-open')) { ov.remove(); if (typeof openKoyomiInvest === 'function') openKoyomiInvest(); return; }
+    if (b.hasAttribute('data-im-save')) {
+      var txt = String(ov.querySelector('[data-im-text]').value || '').trim(), res = ov.querySelector('[data-im-res]');
+      if (!txt) { res.style.color = '#a3462a'; res.textContent = 'ひとことでも書くと記録できます'; res.style.display = 'block'; return; }
+      var saver = opt.save || function(t) { return window.supabaseClient.rpc('koyomiru_invest_review', { p_day: today, p_text: t }); };
+      b.disabled = true; b.textContent = '記録しています…';
+      Promise.resolve(saver(txt)).then(function(r) {
+        if (r && r.error) throw new Error(r.error.message || 'save');
+        ov.remove(); if (typeof showToast === 'function') showToast('💹 昨日の投資を記録しました', { type: 'success' });
+      }).catch(function() { b.disabled = false; b.textContent = '記録する'; res.style.color = '#a3462a'; res.textContent = '記録できませんでした。通信を確かめてもう一度押してください'; res.style.display = 'block'; });
+    }
+  });
+  document.body.appendChild(ov);
+  return ov;
+}
+window.openKoyomiInvestMorning = openKoyomiInvestMorning;
 function _koyomiInvestPct(v) { return (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%'; }
 function koyomiInvestIndexHtml(days, esc) {
   if (!Array.isArray(days)) return '';   // 読めなかったときは出さない（台帳はそのまま見られる）
   var box = 'margin-top:12px;padding:12px;border-radius:12px;background:#eef5e8;';
   if (!days.length) return '<div data-iv-index style="' + box + '"><div style="font-weight:800;color:#2f6b2f;">🧭 きくモン指数</div>' +
-    '<div style="font-size:0.82em;color:#5f6f52;margin-top:4px;">毎朝7時半に、長期の候補の値動きと「今日の100円」を通知します。最初の通知のあと、ここに出ます</div></div>';
+    '<div style="font-size:0.82em;color:#5f6f52;margin-top:4px;">毎朝6時に、長期の候補の値動きと「今日の100円」を通知します。最初の通知のあと、ここに出ます</div></div>';
   var d = days[0], md = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.day || '');
   var when = md ? (+md[2]) + '月' + (+md[3]) + '日' : esc(d.day);
   var h = '<div data-iv-index style="' + box + '">' +
@@ -70431,6 +70520,7 @@ function koyomiInvestIndexHtml(days, esc) {
   }
   if (d.pick_name) h += '<div data-iv-pick style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff;font-weight:700;color:#3d3326;">🪙 今日の100円：' + esc(d.pick_name) + '</div>' +
     '<div style="font-size:0.75em;color:#7a8a6a;margin-top:3px;">買えない日があっても、そのままで大丈夫です</div>';
+  if (d.review && d.review.text) h += '<div data-iv-review style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fff;font-size:0.85em;color:#3d3326;">📝 昨日の投資（今朝の記録）：' + esc(d.review.text) + '</div>';   // v0.99.604: 朝の窓の答え
   var mem = Array.isArray(d.members) ? d.members.slice() : [];
   if (d.level != null && mem.length) {
     mem.sort(function(a, b) { return (b.chg_pct == null ? -1e9 : b.chg_pct) - (a.chg_pct == null ? -1e9 : a.chg_pct); });
@@ -70691,7 +70781,7 @@ function koyomiEngineHtml(days, esc) {
   var md = /^(\d{4})-(\d{2})-(\d{2})$/.exec(egDay);
   h += '<div style="margin-top:10px;display:flex;justify-content:space-between;gap:8px;"><span style="font-weight:700;font-size:0.9em;color:#5a3410;">毎朝の5つ</span>' +
     (eg ? '<span style="' + sm + '">' + (md ? (+md[2]) + '月' + (+md[3]) + '日の朝の記録' : '') + '</span>' : '') + '</div>';
-  if (!eg) h += '<div data-iv-engine-wait style="font-size:0.82em;color:#8a7a5a;margin-top:4px;">毎朝7時半の記録といっしょに、ここに5つの数字が出ます</div>';
+  if (!eg) h += '<div data-iv-engine-wait style="font-size:0.82em;color:#8a7a5a;margin-top:4px;">毎朝6時の記録といっしょに、ここに5つの数字が出ます</div>';
   else {
     h += '<div data-iv-engine-items style="margin-top:4px;font-size:0.85em;">' + KOYOMI_ENGINE_ITEMS.map(function(d) {
       var it = byKey[d.key] || { key: d.key, missing: true }, f = _koyomiEngineFmt(it);
@@ -70798,7 +70888,7 @@ function koyomiAnswerHtml(rows, esc) {
     '<summary style="cursor:pointer;font-weight:800;color:#3d3326;">🧾 答え合わせ台帳 <span style="font-weight:400;font-size:0.8em;color:#8a7f6a;">' + list.length + '件</span></summary>' +
     '<div style="font-size:0.78em;color:#6b5f4a;margin-top:4px;line-height:1.6;">判断した日の朝のきくモンエンジンと、1か月後・3か月後の値段（円）を並べます。良し悪しの判定はしません</div>' +
     sumHtml +
-    (nextDue ? '<div data-iv-answer-next style="font-size:0.78em;color:#7a5a1e;margin-top:4px;">📅 1か月後の値段は ' + _koyomiAnswerMd(nextDue) + ' から順に入ります（毎朝7時半）</div>' : '') +
+    (nextDue ? '<div data-iv-answer-next style="font-size:0.78em;color:#7a5a1e;margin-top:4px;">📅 1か月後の値段は ' + _koyomiAnswerMd(nextDue) + ' から順に入ります（毎朝6時）</div>' : '') +
     (noPrice ? '<div data-iv-answer-noprice style="font-size:0.75em;color:#9a8f7a;margin-top:2px;">東証の銘柄（' + noPrice + '件）は値段を取れないため、その日の朝のエンジンだけ残しています</div>' : '') +
     '<div style="margin-top:6px;">' + list.map(rowHtml).join('') + '</div>' +
   '</details>';
@@ -78079,6 +78169,7 @@ async function unifiedPullTasks() {
     // 不具合調査用に、記録だけは上の_syncLog／_dbgLogに残している。
   }
   try { if (typeof koyomiMorningCheckMaybe === 'function') koyomiMorningCheckMaybe(); } catch (eMc) {}   // v0.99.118: 同期が済んでから、朝の確認（1日1回）
+  try { if (typeof koyomiInvestMorningMaybe === 'function') koyomiInvestMorningMaybe(); } catch (eIm) {}   // v0.99.604: 管理者だけ、今朝のきくモン指数の窓（1日1回）
   try { if (typeof koyomiRitualNoteToJournal === 'function') koyomiRitualNoteToJournal(); } catch (eRn) {}   // v0.99.565: 前の ritualNote を日誌の一行へ（同じ番号のまま）
   try { if (typeof koyomiRitualMigrate === 'function') koyomiRitualMigrate(); } catch (eRm) {}   // v0.99.558: 同期が済んでから、端末に残る風だよりの一言（この15日でしたいこと・ありがとう）をクラウドへ
   return r;
@@ -115057,7 +115148,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          window._koyomiruIsAdmin = true;
          openKoyomiInvest({ rows: [], daily: [] });
          _ov830 = document.getElementById('koyomiInvestOverlay');
-         if (!_ov830 || !_ov830.querySelector('[data-iv-index]') || !/毎朝7時半/.test(_ov830.querySelector('[data-iv-index]').textContent)) _x830.push('空');
+         if (!_ov830 || !_ov830.querySelector('[data-iv-index]') || !/毎朝6時/.test(_ov830.querySelector('[data-iv-index]').textContent)) _x830.push('空');
          openKoyomiInvest({ rows: [], daily: [
            { day: '2026-12-15', level: 103.33, change_pct: 3.33, pick_code: '2802', pick_name: 'テスト<script>味', priced: true,
              members: [{ key: 'JP:4063', code: '4063', name: 'テスト化学', market: 'JP', chg_pct: -1.2 }, { key: 'US:V', code: 'V', name: 'テストカード', market: 'US', chg_pct: 2.5 }, { key: 'JP:2802', code: '2802', name: 'テスト味', market: 'JP', chg_pct: null }] },
@@ -119204,6 +119295,41 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _x907.length === 0 ? ok('ST-907: 🍱 献立のナビタブ（投資の隣）・給食表（1日4マス・仮の印・目安の合計・行事食のお手本）・日付のシートのその日のごはん・予定には混ぜない')
          : ng('ST-907: 献立', _x907.join(' / '));
      } catch (e) { ng('ST-907: 例外', e.message); }
+     // ===== ST-909: 💹 朝の窓（管理者だけ、今朝のきくモン指数と「昨日の投資、どうやった？」）（v0.99.604） =====
+     // 【権威】2026-12-24 きくモンさん（メイン経由）「管理者だけだよ…アプリを開いたらさ、通知を見せるようにしろよ…窓が出るんだよ」「投資も進めて」
+     try {
+       var _x909 = [], _saved909 = null, _ov909;
+       try {
+         var _d909 = { day: '2026-12-24', level: 102.87, change_pct: 0.32, pick_name: '東京海上ホールディングス',
+           engine: { state: 'watch', watch: true, watchCombo: '恐怖指数↑（20超）', items: [ { key: 'usdjpy', value: 157.2, chg: -0.1 }, { key: 'volume', value: 5e7, chg: 0.9 },
+             { key: 'gold', value: 331, chg: 0.2, untrusted: 'stale' }, { key: 'us10y', value: 5.0, chg: 0.01 }, { key: 'vix', value: 21, chg: 3, level: 'watch', dir: 'up' } ] },
+           fintech: { health: { engine: { asOf: '2026-12-23', stale: [], missing: [], suspect: [] }, prices: { stale: [] }, ledger: { stale: [] }, problems: 0 } } };
+         _ov909 = openKoyomiInvestMorning(_d909, '2026-12-24', { save: function(t) { _saved909 = t; return Promise.resolve({ data: { text: t } }); } });
+         if (!_ov909 || !document.getElementById('koyomiInvestMorningOverlay')) _x909.push('窓なし');
+         else {
+           if (!/102\.9/.test(_ov909.querySelector('[data-im-level]').textContent)) _x909.push('指数');
+           var _h909 = _ov909.querySelector('[data-im-heat]');
+           if (!_h909 || _h909.getAttribute('data-im-heat') !== 'watch' || !/注意：恐怖指数↑/.test(_h909.textContent)) _x909.push('熱の有無');
+           if (_ov909.querySelectorAll('[data-im-item]').length !== 5) _x909.push('5つ');
+           if (!/古い値/.test(_ov909.querySelector('[data-im-item="gold"]').textContent)) _x909.push('古い値の印');
+           if (!/すべて正常/.test((_ov909.querySelector('[data-im-fintech]') || {}).textContent || '')) _x909.push('点検の1行');
+           if (!/昨日の投資、どうやった？/.test(_ov909.textContent)) _x909.push('問い');
+           _ov909.querySelector('[data-im-save]').click();
+           if (_saved909 !== null || !/ひとことでも/.test(_ov909.querySelector('[data-im-res]').textContent)) _x909.push('空で記録');
+           _ov909.querySelector('[data-im-text]').value = '  丸紅を見送った  ';
+           _ov909.querySelector('[data-im-save]').click();
+           if (_saved909 !== '丸紅を見送った') _x909.push('答えを送る');
+         }
+         var _oldUid909 = window._cloudUserId; window._cloudUserId = null;
+         var _p909 = koyomiInvestMorningMaybe({ test: true, today: '2026-12-24' });
+         window._cloudUserId = _oldUid909;
+         if (!_p909 || typeof _p909.then !== 'function') _x909.push('ログインなしの扱い');
+         if (/localStorage/.test(koyomiInvestMorningMaybe.toString()) || !/koyomiru_invest_review/.test(koyomiInvestMorningMaybe.toString())) _x909.push('印の正はクラウド');
+       } finally {
+         var _c909 = document.getElementById('koyomiInvestMorningOverlay'); if (_c909) _c909.remove();
+       }
+       _x909.length === 0 ? ok('ST-909: 💹 朝の窓（今朝の指数・熱の有無・5つ・点検の1行・「昨日の投資、どうやった？」の答えはクラウドへ、空では送らない）') : ng('ST-909: 朝の窓', _x909.join(','));
+     } catch (e) { ng('ST-909: 例外', e.message); }
      // ===== ST-908: スマホを横にしてもナビタブが消えない（v0.99.603） =====
      // 【権威】2026-12-24 きくモンさん「縦画面の時はナビタブが表示されるんだけど、横画面になると…ナビタブ自身が消えてしまうんですよ。で、アクセスできない」
      // 原因：造営の横向き全画面のCSS（orientation: landscape かつ max-height: 500px）が .nav-tabs を全画面で消していた。
