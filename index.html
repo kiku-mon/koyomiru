@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.99.617 ★ -->
+<!-- ★ CURRENT VERSION: v0.99.618 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -318,7 +318,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.99.617';
+    const APP_VERSION = 'v0.99.618';
   const APP_LAST_UPDATED = '2026-12-24'; // ★ バージョン更新時は必ずセットで更新
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
@@ -7114,6 +7114,7 @@ function koyomiIsNotifyQuery(q) {
   if (!q || typeof q.get !== 'function') return false;
   if (q.get('invest') === '1' || q.get('n') === '1') return true;
   if (q.get('osasoi') === '1' || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q.get('osasoi') || '')) return true;   // v0.99.617 おさそいカード（koyomiru.com/osasoi/ から＝1、答えが届いた通知＝カードの番号）
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q.get('nid') || '')) return true;   // v0.99.618 どの通知から来たかの印（送る係が行き先に付ける）
   return !!(q.get('d') && (q.get('t') || q.get('list') === '1'));
 }
 window.koyomiIsNotifyQuery = koyomiIsNotifyQuery;
@@ -70080,26 +70081,45 @@ function _koyomiNotifyShowList(d, note, serverTasks) {
 }
 window._koyomiNotifyShowList = _koyomiNotifyShowList;
 // 通知の行き先を読む。予定がまだ読み込まれていなければ、少し待つ（起動直後・同期の前）
+// v0.99.618: 【権威】2026-12-24「通知が届いた、じゃあ遷移するのかなと思ったらさ、遷移しないことが最近多い…直せ」
+//   「通信制限…でも何の数値かわからないって表情はいくら待ってもならないから、ちゃんと調べてちゃんと直して」
+//   → 待つのは 8〜10秒で打ち切っていた（投資は黙って何もしない）。通信が遅いと間に合わない。
+//     待つのは45秒まで（KOYOMI_NOTIFY_WAIT_TRIES）、2秒たったら「通知の行き先を開いています…」と出す。
+//     &nid=（どの通知から来たか）があれば、届いた通知の箱に「押して開いた」の印を付けて、住所欄からは外す。
+var KOYOMI_NOTIFY_WAIT_TRIES = 90;   // 0.5秒ごと×90＝45秒
+function _koyomiNotifyWaitToast(_tries) {
+  if (_tries === 4 && typeof showToast === 'function') { try { showToast('通知の行き先を開いています…'); } catch (eT) {} }
+}
 function _koyomiOpenDateFromNotify(urlStr, _tries) {
   try {
     var u = new URL(urlStr || location.href, location.href), d = u.searchParams.get('d') || '';
+    var nid = u.searchParams.get('nid') || '';
+    if (nid) {   // v0.99.618: 押して開いた通知に印。住所欄・次の読み直しからは外す（印は1回だけ）
+      u.searchParams.delete('nid');
+      if (!_tries && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nid)) { _koyomiNotifyInboxMark([nid], 'tap'); window._koyomiFromNotifyAt = Date.now(); }
+      if (!urlStr) { try { history.replaceState(history.state, '', u.pathname + (u.search || '') + u.hash); } catch (eHn) {} }
+      else urlStr = u.toString();
+      if (!u.search) return true;   // 行き先の無い通知（管理者への知らせなど）は、印だけ
+    }
+    _koyomiNotifyWaitToast(_tries || 0);
     if (u.searchParams.get('invest') === '1') {   // v0.99.125: 💹の通知から来たら、投資タブを開く（本人と分かるまで少し待つ）
       if (!urlStr) { u.searchParams.delete('invest'); try { history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } catch (eH) {} urlStr = 'https://koyomiru.com/?invest=1'; }
       if (typeof isKoyomiruOwner === 'function' && isKoyomiruOwner()) { if (typeof openKoyomiInvest === 'function') openKoyomiInvest(); return true; }
-      if ((_tries || 0) < 20) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
+      if (window._cloudAuthInitialChecked && !window._cloudIsLoggedIn && (_tries || 0) >= 8) return false;   // ログインしていない（管理者でない）と分かった
+      if ((_tries || 0) < KOYOMI_NOTIFY_WAIT_TRIES) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
       return false;
     }
     var osId = u.searchParams.get('osasoi') || '';
     if (osId === '1') {   // v0.99.617【権威】2026-12-24「スラッシュお誘いはやっぱ作ってもらいたい」：koyomiru.com/osasoi/（合言葉なし）から来たら、おさそいタブ（作る画面）を開く
       if (!urlStr) { u.searchParams.delete('osasoi'); try { history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } catch (eH) {} urlStr = 'https://koyomiru.com/?osasoi=1'; }
       if (typeof switchView === 'function' && typeof renderOsasoiView === 'function') { switchView('osasoi'); return true; }
-      if ((_tries || 0) < 20) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
+      if ((_tries || 0) < KOYOMI_NOTIFY_WAIT_TRIES) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
       return false;
     }
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(osId)) {   // v0.99.617: 🐰 答えが届いた通知 → おさそいタブのそのカードの「届いた答え」を開く
       if (!urlStr) { u.searchParams.delete('osasoi'); try { history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } catch (eH) {} urlStr = 'https://koyomiru.com/?osasoi=' + osId; }
       var ready = window._cloudIsLoggedIn && typeof koyomiOsasoiGet === 'function' && koyomiOsasoiGet(osId);
-      if (!ready && (_tries || 0) < 20) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
+      if (!ready && (_tries || 0) < KOYOMI_NOTIFY_WAIT_TRIES) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
       if (typeof switchView === 'function') switchView('osasoi');
       if (ready && typeof koyomiOsasoiShowAnswers === 'function') koyomiOsasoiShowAnswers(osId);
       return true;
@@ -70112,13 +70132,20 @@ function _koyomiOpenDateFromNotify(urlStr, _tries) {
     if (tid) {
       var task = (typeof allTasks !== 'undefined' && Array.isArray(allTasks)) ? allTasks.find(function(t) { return t && t.id === tid; }) : null;
       if (task) return _koyomiNotifyOpenTask(task);
-      if ((_tries || 0) < 16) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
+      // v0.99.618: 8秒たっても手元に無ければ、サーバーにその予定があるか1回だけ確かめる。無ければ（消した）すぐ一覧、あれば届くまで待つ
+      if ((_tries || 0) === 16 && window._cloudIsLoggedIn && window.supabaseClient && !window._isTesting && !window._smokeTestRunning) {
+        _koyomiNotifyServerTasks(d).then(function(st) {
+          if (st && !st.some(function(t) { return t.id === tid; })) { window._koyomiNotifyGaveUp = tid; _koyomiNotifyShowList(d, 'その予定は見つかりませんでした。消したか、日にちが変わったのかもしれません', st); }
+        });
+      }
+      if (window._koyomiNotifyGaveUp === tid) return true;
+      if ((_tries || 0) < KOYOMI_NOTIFY_WAIT_TRIES) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
       _koyomiNotifyShowList(d, 'その予定は見つかりませんでした。消したか、まだ読み込み中かもしれません');
       return true;
     }
     if (isList) {
       if (window._cloudIsLoggedIn && window.supabaseClient) { _koyomiNotifyShowList(d); return true; }
-      if (!window._cloudIsLoggedIn && !window._cloudAuthInitialChecked && !window._isTesting && !window._smokeTestRunning && (_tries || 0) < 6) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }   // ログインの確かめが終わるのを少し待つ
+      if (!window._cloudIsLoggedIn && !window._cloudAuthInitialChecked && !window._isTesting && !window._smokeTestRunning && (_tries || 0) < KOYOMI_NOTIFY_WAIT_TRIES) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }   // ログインの確かめが終わるのを待つ（通信が遅くても45秒まで）
       if (!_koyomiNotifyTasksOf(d).length && (_tries || 0) < 8) { setTimeout(function() { _koyomiOpenDateFromNotify(urlStr, (_tries || 0) + 1); }, 500); return true; }
       _koyomiNotifyShowList(d); return true;
     }
@@ -70229,7 +70256,7 @@ async function openKoyomiNotify() {
       h += '<div style="font-size:0.75em;color:#a99f8c;margin-top:6px;">予定が無い日は送りません</div>';
       // v0.99.540: 仲間が共有カレンダーに予定を入れた・直した・消したとき（保存したらすぐ）
       h += sec('仲間が予定を入れたとき') + '<div style="display:flex;gap:6px;">' + chip('data-nt-newev', '1', 'すぐ届ける', s.new_event_on !== false) + chip('data-nt-newev', '0', '届けない', s.new_event_on === false) + '</div>';
-      h += sec('ロック画面に、予定の名前を') + '<div style="display:flex;gap:6px;">' + chip('data-nt-hide', '0', '出す（例：30分後：14:00 歯医者）', !s.hide_title) + chip('data-nt-hide', '1', '隠す', s.hide_title) + '</div>';
+      h += sec('ロック画面に、予定の名前を') + '<div style="display:flex;gap:6px;">' + chip('data-nt-hide', '0', '出す（例：📅 予定・30分後／14:00 歯医者）', !s.hide_title) + chip('data-nt-hide', '1', '隠す', s.hide_title) + '</div>';
       if (cals.length) {
         h += sec('通知するカレンダー') + cals.map(function(c) {
           var on = (s.muted_calendars || []).indexOf(c.id) === -1;
@@ -76171,7 +76198,116 @@ async function koyomiNotifyRefreshEntries() {
 }
 window.koyomiNotifyRefreshEntries = koyomiNotifyRefreshEntries;
 // ===== END v0.99.99 予定の通知 =====
-try { window.addEventListener('load', function() { setTimeout(function() { if (!window._isTesting && !window._smokeTestRunning) _koyomiOpenDateFromNotify(); }, 1500); }); } catch (eLd) {}
+// v0.99.618: 通知から来た住所欄を読むのは、読み込みが済んで1.5秒後（ほかの起動の画面より後）。
+//   通信が遅いと load（絵や外の部品まで全部）が来ないままになり、いくら待っても移らなかった。
+//   画面の部品がそろって（DOMContentLoaded）8秒たっても load が来なければ、先に読む。読むのは1回だけ
+function _koyomiNotifyUrlStart() {
+  if (window._koyomiNotifyUrlStarted || window._isTesting || window._smokeTestRunning) return;
+  window._koyomiNotifyUrlStarted = true;
+  _koyomiOpenDateFromNotify();
+  setTimeout(function() { koyomiNotifyInboxCheck('start'); }, 2500);   // 住所欄に行き先が無く起動したとき：開いていない通知があれば帯で
+}
+try {
+  window.addEventListener('load', function() { setTimeout(_koyomiNotifyUrlStart, 1500); });
+  document.addEventListener('DOMContentLoaded', function() { setTimeout(_koyomiNotifyUrlStart, 8000); });
+} catch (eLd) {}
+
+// ---- 届いた通知の箱（v0.99.618） ----
+// 【権威】2026-12-24 きくモンさん「通知が届いた、じゃあ遷移するのかなと思ったらさ、遷移しないことが最近多い。で、結局なんだこの通知ってなっちゃう」
+//   iPhone は、こよみるが裏で開いたままだと、通知を押しても前に出るだけで行き先へ移らないことがある（WebKit の不具合 282935）。
+//   送った通知は1件1行で koyomiru_notify_inbox に控えてある（送る係が書く。行き先に &nid=）。
+//   押して移れたら tap の印。移れずに前に出てきたら、30分以内の開いていない通知を「🔔 さっき届いた通知」の帯で出す。
+//   帯を押すと読み込み直さずにその画面へ（banner）。×＝dismiss、見せたまま20秒で消えたら shown（同じ通知は二度出さない）
+var KOYOMI_NOTIFY_INBOX_MIN = 30;      // 何分前までの通知を帯に出すか
+var KOYOMI_NOTIFY_INBOX_SHOW_MS = 20000;
+window._koyomiNotifyHandledIds = window._koyomiNotifyHandledIds || {};
+function _koyomiNotifyInboxMark(ids, how, _tries) {
+  ids = (ids || []).filter(function(x) { return /^[0-9a-f-]{36}$/i.test(String(x)); });
+  if (!ids.length) return;
+  ids.forEach(function(x) { window._koyomiNotifyHandledIds[x] = how; });
+  if (window._isTesting || window._smokeTestRunning) return;
+  if (!window._cloudIsLoggedIn || !window.supabaseClient) {   // ログインの確かめが済むまで待つ（60秒まで）
+    if ((_tries || 0) < 120 && !(window._cloudAuthInitialChecked && !window._cloudIsLoggedIn && (_tries || 0) > 10)) setTimeout(function() { _koyomiNotifyInboxMark(ids, how, (_tries || 0) + 1); }, 500);
+    return;
+  }
+  try { window.supabaseClient.rpc('koyomiru_notify_inbox_mark', { p_ids: ids, p_how: how }).then(function() {}, function() {}); } catch (e) {}
+}
+window._koyomiNotifyInboxMark = _koyomiNotifyInboxMark;
+// 帯に出す通知を選ぶ（計算だけ）：印が無い・この端末でまだ扱っていない・30分以内、新しい順に3件まで
+function koyomiNotifyInboxPick(rows, nowMs) {
+  var since = (nowMs || Date.now()) - KOYOMI_NOTIFY_INBOX_MIN * 60000;
+  return (rows || []).filter(function(r) {
+    return r && r.id && !r.handled_at && !window._koyomiNotifyHandledIds[r.id] && Date.parse(r.sent_at) >= since;
+  }).sort(function(a, b) { return Date.parse(b.sent_at) - Date.parse(a.sent_at); }).slice(0, 3);
+}
+async function koyomiNotifyInboxCheck(why, _tries) {
+  try {
+    if (window._isTesting || window._smokeTestRunning || !window.supabaseClient) return;
+    if (!window._cloudIsLoggedIn) {   // 起動直後はログインの確かめが済むまで待つ（30秒まで）
+      if (!window._cloudAuthInitialChecked && (_tries || 0) < 30) setTimeout(function() { koyomiNotifyInboxCheck(why, (_tries || 0) + 1); }, 1000);
+      return;
+    }
+    if (document.getElementById('koyomiNotifyInboxBar')) return;
+    if (window._koyomiFromNotifyAt && Date.now() - window._koyomiFromNotifyAt < 8000) return;   // いま通知の行き先へ移ったところ
+    if (why === 'start' && window._koyomiLaunchFromNotify) return;   // 通知を押してこのページが開いた（行き先へは移れている）
+    var since = new Date(Date.now() - KOYOMI_NOTIFY_INBOX_MIN * 60000).toISOString();
+    var r = await window.supabaseClient.from('koyomiru_notify_inbox').select('id, kind, title, body, url, sent_at, handled_at')
+      .is('handled_at', null).gte('sent_at', since).order('sent_at', { ascending: false }).limit(5);
+    if (r.error || !r.data) return;
+    var pick = koyomiNotifyInboxPick(r.data);
+    if (pick.length) koyomiNotifyInboxBar(pick);
+  } catch (e) {}
+}
+window.koyomiNotifyInboxCheck = koyomiNotifyInboxCheck;
+function koyomiNotifyInboxBar(rows) {
+  var old = document.getElementById('koyomiNotifyInboxBar'); if (old) old.remove();
+  var esc = function(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var ago = function(iso) { var m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000)); return m < 1 ? 'いま' : m + '分前'; };
+  var bar = document.createElement('div');
+  bar.id = 'koyomiNotifyInboxBar';
+  bar.setAttribute('role', 'status');
+  bar.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top, 0px) + 8px);z-index:1000003;max-width:440px;margin:0 auto;background:#fffdf8;border:1px solid #e3d9c4;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,0.18);padding:8px 10px 10px;box-sizing:border-box;font-family:inherit;';
+  bar.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;"><div style="font-size:0.78em;font-weight:700;color:#8a7f6a;">🔔 さっき届いた通知</div>' +
+    '<button type="button" data-ni-close aria-label="閉じる" style="border:none;background:none;font-size:1.2em;color:#999;cursor:pointer;min-width:36px;min-height:32px;">×</button></div>' +
+    rows.map(function(r, i) {
+      return '<button type="button" data-ni-i="' + i + '" style="display:flex;align-items:center;gap:8px;width:100%;min-height:48px;margin-top:6px;padding:8px 10px;border:1px solid #e3d9c4;border-radius:10px;background:#fff;cursor:pointer;font-family:inherit;text-align:left;">' +
+        '<span style="flex:1;min-width:0;"><span style="display:block;font-weight:800;color:#3d3326;font-size:0.92em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(r.title) + '</span>' +
+        '<span style="display:block;color:#5a5040;font-size:0.84em;line-height:1.45;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">' + esc(r.body) + '</span></span>' +
+        '<span style="flex:0 0 auto;color:#b0a58f;font-size:0.75em;">' + esc(ago(r.sent_at)) + ' ›</span></button>';
+    }).join('');
+  var done = false, ids = rows.map(function(r) { return r.id; });
+  var close = function(how, keepId) {
+    if (done) return; done = true;
+    try { clearTimeout(timer); } catch (e) {}
+    bar.remove();
+    var rest = ids.filter(function(x) { return x !== keepId; });
+    if (rest.length) _koyomiNotifyInboxMark(rest, how);
+  };
+  bar.addEventListener('click', function(e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-ni-close')) { close('dismiss'); return; }
+    if (b.hasAttribute('data-ni-i')) {
+      var r = rows[+b.getAttribute('data-ni-i')]; if (!r) return;
+      _koyomiNotifyInboxMark([r.id], 'banner');
+      close('shown', r.id);
+      window._koyomiFromNotify = true; window._koyomiFromNotifyAt = Date.now();
+      var url = String(r.url || '').replace(/([?&])nid=[^&]*&?/, '$1').replace(/[?&]$/, '');
+      _koyomiOpenDateFromNotify(url);
+    }
+  });
+  var timer = setTimeout(function() { close('shown'); }, KOYOMI_NOTIFY_INBOX_SHOW_MS);
+  document.body.appendChild(bar);
+  return bar;
+}
+window.koyomiNotifyInboxBar = koyomiNotifyInboxBar;
+// 裏から前に出たとき（通知を押して前に出ても、行き先へ移らないことがある）
+try {
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState !== 'visible') return;
+    clearTimeout(window._koyomiNotifyInboxVisT);
+    window._koyomiNotifyInboxVisT = setTimeout(function() { koyomiNotifyInboxCheck('visible'); }, 900);
+  });
+} catch (eNiV) {}
 
 // ===== v0.45.1344: 統一同期エンジン（個人＝メンバー1人のカレンダーとして扱う） =====
 // 【権威】2026-07-17、「個人用（blob）」と「共有用（1行1タスク）」の2つの仕組みを
@@ -118908,6 +119044,60 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _x902.length === 0 ? ok('ST-902: 左下の＋はページを読み終える前から画面にある（月間より後ろに最初から見える部品は無い）・キーボードの印は欄に触れているときだけ')
          : ng('ST-902: 左下の＋が遅れて出る形が残っている', _x902.join(' / '));
      } catch (e) { ng('ST-902: 例外', e.message); }
+     // ===== ST-913: 通知の行き先（nid の印・長く待つ）と「さっき届いた通知」の帯（v0.99.618） =====
+     // 【権威】2026-12-24「遷移しないことが最近多い…直せ」「何の種類の通知なのかを一目瞭然化」
+     try {
+       var _x913 = [], _jt913 = window.jumpToTaskDate, _op913 = window._koyomiOpenDateFromNotify, _hd913 = window._koyomiNotifyHandledIds, _fa913 = window._koyomiFromNotifyAt;
+       var _jump913 = [], _bar913 = null;
+       var _n1 = '01a2b3c4-0000-7000-8000-000000000001', _n2 = '01a2b3c4-0000-7000-8000-000000000002', _n3 = '01a2b3c4-0000-7000-8000-000000000003';
+       try {
+         window._koyomiNotifyHandledIds = {};
+         if (!koyomiIsNotifyQuery(new URLSearchParams('?nid=' + _n1)) || koyomiIsNotifyQuery(new URLSearchParams('?nid=abc'))) _x913.push('query-nid');
+         window.jumpToTaskDate = function(t) { _jump913.push(t && t.id); }; jumpToTaskDate = window.jumpToTaskDate;
+         allTasks.push({ id: 'st913_task', kind: 'task', date: '2099-03-04', time: '09:00', text: 'ST913' });
+         _koyomiOpenDateFromNotify('https://koyomiru.com/?d=2099-03-04&t=st913_task&nid=' + _n1);
+         if (_jump913.join(',') !== 'st913_task') _x913.push('jump:' + _jump913.join('/'));
+         if (window._koyomiNotifyHandledIds[_n1] !== 'tap') _x913.push('tap-mark');
+         if (_koyomiOpenDateFromNotify('https://koyomiru.com/?nid=' + _n2) !== true || window._koyomiNotifyHandledIds[_n2] !== 'tap' || _jump913.length !== 1) _x913.push('only-nid');
+         if (typeof KOYOMI_NOTIFY_WAIT_TRIES !== 'number' || KOYOMI_NOTIFY_WAIT_TRIES < 60) _x913.push('wait');
+         var _src913 = _koyomiOpenDateFromNotify.toString();
+         if ((_src913.match(/KOYOMI_NOTIFY_WAIT_TRIES/g) || []).length < 4 || /< 20\)/.test(_src913) || /< 16\)/.test(_src913)) _x913.push('wait-src');
+         if (typeof _koyomiNotifyUrlStart !== 'function' || !/_koyomiNotifyUrlStarted/.test(_koyomiNotifyUrlStart.toString()) || (typeof _stBodySrc === 'function' && _stBodySrc().indexOf('setTimeout(_koyomiNotifyUrlStart, 8000)') === -1)) _x913.push('early-start');
+         // 帯に出す通知を選ぶ
+         var _now913 = Date.parse('2099-03-04T10:00:00Z'), _iso = function(m) { return new Date(_now913 - m * 60000).toISOString(); };
+         window._koyomiNotifyHandledIds = { 'x-done': 'tap' };
+         var _pk913 = koyomiNotifyInboxPick([
+           { id: 'a', title: 'A', sent_at: _iso(5) }, { id: 'b', title: 'B', sent_at: _iso(1) }, { id: 'old', title: 'O', sent_at: _iso(31) },
+           { id: 'h', title: 'H', sent_at: _iso(2), handled_at: _iso(1) }, { id: 'x-done', title: 'X', sent_at: _iso(3) }, { id: 'c', title: 'C', sent_at: _iso(10) }, { id: 'd', title: 'D', sent_at: _iso(20) }
+         ], _now913);
+         if (_pk913.map(function(r) { return r.id; }).join(',') !== 'b,a,c') _x913.push('pick:' + _pk913.map(function(r) { return r.id; }).join(','));
+         // 帯：押すとその行き先へ（nid は外す）、ほかは shown／× は dismiss
+         window._koyomiNotifyHandledIds = {};
+         var _opened913 = [];
+         window._koyomiOpenDateFromNotify = function(u) { _opened913.push(u); return true; }; _koyomiOpenDateFromNotify = window._koyomiOpenDateFromNotify;
+         _bar913 = koyomiNotifyInboxBar([
+           { id: _n1, kind: 'before', title: '📅 予定・30分後', body: '14:00 歯医者', url: 'https://koyomiru.com/?d=2099-03-04&t=st913_task&nid=' + _n1, sent_at: new Date().toISOString() },
+           { id: _n3, kind: 'invite', title: '🐰 おさそいカード', body: '<b>かにゃん</b>から答えが届いたよ', url: 'https://koyomiru.com/?osasoi=01a2a753-5c0a-7c7c-9cfe-075227f49d45&nid=' + _n3, sent_at: new Date().toISOString() }
+         ]);
+         var _t913 = _bar913.textContent;
+         if (_t913.indexOf('さっき届いた通知') === -1 || _t913.indexOf('📅 予定・30分後') === -1 || _t913.indexOf('14:00 歯医者') === -1 || _bar913.querySelector('b')) _x913.push('bar-text');
+         _bar913.querySelector('[data-ni-i="0"]').click();
+         if (_opened913.join('|') !== 'https://koyomiru.com/?d=2099-03-04&t=st913_task') _x913.push('bar-open:' + _opened913.join('|'));
+         if (window._koyomiNotifyHandledIds[_n1] !== 'banner' || window._koyomiNotifyHandledIds[_n3] !== 'shown' || document.getElementById('koyomiNotifyInboxBar')) _x913.push('bar-mark');
+         window._koyomiNotifyHandledIds = {};
+         _bar913 = koyomiNotifyInboxBar([{ id: _n3, kind: 'invite', title: '🐰 おさそいカード', body: 'x', url: 'https://koyomiru.com/?n=1&nid=' + _n3, sent_at: new Date().toISOString() }]);
+         _bar913.querySelector('[data-ni-close]').click();
+         if (window._koyomiNotifyHandledIds[_n3] !== 'dismiss' || document.getElementById('koyomiNotifyInboxBar')) _x913.push('bar-dismiss');
+         if (openKoyomiNotify.toString().indexOf('📅 予定・30分後') === -1) _x913.push('setting-example');
+       } finally {
+         window.jumpToTaskDate = _jt913; jumpToTaskDate = _jt913;
+         window._koyomiOpenDateFromNotify = _op913; _koyomiOpenDateFromNotify = _op913;
+         window._koyomiNotifyHandledIds = _hd913 || {}; window._koyomiFromNotifyAt = _fa913;
+         var _ob913 = document.getElementById('koyomiNotifyInboxBar'); if (_ob913) _ob913.remove();
+         for (var _i913 = allTasks.length - 1; _i913 >= 0; _i913--) if (allTasks[_i913] && allTasks[_i913].id === 'st913_task') allTasks.splice(_i913, 1);
+       }
+       _x913.length === 0 ? ok('ST-913: 通知から来たら印を付けて行き先へ（待ちは45秒）、移れなかった通知は「さっき届いた通知」の帯から開ける') : ng('ST-913: 通知の行き先・帯', _x913.join(' / '));
+     } catch (e) { ng('ST-913: 例外', e.message); }
      // ===== ST-899: 通知から来たら、その予定の場所までは開くが、編集画面までは開かない（v0.99.578） =====
      // 【権威】2026-12-23「そのタスクまで開くのは良き。しかし、編集まで開くのはやっぱりいらない。やりすぎ。」
      try {
