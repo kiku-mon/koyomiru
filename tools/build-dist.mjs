@@ -30,6 +30,9 @@ const SKIP = new Set(['.git', '.github', '.githooks', 'dist', 'node_modules']);
 const RE_START = /^[ \t]*\/\/ @@DEV-PANEL-START[ \t]*\n/gm;
 const RE_END = /^[ \t]*\/\/ @@DEV-PANEL-END[ \t]*$/gm;
 const RE_VERSION = /APP_VERSION = '(v[0-9.]+)'/;
+// 本番の index.html に残してはいけない文（暦の検算の中身。手元の index.html では目印の間にある）
+export const NOT_IN_PROD = ['KOYOMI_NAOJ_REF', 'eco.mtk.nao.ac.jp', 'astronomy-engine@', 'function runKoyomiCalendarCheck(', 'function runKoyomiWorldCheck(', 'id="adminKoyomiCheckBtn"'];
+export const DESC_NG = ['国立天文台', 'Astronomy Engine', 'astronomy-engine', 'NAOJ'];
 
 // 管理者が開発者パネルを開いたときだけ、パネルの文を取りに行って、もとの位置のすぐ後ろに差し込む。
 // 差し込んだ <script> の function showDebugLog が、この代わりを上書きする（どちらも最上位の関数なので同じ名前の入れ物）。
@@ -110,6 +113,16 @@ export function verify(html, built) {
   // 3) パネルの中身が本番の index.html に残っていない
   if (out.indexOf('_RULES_DATA = [{"num"') !== -1) problems.push('開発ルールの中身が本番の index.html に残っています');
   if (out.indexOf('function showDebugLog(_initOnly) {\n  // _initOnly=true') !== -1) problems.push('もとのパネルが本番の index.html に残っています');
+  // 3b) v0.100.4：暦の検算の中身（説明・照らし合わせ先の答え・外の部品の住所）は、パネルと一緒に外す
+  //   【権威】2026-12-25 きくモンさん「1で進めて」。照らし合わせ先の名前を koyomiru.com の配信から読めないようにする
+  for (const k of NOT_IN_PROD) if (out.indexOf(k) !== -1) problems.push('暦の検算の中身が本番の index.html に残っています（' + k.slice(0, 12) + '…）');
+  // 3c) 説明文（検索・SNS・構造化データ）は「独自の天文計算」を言い、照らし合わせ先の名前を出さない
+  const descs = [...out.matchAll(/<meta (?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map(m => m[1])
+  const ldDescs = [...out.matchAll(/"description": "([^"]*)"/g)].map(m => m[1]);
+  const mainDescs = descs.concat(ldDescs.filter(d => d.indexOf('二十四節気') !== -1));   // 暦の中身を説明している4つ（構造化データはアプリの説明）
+  if (mainDescs.length !== 4) problems.push('説明文（description・og・twitter・構造化データのアプリ）が4つそろっていません（' + mainDescs.length + '）');
+  for (const d of mainDescs) if (d.indexOf('独自の天文計算') === -1) problems.push('説明文に「独自の天文計算」がありません: ' + d.slice(0, 30));
+  for (const d of descs.concat(ldDescs)) if (DESC_NG.some(k => d.indexOf(k) !== -1)) problems.push('説明文に照らし合わせ先の名前があります: ' + d.slice(0, 30));
   // 4) どの <script> も文法として正しい（JSON などの型つきは除く）
   const re = /<script([^>]*)>([\s\S]*?)<\/script>/g;
   let m, n = 0;

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { transform, verify, findPanel, STUB } from './build-dist.mjs';
+import { transform, verify, findPanel, STUB, NOT_IN_PROD, DESC_NG } from './build-dist.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -17,7 +17,19 @@ const built = transform(html);
 const problems = verify(html, built);
 ok(problems.length === 0, '① 本物の index.html の変換と点検', problems.join(' / '));
 ok(Buffer.byteLength(built.out) < Buffer.byteLength(html) - 1024 * 1024, '① 1MB以上軽くなる');
-ok(/^function showDebugLog\(_initOnly\) \{/.test(built.panel) && /\n\}\n$/.test(built.panel), '① パネルは showDebugLog 1つ分（頭からおしりまで）');
+ok(/^function showDebugLog\(_initOnly\) \{/.test(built.panel) && /\n\}\n$/.test(built.panel.split('// ===== v0.100.4: 暦の検算')[0]), '① パネルは showDebugLog で始まる（頭からおしりまで）');
+
+// ①b v0.100.4：暦の検算の中身はパネルの側にあり、本番の index.html には入口だけが残る
+ok(NOT_IN_PROD.every(k => built.panel.indexOf(k) !== -1), '①b 検算の中身はパネルの側にある');
+ok(NOT_IN_PROD.every(k => built.out.indexOf(k) === -1), '①b 本番の index.html に検算の中身が無い');
+ok(/function koyomiCheckOpen\(/.test(built.out) && /function koyomiAutoSelfCheckLater\(/.test(built.out) && /onclick="koyomiCheckOpen\(\)"/.test(built.out), '①b 本番の index.html に検算の入口がある');
+ok(/function koyomiCheckAreaRender\(/.test(built.panel) && !/function koyomiCheckAreaRender\(/.test(built.out), '①b 検算の画面を描く部品はパネルの側');
+{ // 検算の中身が目印の外に戻ったら止まる
+  const leaked = html.replace('// @@DEV-PANEL-START\n', "var KOYOMI_NAOJ_REF = {};\n// @@DEV-PANEL-START\n");
+  ok(verify(leaked, transform(leaked)).some(p => /検算の中身/.test(p)), '①b 検算の中身が本番に出そうなら止まる');
+  const bad = html.replace('雑節などの暦が、月間カレンダー', '雑節など、国立天文台の暦が、月間カレンダー');
+  ok(bad !== html && verify(bad, transform(bad)).some(p => /照らし合わせ先/.test(p)), '①b 説明文に照らし合わせ先の名前が戻ったら止まる');
+}
 
 // ② 古い端末の読み方（_checkForNewVersion と同じ正規表現）で、本番の index.html から同じ版が読める
 const oldWay = built.out.match(/APP_VERSION = '(v[0-9.]+)'/);
