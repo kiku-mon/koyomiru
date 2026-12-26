@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.23 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.24 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,7 +323,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.23';   // v0.100.23 手持ちを広げる（種類・利率・毎月の額・予定とつなぐ・次の支払いまでのゲージ）（koyomiMoneySummary・koyomiMoneyNextPay）
+    const APP_VERSION = 'v0.100.24';   // v0.100.24 手持ち：今自由に使える額（koyomiMoneyFree）・もしも計算（koyomiMoneyWhatIf）・多めに返す順・分割払いの案内・返した瞬間の利回りの一言（koyomiMoneyCheerDiff）
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
     // (前の版) 'v0.100.18';   // v0.100.18 おさそいのひな形に「相手との近さ」（親しい・ふつう・ていねい、最初は親しい）
@@ -49956,6 +49956,40 @@ function renderCalendarFilter(containerId, onChangeCallback) {
       return { date: due, target: target, available: avail, remaining: remaining, pct: pct, days: days, week: week };
     }
     window.koyomiMoneyNextPay = koyomiMoneyNextPay;
+    // v0.100.24 今自由に使える額：手持ち（現金・預金）から、この先の▽▲を日ごとに足し引きした一番低いところ（手持ちより上にはしない）。
+    //   【権威】2026-12-26 きくモン「足して」（勧められた額とその場で比べる物差し）・「今自由に使える額っていうのはほとんどゼロ…いつも足りない」
+    //   → マイナスなら0で止めず、一番低い日までに「あと〇円足りない」。▽（Uberなど）を入れれば、その日より前の分だけ増える。
+    //   数え方はゲージ（koyomiMoneyNextPay）と同じ：▽は全部、▲は今日から（手持ちは手で入れた額のため）
+    function koyomiMoneyFree(tasks, today, cash, parse, horizonDays) {
+      if (typeof parse !== 'function') return null;
+      var lim = horizonDays || 31;
+      var toN = function(d) { var a = String(d).split('-').map(Number); return Date.UTC(a[0], a[1] - 1, a[2]) / 86400000; };
+      var t0 = toN(today), by = {};
+      (tasks || []).forEach(function(t) {
+        if (!t || t.deleted || (t.kind || 'task') !== 'task' || !t.date || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return;
+        if (t.date < today || toN(t.date) - t0 > lim) return;
+        var r = parse(t.text);
+        if (!r || (!r.out && !r['in'])) return;
+        var d = by[t.date] || (by[t.date] = 0);
+        by[t.date] = d + (r['in'] || 0) - (r.out || 0);
+      });
+      var b = Number(cash) || 0, low = b, lowDate = null;
+      Object.keys(by).sort().forEach(function(d) { b += by[d]; if (b < low) { low = b; lowDate = d; } });
+      return { free: Math.max(0, low), short: low < 0 ? -low : 0, lowDate: lowDate, days: lim };
+    }
+    window.koyomiMoneyFree = koyomiMoneyFree;
+    // v0.100.24 もしも計算（借り換えの目安）：同じ残り・同じ毎月の額で、利率だけ変えたら。貸し手の名前やおすすめは出さない
+    //   【権威】2026-12-26 きくモン「そういう風な感じのサジェストとかがあったらいいね」→ 調整役の案「アプリは差を見せるだけ」に「足して」
+    function koyomiMoneyWhatIf(bal, ratePct, ifRatePct, monthly) {
+      var rate = koyomiMoneyNum(ratePct), ifr = koyomiMoneyNum(ifRatePct);
+      bal = Math.max(0, Number(bal) || 0);
+      if (rate === null || ifr === null || bal <= 0) return null;
+      var a = koyomiMoneyLoanPlan(bal, rate, monthly), b = koyomiMoneyLoanPlan(bal, ifr, monthly);
+      if (!a || !b) return { less12: Math.round(bal * (rate - ifr) / 100), monthsEarlier: null, nowNever: false, thenNever: false, thenMonths: null };
+      return { less12: a.interest12 - b.interest12, monthsEarlier: (!a.never && !b.never) ? a.months - b.months : null,
+        nowNever: a.never, thenNever: b.never, thenMonths: b.never ? null : b.months };
+    }
+    window.koyomiMoneyWhatIf = koyomiMoneyWhatIf;
 
     function getMoneyPurses() {
       return (allTasks || [])
@@ -50043,10 +50077,22 @@ function renderCalendarFilter(containerId, onChangeCallback) {
           else if (r.plan.never) info.push('今の毎月の額では減りません（利息のほうが多い）');
           else info.push('返し終わり ' + koyomiMoneyMonthLabel(today, r.plan.months) + 'ごろ' + (r.plan.interest12 > 0 ? '・この1年の利息 約' + y(r.plan.interest12) : ''));
         }
+        // v0.100.24 もしも計算（利率だけ変えたら）
+        var wi = (isLoan && r.now !== null && r.now > 0) ? koyomiMoneyWhatIf(r.now, r.rate, pz.ifRate, r.monthly) : null;
+        var wiTxt = '';
+        if (isLoan && koyomiMoneyNum(pz.ifRate) !== null && r.rate === null) wiTxt = '今の利率を入れると、もしもの差が出ます';
+        else if (wi) {
+          var head = 'もしも年' + koyomiMoneyNum(pz.ifRate) + '%なら：';
+          if (wi.nowNever && !wi.thenNever && wi.thenMonths) wiTxt = head + '返し終わりが ' + koyomiMoneyMonthLabel(today, wi.thenMonths) + 'ごろに見えてきます';
+          else if (wi.less12 > 0) wiTxt = head + 'この1年の利息が約' + y(wi.less12) + '少なく' + (wi.monthsEarlier > 0 ? '、返し終わりが' + wi.monthsEarlier + 'か月早まります' : (wi.monthsEarlier === null && !r.monthly ? '（毎月の額を入れると、早まる月も出ます）' : ''));
+          else if (wi.less12 < 0) wiTxt = head + 'この1年の利息が約' + y(-wi.less12) + '多くなります';
+          else wiTxt = head + '今とほとんど変わりません';
+        }
         if (!isLoan && r.grow !== null && r.grow !== undefined) info.push('1年後 約' + y(r.grow));
         return '<div data-purse-row="' + escAttr(id) + '" data-purse-cat-row="' + r.cat + '" style="border:1px solid #e6e6e6;border-radius:10px;padding:10px;margin-bottom:10px;background:#fff;">' +
           '<div style="display:flex;gap:6px;align-items:center;">' +
-            inp('data-purse-name', id, String(pz.name || ''), '名前（財布・○○銀行など）', '1 1 50%') +
+            (isLoan && list.length > 1 ? '<span data-purse-order style="flex:0 0 auto;font-weight:700;color:#c0392b;">' + (pos + 1) + '</span>' : '') +
+            inp('data-purse-name', id, String(pz.name || ''), isLoan ? '名前（カードの分割など）' : '名前（財布・○○銀行など）', '1 1 50%') +
             inp('data-purse-amount', id, amt, isLoan ? '残り' : '残高', '1 1 40%', 'inputmode="numeric"').replace('font-size:1.05em;', 'font-size:1.05em;text-align:right;') +
           '</div>' +
           '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;">' + sel +
@@ -50061,7 +50107,11 @@ function renderCalendarFilter(containerId, onChangeCallback) {
               '<span data-purse-drag="' + escAttr(id) + '" title="押さえたまま動かす" style="' + btn + 'touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;">≡</span>') +
             '<button onclick="deleteMoneyPurse(\'' + escAttr(id) + '\')" style="' + btn + 'border-color:#f0c9c9;color:#c0392b;">×</button>' +
           '</div>' +
+          (isLoan ? '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;">' +
+            '<span style="display:inline-flex;align-items:center;gap:3px;">もしも 年' + inp('data-purse-ifrate', id, koyomiMoneyNum(pz.ifRate) === null ? '' : String(koyomiMoneyNum(pz.ifRate)), '利率', '0 0 4.2em', 'inputmode="decimal" onchange="saveMoneyPurses({ quiet: true })"') + '%なら</span></div>' : '') +
           (info.length ? '<div style="color:' + GRAY + ';margin-top:6px;line-height:1.6;">' + info.map(_escapeHtml).join('<br>') + '</div>' : '') +
+          (wiTxt ? '<div data-purse-whatif style="color:#2f6fed;margin-top:6px;line-height:1.6;">' + _escapeHtml(wiTxt) +
+            (wi ? '<div style="color:' + GRAY + ';font-size:0.9em;">借り換えるときは、元のほうを全部返し切らないと、残りが増えるだけになります</div>' : '') + '</div>' : '') +
         '</div>';
       };
       var sections = KOYOMI_MONEY_CATS.map(function(c) {
@@ -50070,7 +50120,8 @@ function renderCalendarFilter(containerId, onChangeCallback) {
         var head = '<div style="display:flex;align-items:baseline;justify-content:space-between;margin:14px 0 6px;">' +
           '<span style="font-weight:700;font-size:1.1em;">' + c.label + '</span>' +
           (list.length ? '<span style="font-weight:700;font-size:1.1em;">' + (c.k === 'loan' ? '残り ' : '合計 ') + y(cs.total) + '</span>' : '') + '</div>';
-        var note = (c.k === 'loan' && list.length > 1) ? '<div style="color:' + GRAY + ';margin-bottom:6px;">利率の高い順に並びます</div>' : '';
+        var note = c.k !== 'loan' ? '' : list.length > 1 ? '<div data-purse-loan-note style="color:' + GRAY + ';margin-bottom:6px;line-height:1.6;">利率の高い順に並びます。多めに返すなら、上（1）からが一番得です</div>' :
+          '<div data-purse-loan-note style="color:' + GRAY + ';margin-bottom:6px;line-height:1.6;">カードの分割払い・リボもここに入れられます（手数料の年率を入れると、利率の順に並びます）</div>';
         return '<div data-purse-section="' + c.k + '">' + head + note + list.map(function(r) { return rowHtml(r, list); }).join('') +
           '<button onclick="addMoneyPurse(\'' + c.k + '\')" style="width:100%;padding:10px;border:1px dashed #bbb;border-radius:8px;background:#fafafa;font-size:1em;">＋ ' + c.label + 'を足す</button></div>';
       }).join('');
@@ -50088,6 +50139,7 @@ function renderCalendarFilter(containerId, onChangeCallback) {
             '財布や口座ごとに、いまの額を入れておきます。予定の▲▽では増えも減りもしません。<br>' +
             '「つなぐ予定」に予定の言葉を入れると、その言葉の入った▲の予定を✓にしたとき、残りが動きます（入れた日より後の予定だけ）。' +
           '</div>' +
+          koyomiMoneyFreeHtml(s.cats.cash.count > 0 && s.cats.cash.unreadable === 0 ? koyomiMoneyFree(allTasks, today, s.cats.cash.total, (typeof _parseMoneyLine === 'function') ? _parseMoneyLine : null) : null, y) +
           sections +
           (s.unreadable > 0 ? '<div style="color:#c07a2a;margin-top:8px;">⚠️ 読めない額が' + s.unreadable + '件あります。数字だけで入れてください。</div>' : '') +
           foot +
@@ -50141,15 +50193,20 @@ function renderCalendarFilter(containerId, onChangeCallback) {
         if (monS !== null && monS.trim() !== '' && mon === null) { bad++; mon = koyomiMoneyNum(pz.monthly); }
         if (mon !== null) mon = Math.abs(mon);
         var linkS = val('data-purse-link', id), link = linkS === null ? String(pz.link || '') : linkS.trim().slice(0, 20);
+        var ifS = val('data-purse-ifrate', id), ifRate = ifS === null ? koyomiMoneyNum(pz.ifRate) : koyomiMoneyParseRate(ifS);
+        if (typeof ifRate === 'number' && isNaN(ifRate)) { bad++; ifRate = koyomiMoneyNum(pz.ifRate); }
+        if (cat !== 'loan') ifRate = null;
+        var curIf = koyomiMoneyNum(pz.ifRate);
         var curCat = koyomiMoneyCat(pz), curRate = koyomiMoneyNum(pz.rate), curMon = koyomiMoneyNum(pz.monthly), curLink = String(pz.link || '');
         var amtMoved = pz.amount !== nextAmt, linkMoved = curLink !== link;
-        if (pz.name !== name || amtMoved || curCat !== cat || curRate !== rate || curMon !== mon || linkMoved || (link && !pz.asOf)) {
+        if (pz.name !== name || amtMoved || curCat !== cat || curRate !== rate || curMon !== mon || linkMoved || curIf !== ifRate || (link && !pz.asOf)) {
           pz.name = name;
           pz.amount = nextAmt;
           if (cat === 'cash') delete pz.cat; else pz.cat = cat;
           if (rate === null) delete pz.rate; else pz.rate = rate;
           if (mon === null) delete pz.monthly; else pz.monthly = mon;
           if (link) pz.link = link; else delete pz.link;
+          if (ifRate === null) delete pz.ifRate; else pz.ifRate = ifRate;
           if (amtMoved || linkMoved || (link && !pz.asOf)) pz.asOf = today;
           pz.updatedAt = new Date().toISOString();   // 第61条
           changed++;
@@ -50700,9 +50757,37 @@ function koyomiMoneyGaugeHtml(np, y) {
   return line1 + line2;
 }
 window.koyomiMoneyGaugeHtml = koyomiMoneyGaugeHtml;
+// v0.100.24 今自由に使える額（1行）。足りないときは0で止めず「◯/◯までに あと〇円足りない」
+function koyomiMoneyFreeHtml(fr, y) {
+  if (!fr) return '';
+  var st = 'display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:4px 0;font-size:1.1em;';
+  if (fr.short > 0) {
+    var md = fr.lowDate ? parseInt(fr.lowDate.slice(5, 7), 10) + '/' + parseInt(fr.lowDate.slice(8, 10), 10) : '';
+    return '<div data-money-free="short" style="' + st + '"><span style="color:#8e8e8e;white-space:nowrap;">今自由に使える額</span><b style="white-space:nowrap;">なし</b>' +
+      '<span style="white-space:nowrap;">' + (md ? md + 'までに ' : '') + 'あと <b style="color:#c0392b;">' + y(fr.short) + '</b> 足りない</span></div>';
+  }
+  return '<div data-money-free="ok" style="' + st + '"><span style="color:#8e8e8e;white-space:nowrap;">今自由に使える額</span><b style="white-space:nowrap;color:#1b5e20;">' + y(fr.free) + '</b>' +
+    '<span style="color:#8e8e8e;white-space:nowrap;font-size:0.85em;">（この先1か月の▲を引いたあと）</span></div>';
+}
+window.koyomiMoneyFreeHtml = koyomiMoneyFreeHtml;
 // v0.100.23 励み②：前に描いたときと比べ、次の支払いに近づいた・返し終わりが早まったら一言（描くたびに比べる。最初の1回は覚えるだけ）
+// v0.100.24 1万円ちょうどの倍なら「◯万円」、ほかは「12,345円」
+function koyomiMoneyYenWord(n, y) {
+  n = Math.round(Number(n) || 0);
+  return (n >= 10000 && n % 10000 === 0) ? (n / 10000) + '万円' : y(n) + '円';
+}
+window.koyomiMoneyYenWord = koyomiMoneyYenWord;
 function koyomiMoneyCheerDiff(prev, snap, y) {
   if (!prev || !snap) return null;
+  // v0.100.24 【権威】2026-12-26 きくモン「元本が減らず税金もかからない利回り18%の権利を購入したのと同じです…全部描画して入れてくれるんだったら、それはやる意味がある」
+  //   → 返済の行につないだ▲を✓にして残りが減った瞬間に、省かず全部の文で。利率が空なら出さない
+  var lks = Object.keys(snap.lk || {});
+  for (var j = 0; j < lks.length; j++) {
+    var la = (prev.lk || {})[lks[j]], lb = snap.lk[lks[j]];
+    if (!la || !lb || !(lb.r > 0) || !(lb.l > la.l)) continue;
+    var paid = lb.l - la.l, gain = Math.round(paid * lb.r / 100);
+    return '元本が減らず、税金もかからない、利回り' + lb.r + '%の権利を' + koyomiMoneyYenWord(paid, y) + '分買ったのと同じです（1年で約' + y(gain) + '円の得）';
+  }
   var ids = Object.keys(snap.pay);
   for (var i = 0; i < ids.length; i++) {
     var a = prev.pay[ids[i]], b = snap.pay[ids[i]];
@@ -50718,8 +50803,9 @@ function koyomiMoneyCheerDiff(prev, snap, y) {
 }
 window.koyomiMoneyCheerDiff = koyomiMoneyCheerDiff;
 function koyomiMoneyCheerSnap(np, all) {
-  var snap = { due: np ? np.date + ':' + np.target : '', rem: np ? np.remaining : null, pay: {} };
+  var snap = { due: np ? np.date + ':' + np.target : '', rem: np ? np.remaining : null, pay: {}, lk: {} };
   ((all && all.rows) || []).forEach(function(r) {
+    if (r.cat === 'loan' && r.now !== null) snap.lk[r.p.id] = { l: r.linked || 0, r: r.rate };
     if (r.cat === 'loan' && r.now !== null && (r.now === 0 || (r.plan && r.plan.months))) snap.pay[r.p.id] = { m: r.now === 0 ? 0 : r.plan.months, n: r.p.name };
   });
   return snap;
@@ -50809,6 +50895,9 @@ function renderMonthlyMoneyLine() {
         // v0.100.23 励み①③：次の▲の支払いまで、あと何円・今週あと何円（手持ちに読めない額があるときは出さない）
         var _np = null;
         try { if (_pt.unreadable === 0) _np = koyomiMoneyNextPay(allTasks, today, _pt.total, _parseMoneyLine); } catch (eNp) { _np = null; }
+        // v0.100.24 今自由に使える額（手持ちがあって、読めない額が無いときだけ）
+        var _fr = null;
+        try { if (_pt.count > 0 && _pt.unreadable === 0) _fr = koyomiMoneyFree(allTasks, today, _pt.total, _parseMoneyLine); } catch (eFr) { _fr = null; }
         var _fore = null;
         if (_pt.count > 0 && _pt.unreadable === 0 && (_sum.cur.out > 0 || _sum.cur['in'] > 0)) _fore = _pt.total + _sum.cur['in'] - _sum.cur.out;
         // v0.59.5: 【権威】2026-10-19、「この版は手持ちを無視して差を出してしまう」との指摘。
@@ -50953,6 +51042,7 @@ function renderMonthlyMoneyLine() {
           '<span>💰' + (_pt.count > 0 ? ' <span style="color:' + GREEN + ';font-weight:700;">' + y(_pt.total) + '</span>' : '') + '</span>' +
           ((_sum.cur.out || _sum.cur['in']) ? '<span><span style="color:' + GRAY + ';">' + _m + '月</span> <span style="color:' + (_curD < 0 ? RED : GREEN) + ';font-weight:700;">' + sg(_curD) + '</span></span>' : '') +
           '<span style="color:#2f6fed;white-space:nowrap;">' + (_mNarrow ? '▾' : '▾ 畳む') + '</span></div>' +
+          koyomiMoneyFreeHtml(_fr, y) +
           koyomiMoneyGaugeHtml(_np, y) +
           (_hasRows ? _rowsHtml : '<div style="color:' + GRAY + ';">▲▽の予定はまだない</div>');
         el.innerHTML = _top + html;
@@ -103019,6 +103109,33 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        }
      } catch(e) {
        ng('ST-923: 例外', e.message);
+     }
+
+     // ===== ST-924: 今自由に使える額・もしも計算（v0.100.24〜） =====
+     // 【権威】2026-12-26 きくモン「足して」（今自由に使える額の1行・借り換えのもしも計算）「いつも足りない」→ 足りないときは0で止めず、あと何円
+     try {
+       var _f924 = window.koyomiMoneyFree, _w924 = window.koyomiMoneyWhatIf, _x924 = [];
+       if (typeof _f924 !== 'function' || typeof _w924 !== 'function' || typeof window._parseMoneyLine !== 'function') {
+         ng('ST-924: 今自由に使える額・もしも計算の関数が見つからない', '');
+       } else {
+         var _P924 = window._parseMoneyLine;
+         var _t924 = [{ kind: 'task', date: '2026-01-05', text: '▲15000 ST924' }, { kind: 'task', date: '2026-01-03', text: '▽2000 ST924' }, { kind: 'task', date: '2026-01-10', text: '▽20000 ST924' }];
+         var _a924 = _f924(_t924, '2026-01-01', 10000, _P924);
+         if (!_a924 || _a924.free !== 0 || _a924.short !== 3000 || _a924.lowDate !== '2026-01-05') _x924.push('足りない ' + JSON.stringify(_a924));
+         var _b924 = _f924(_t924.concat([{ kind: 'task', date: '2026-01-04', text: '▽1000 ST924' }]), '2026-01-01', 10000, _P924);
+         if (!_b924 || _b924.short !== 2000) _x924.push('入るで減る ' + JSON.stringify(_b924));
+         var _c924 = _f924([{ kind: 'task', date: '2026-01-02', text: '▲3000 ST924' }], '2026-01-01', 10000, _P924);
+         if (!_c924 || _c924.free !== 7000 || _c924.short !== 0) _x924.push('使える ' + JSON.stringify(_c924));
+         var _d924 = _w924(300000, 18, 15, 10000);
+         if (!_d924 || !(_d924.less12 > 0) || !(_d924.monthsEarlier > 0)) _x924.push('もしも ' + JSON.stringify(_d924));
+         var _e924 = _w924(300000, 18, 15, null);
+         if (!_e924 || _e924.less12 !== 9000) _x924.push('もしも（毎月なし） ' + JSON.stringify(_e924));
+         _x924.length === 0
+           ? ok('ST-924: 今自由に使える額は一番低い日で数え、足りないときはあと何円、もしもの利率で利息と返し終わりの差が出る')
+           : ng('ST-924: 今自由に使える額・もしも計算が想定と違う', _x924.join(' / '));
+       }
+     } catch(e) {
+       ng('ST-924: 例外', e.message);
      }
 
      // ===== ST-341: 月ごとの決算（v0.47.36〜） =====
