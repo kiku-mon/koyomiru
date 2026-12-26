@@ -35,7 +35,19 @@ self.addEventListener('push', function (event) {
   }));
 });
 
-// 押したら、開いているこよみるを前に出して、その日へ。無ければ開く
+// v0.100.20: 通知の入口（/n/#to=…&h=見出し&b=中身）から、本体の行き先を取り出す。開いているこよみるには行き先だけを渡す
+function _koyomiUnwrap(url) {
+  try {
+    var u = new URL(url, self.registration.scope);
+    if (u.pathname !== '/n/' && u.pathname !== '/n/index.html') return url;
+    var m = /(?:^#|&)to=([^&]*)/.exec(u.hash || '');
+    if (!m) return '/';
+    var to = new URL(decodeURIComponent(m[1]), self.registration.scope);
+    return to.origin === u.origin ? to.href : '/';
+  } catch (e) { return url; }
+}
+
+// 押したら、開いているこよみるを前に出して、その日へ。無ければ開く（入口のページは、中身をすぐ見せる）
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
   var url = (event.notification.data && event.notification.data.url) || '/';
@@ -43,7 +55,7 @@ self.addEventListener('notificationclick', function (event) {
     for (var i = 0; i < list.length; i++) {
       var c = list[i];
       if (c.url.indexOf(self.registration.scope) === 0 && 'focus' in c) {
-        try { c.postMessage({ type: 'koyomi-open', url: url }); } catch (e) {}
+        try { c.postMessage({ type: 'koyomi-open', url: _koyomiUnwrap(url) }); } catch (e) {}
         return c.focus();
       }
     }
