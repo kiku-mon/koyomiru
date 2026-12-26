@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.21 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.22 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,12 +323,103 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
+    const APP_VERSION = 'v0.100.22';   // v0.100.22 起動の時間の内訳を開発者パネルで見られるように（koyomiBootMark・_dbg_boot）
+    // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
     // (前の版) 'v0.100.18';   // v0.100.18 おさそいのひな形に「相手との近さ」（親しい・ふつう・ていねい、最初は親しい）
     // (前の版) v0.100.11   // v0.100.11 おさそいタブの字を全体に大きく。版は version.json にも同じものを書く（tools/check-news.js が止める）。
     // (前の版) v0.100.6   // v0.100.6 🌙 帰り道セット（夜の予定の行き・帰りを下書きから選んで、自分だけのカレンダーに組む。2案はプランの札）。   // v0.100.5 暦でくり返す予定（新月・満月・二十四節気・旧暦の同じ日・一粒万倍日・天赦日）。決まりは kind:'repeatRule' の1行。   // v0.100.4 説明文に「暦は独自の天文計算」。暦の検算の中身は開発者パネルと一緒に、開いたときだけ取りに行く。   // v0.100.3 本番に出すときだけ開発者パネル（約3MB）を外す（tools/build-dist.mjs、.github/workflows/pages.yml）。   // v0.100.1 版は version.json にも同じものを書く（tools/check-news.js が止める）。   // v0.100.0【権威】2026-12-24「あてた、そのバンが残っているユーザーがいたら、強制更新しろ」→ マイナーを上げて、開いている古い版に「あとで」の無い更新の帯を出す（_isForcedVersionJump）
   const APP_LAST_UPDATED = '2026-12-26'; // ★ バージョン更新時は必ずセットで更新
+
+  // ===== v0.100.22: 起動の時間の内訳を測る（開発者パネルで見る） =====
+  // 【権威】2026-12-23 きくモンさん「起動がさ、やっぱ11秒ぐらいかかるんだよね」→ 2026-12-26「はい」（白い時間に効く段階2の前に、どこに時間がかかっているかを測る）
+  //   測る点：ブラウザが知っている時刻（最初の1バイト・最初の描画・受け取り終わり・起動の処理の終わり・全部の読み込み）と、こよみるの印（koyomiBootMark）。
+  //   どれも「開いてから何秒」（performance.now の0＝開いた瞬間）で持つ。
+  //   置き場：端末ごとの速さの記録なので、その端末の中の _dbg_boot（直近5回）。予定などの利用者のデータではない（_dbg_log と同じ扱い）。
+  //   守ること：起動を遅くしない（印は数字を1つ足すだけ、書くのは読み込み後とクラウドの取り込み後の2回だけ）。
+  var KOYOMI_BOOT_KEY = '_dbg_boot', KOYOMI_BOOT_KEEP = 5;
+  var KOYOMI_BOOT_LABELS = {
+    first_byte: '最初の1バイトが届いた', first_script: '最初の部品が動いた', fcp: '最初に何か描いた',
+    early_month: '仮の月間を描いた', main_start: '本体を受け取って読み終えた', month_drawn: '本物の月間を描いた',
+    received: 'ページを全部受け取った', dcl: '起動の処理が終わった', load: '画像なども全部読み込んだ',
+    login_checked: 'ログインの確認が終わった', cloud_settings: 'クラウドの設定を取り込んだ'
+  };
+  window._koyomiBoot = { id: String(Math.round((window.performance && performance.timeOrigin) || Date.now())), marks: [] };
+  function koyomiBootMark(name) {
+    try {
+      var b = window._koyomiBoot;
+      if (!b || !window.performance || typeof performance.now !== 'function') return;
+      for (var i = 0; i < b.marks.length; i++) if (b.marks[i][0] === name) return;   // 1回目だけ
+      b.marks.push([name, Math.round(performance.now())]);
+    } catch (e) {}
+  }
+  // 今の起動の記録（保存はしない）。nav はブラウザの時刻、marks はこよみるの印。数字はどれも「開いてから何ミリ秒」
+  function koyomiBootSnapshot() {
+    var r = { id: window._koyomiBoot && window._koyomiBoot.id, at: new Date().toISOString(), ver: (typeof APP_VERSION !== 'undefined') ? APP_VERSION : '', marks: [], net: '' };
+    try { r.marks = (window._koyomiBoot.marks || []).slice(); } catch (e) {}
+    try {
+      var nv = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      if (nv) {
+        var put = function (k, v) { if (typeof v === 'number' && v > 0) r.marks.push([k, Math.round(v)]); };
+        put('first_byte', nv.responseStart); put('received', nv.responseEnd); put('dcl', nv.domContentLoadedEventEnd);
+        if (nv.transferSize) r.kb = Math.round(nv.transferSize / 1024);
+      }
+      var pt = performance.getEntriesByType && performance.getEntriesByType('paint');
+      for (var i = 0; pt && i < pt.length; i++) if (pt[i].name === 'first-contentful-paint') r.marks.push(['fcp', Math.round(pt[i].startTime)]);
+    } catch (e) {}
+    try { var c = navigator.connection; if (c && c.effectiveType) r.net = c.effectiveType; } catch (e) {}
+    var seen = {};
+    r.marks = r.marks.filter(function (m) { if (seen[m[0]]) return false; seen[m[0]] = 1; return true; }).sort(function (a, b) { return a[1] - b[1]; });
+    return r;
+  }
+  function koyomiBootSave() {
+    try {
+      if (window._isTesting || window._smokeTestRunning) return;   // 全体テストの間は書かない
+      var r = koyomiBootSnapshot(), list = [];
+      try { list = JSON.parse(localStorage.getItem(KOYOMI_BOOT_KEY) || '[]'); } catch (e) { list = []; }
+      if (!Array.isArray(list)) list = [];
+      list = list.filter(function (x) { return x && x.id !== r.id; });
+      list.push(r);
+      localStorage.setItem(KOYOMI_BOOT_KEY, JSON.stringify(list.slice(-KOYOMI_BOOT_KEEP)));
+    } catch (e) {}
+  }
+  // 開発者パネル用の文（1行ずつ）。新しい起動が先頭
+  function koyomiBootReport() {
+    var out = [], list = [];
+    try { list = JSON.parse(localStorage.getItem(KOYOMI_BOOT_KEY) || '[]'); } catch (e) {}
+    if (!Array.isArray(list) || !list.length) return ['まだ記録がありません（一度開き直すと入ります）'];
+    var sec = function (ms) { return (ms / 1000).toFixed(1) + '秒'; };
+    list.slice().reverse().forEach(function (r, i) {
+      var t = r.at ? new Date(r.at) : null;
+      var when = t ? (t.getMonth() + 1) + '/' + t.getDate() + ' ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0') : '';
+      out.push((i === 0 ? '▶ ' : '・') + when + ' ' + (r.ver || '') + (r.net ? ' 回線:' + r.net : '') + (r.kb ? ' 受け取り:' + r.kb + 'KB' : ''));
+      if (i > 0) {   // 前の起動は要点だけ
+        var pick = function (k) { for (var j = 0; j < (r.marks || []).length; j++) if (r.marks[j][0] === k) return r.marks[j][1]; return null; };
+        var md = pick('month_drawn'), dc = pick('dcl'), cs = pick('cloud_settings');
+        out.push('   本物の月間 ' + (md != null ? sec(md) : '—') + '／起動の処理の終わり ' + (dc != null ? sec(dc) : '—') + '／クラウド ' + (cs != null ? sec(cs) : '—'));
+        return;
+      }
+      var prev = 0;
+      (r.marks || []).forEach(function (m) {
+        out.push('   ' + sec(m[1]) + '  ' + (KOYOMI_BOOT_LABELS[m[0]] || m[0]) + '（前から +' + sec(m[1] - prev) + '）');
+        prev = m[1];
+      });
+    });
+    return out;
+  }
+  window.koyomiBootMark = koyomiBootMark; window.koyomiBootSnapshot = koyomiBootSnapshot; window.koyomiBootSave = koyomiBootSave; window.koyomiBootReport = koyomiBootReport;
+  koyomiBootMark('first_script');
+  try {
+    window.addEventListener('load', function () { setTimeout(function () { koyomiBootMark('load'); koyomiBootSave(); }, 0); });
+    (function () {   // ログインの確認とクラウドの取り込みは、終わった印（フラグ）を0.3秒ごとに見る。最長45秒
+      var n = 0, iv = setInterval(function () {
+        n++;
+        if (window._cloudAuthInitialChecked) koyomiBootMark('login_checked');
+        if (window._koyomiSettingsPulledOnce) koyomiBootMark('cloud_settings');
+        if (window._koyomiSettingsPulledOnce || n >= 150) { clearInterval(iv); if (document.readyState === 'complete') koyomiBootSave(); }
+      }, 300);
+    })();
+  } catch (e) {}
     // v0.45.1815: 【権威】2026-08-31、招待リンクを踏んでも初回セットアップ画面が出る件。
     // 原因は置き場所だった。「どこから来たか」を記録する処理を
     // DOMContentLoaded の中に書いていたため、旗が立つのはページ読み込みが
@@ -8774,6 +8865,7 @@ window.koyomiJustFromNotify = koyomiJustFromNotify;
     }
     window.koyomiMonthlyFirstPaint = koyomiMonthlyFirstPaint;
     koyomiMonthlyFirstPaint();
+    try { var _bootCal = document.getElementById('monthlyCalendar'); if (_bootCal && _bootCal.dataset.firstPaint === '1' && typeof koyomiBootMark === 'function') koyomiBootMark('early_month'); } catch (eBm) {}   // v0.100.22: 起動の時間の内訳
     </script>
     <!-- 右サイドバー（タイムツリー方式・全機能） -->
     <div id="monthlySidebar" class="monthly-sidebar" onclick="event.stopPropagation()">
@@ -13058,7 +13150,8 @@ window.koyomiOsasoiList = koyomiOsasoiList;
       </div>
     </div>
   </div>
-  <script>    /**
+  <script>try { if (typeof koyomiBootMark === 'function') koyomiBootMark('main_start'); } catch (eBm) {}   // v0.100.22: 本体（約3MB）を受け取って読み終え、動き始めた時刻
+    /**
      * ============================================================
      * こよみる - GTDアプリケーション
      * ============================================================
@@ -45872,7 +45965,7 @@ window._repairCloudCalendarIds();
       'currentView', 'wgLastScrollTop', 'tlLastScrollTop', 'selectedDailyDate',
       'simpleMode', 'dataVersion',
       // デバッグ
-      '_dbg_log', '_dbg_errors',
+      '_dbg_log', '_dbg_errors', '_dbg_boot',   // v0.100.22: _dbg_boot＝起動の時間の内訳（端末ごと、直近5回）
       // デバイス
       'deviceId',
       // カレンダー
@@ -53958,6 +54051,7 @@ function renderDashboardView() {
     const _ivSet = allSettings && allSettings.ui && allSettings.ui.initialView;
     const startView = (_ivSet && _safeViews.indexOf(_ivSet) !== -1) ? _ivSet : 'monthly';   // v0.99.364: 決まっていないときも月間
     switchView(startView);
+    try { if (typeof koyomiBootMark === 'function') koyomiBootMark('month_drawn'); } catch (eBm) {}   // v0.100.22: 起動の時間の内訳
     try { setTimeout(function() { window._koyomiRideTrackOn = true; }, 0); } catch (eRt) {}
     try { if (sessionStorage.getItem('koyomiGardenReopen')) { sessionStorage.removeItem('koyomiGardenReopen'); setTimeout(function() { switchView('garden'); }, 0); } } catch (eGr) {}   // v0.99.493: 「庭を読み込み直す」のあとは庭へ   // v0.99.491: 起動時のビューへの切り替えは「前回の画面」に数えない
     // setTimeout 200：全スクリプトブロック定義完了＋初期化処理完了後に実行
@@ -90814,6 +90908,9 @@ function showDebugLog(_initOnly) {
   var v = (typeof APP_VERSION !== 'undefined') ? APP_VERSION : '';
   var rows = [];
   rows.push('<h3 style="color:#4facfe;margin:0 0 10px 0;">🔍 デバッグパネル ' + v + '</h3>');
+  // v0.100.22: 起動の時間の内訳（直近の起動はくわしく、前の4回は要点だけ）。koyomiBootReport はパネルの外（本番でも動く部分）にある
+  rows.push('<h4 style="color:#7dd3fc;margin:8px 0 4px;">⏱ 起動の時間の内訳</h4>');
+  (typeof koyomiBootReport === 'function' ? koyomiBootReport() : ['（記録の部品がありません）']).forEach(function(l){ rows.push('<div style="padding:1px 0;border-bottom:1px solid #21262d;white-space:pre-wrap;">' + String(l).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }) + '</div>'); });
   rows.push('<h4 style="color:#ffd700;margin:8px 0 4px;">📋 起動マイルストーン (' + logArr.length + '件)</h4>');
   if (logArr.length === 0) {
     rows.push('<div style="color:#8b949e;">なし</div>');
@@ -91018,6 +91115,9 @@ function showDebugLog(_initOnly) {
       '',
       '[エラー ' + errArr.length + '件]',
       errArr.length ? errArr.slice(0, full ? 50 : 3).map(function(e){ return _clean(e.msg) + ' L' + (e.line||'?'); }).join('\n') : 'なし',
+      '',
+      '[起動の時間の内訳]',
+      (typeof koyomiBootReport === 'function' ? koyomiBootReport().join('\n') : 'なし'),
       '',
       '[同期]',
       _sy.length ? _sy.join('\n') : 'なし',
@@ -120049,6 +120149,32 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        if (/placeholder=|例：/.test(koyomiTodayDeliveryHtml.toString())) _x921.push('見本の文を持たない（決まった言葉だけ）');
        _x921.length ? ng('ST-921: 今日ある？（朝の1行）', _x921.join(',')) : ok('ST-921: 今日ある？（朝の1行）の設定（初期値オン・12:00・なしは選んだ曜日だけ・保存は窓口へ・端末からは送らない）');
      } catch (e) { ng('ST-921: 例外', e.message); }
+    // ===== ST-922: 起動の時間の内訳（v0.100.22） =====
+    // 【権威】2026-12-26 きくモンさん「はい」（起動の11秒がどこにかかっているかを、段階2の前に測る）
+    try {
+      var _x922 = [];
+      ['koyomiBootMark', 'koyomiBootSnapshot', 'koyomiBootSave', 'koyomiBootReport'].forEach(function(f) { if (typeof window[f] !== 'function') _x922.push(f + 'が無い'); });
+      var _m922 = ((window._koyomiBoot && window._koyomiBoot.marks) || []).map(function(m) { return m[0]; });
+      ['first_script', 'main_start', 'month_drawn'].forEach(function(k) { if (_m922.indexOf(k) === -1) _x922.push('印が無い:' + k); });
+      // 順番：最初の部品 → 本体 → 本物の月間
+      var _t922 = {}; ((window._koyomiBoot && window._koyomiBoot.marks) || []).forEach(function(m) { _t922[m[0]] = m[1]; });
+      if (!(_t922.first_script <= _t922.main_start && _t922.main_start <= _t922.month_drawn)) _x922.push('印の順番が違う');
+      // 同じ印は1回だけ
+      var _n922 = window._koyomiBoot.marks.length; koyomiBootMark('first_script'); if (window._koyomiBoot.marks.length !== _n922) _x922.push('同じ印を2回入れた');
+      // 記録の形（保存はしない）：数字は開いてからのミリ秒、時刻の順
+      var _r922 = koyomiBootSnapshot();
+      if (!_r922 || !_r922.id || !_r922.ver || !Array.isArray(_r922.marks) || !_r922.marks.length) _x922.push('記録の形');
+      else for (var _i922 = 1; _i922 < _r922.marks.length; _i922++) if (_r922.marks[_i922][1] < _r922.marks[_i922 - 1][1]) { _x922.push('時刻の順でない'); break; }
+      // 全体テストの間は書かない
+      var _b922 = localStorage.getItem('_dbg_boot'); koyomiBootSave(); if (localStorage.getItem('_dbg_boot') !== _b922) _x922.push('テスト中に書いた');
+      // パネル用の文がある・名前が日本語で出る
+      var _rp922 = koyomiBootReport();
+      if (!Array.isArray(_rp922) || !_rp922.length) _x922.push('パネル用の文が無い');
+      if (KOYOMI_BOOT_LABELS.month_drawn !== '本物の月間を描いた') _x922.push('名前');
+      // 置き場の決まり（端末ごとの記録、直近5回）
+      if (KOYOMI_BOOT_KEY !== '_dbg_boot' || KOYOMI_BOOT_KEEP !== 5) _x922.push('置き場');
+      _x922.length === 0 ? ok('ST-922: 起動の時間の内訳（最初の部品・本体・本物の月間の印、ブラウザの時刻と合わせて端末に直近5回、開発者パネルに出す）') : ng('ST-922: 起動の時間の内訳', _x922.join(','));
+    } catch (e) { ng('ST-922: 例外', e.message); }
      // ===== ST-913: 通知の行き先（nid の印・長く待つ）と「さっき届いた通知」の帯（v0.99.618） =====
      // 【権威】2026-12-24「遷移しないことが最近多い…直せ」「何の種類の通知なのかを一目瞭然化」
      try {
@@ -126845,6 +126971,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _tpag_allowed = new Set([
          '_dev_snapshot',          // スナップショット更新は許容
          '_dbg_log',               // デバッグログ追記は許容
+         '_dbg_boot',              // v0.100.22: 起動の時間の内訳（起動のあとに書く）
          'currentView',            // ビュー切替テストで変化する
          'wgLastScrollTop',        // スクロール位置変化は許容
          'escapeLog',              // アプリ起動時に自動記録される（open/inspect）
