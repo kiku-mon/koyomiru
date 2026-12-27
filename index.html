@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.33 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.34 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,7 +323,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.33';   // v0.100.33 お金の欄：返済の見込みバー（koyomiMoneyRepay、起点は返済の行の start/startOn）、言い方を前向きに（用意すればそろいます）。お知らせはぼかして書く
+    const APP_VERSION = 'v0.100.34';   // v0.100.34 お金の欄：返済の行ごとのバー・毎月の額は予定から拾う（koyomiMoneyLoanMonthly）・合計と差し引きは「くわしく」の頭へ
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
     // (前の版) 'v0.100.18';   // v0.100.18 おさそいのひな形に「相手との近さ」（親しい・ふつう・ていねい、最初は親しい）
@@ -51117,35 +51117,80 @@ window.koyomiMoneyFewNextHtml = koyomiMoneyFewNextHtml;
 //   メインの決定：返した分が満ちていく向き。起点＝返済の行に起点を記した時の残り。借り足したら満ちた分が戻る（責める言葉は出さず事実だけ小さく）
 //   正：返済の行（allTasks kind:'money' cat:'loan'）の start（起点の残り）・startOn（その日）。表は増やさない（第4条）
 //   起点が無い返済の行は、同期のあと koyomiMoneyLoanStartFill が今の残りで1回だけ記す。手持ちを直すで新しく返済の行を作ったときも記す
-function koyomiMoneyRepay(all, today) {
+// v0.100.34 【権威】2026-12-28 要望：返済の行ごとに1本ずつバー。毎月の額は入れてもらわず、予定（▲）から拾う。合計と差し引きは「くわしく」の一覧の頭へ
+//   毎月の額の決まり：行に毎月の額があればそれ。無ければ「返す予定」（link）の言葉を含む▲、それも無ければ名前が片方をまるごと含む▲（数字・かっこ書きは外して比べる、2字以上）。
+//   拾った▲のうち、まだ✓していない一番近い日のもの、無ければ一番最近のものの額。拾っても行の残り（amount）は書き換えない（残りを減らすのは返す予定に✓したときだけ・前のまま）
+function koyomiMoneyLoanCore(s) {
+  return koyomiMoneyNorm(String(s == null ? '' : s).replace(/[（(][^）)]*[）)]/g, '')).replace(/^[0-9]+/, '');
+}
+window.koyomiMoneyLoanCore = koyomiMoneyLoanCore;
+function koyomiMoneyLoanMonthly(p, tasks, parse, today) {
+  var own = koyomiMoneyNum(p && p.monthly);
+  if (own !== null && own > 0) return { amt: own, from: '' };
+  var link = koyomiMoneyNorm(p && p.link), core = koyomiMoneyLoanCore(p && p.name), hit = [];
+  if (!link && core.length < 2) return null;
+  (tasks || []).forEach(function(t) {
+    if (!t || t.deleted || (t.kind || 'task') !== 'task' || !t.date) return;
+    var r = parse(t.text); if (!r || !(r.out > 0)) return;
+    var nm = koyomiMoneyPlanName(t.text), c = koyomiMoneyLoanCore(nm), ok;
+    if (link) ok = koyomiMoneyNorm(t.text).indexOf(link) !== -1;
+    else ok = c.length >= 2 && (c.indexOf(core) !== -1 || core.indexOf(c) !== -1);
+    if (ok) hit.push({ t: t, out: r.out, name: nm, open: !(t.completed === true || t.done === true) && String(t.date) >= String(today) });
+  });
+  if (!hit.length) return null;
+  var up = hit.filter(function(h) { return h.open; }).sort(function(a, b) { return String(a.t.date) < String(b.t.date) ? -1 : 1; });
+  var pick = up[0] || hit.sort(function(a, b) { return String(a.t.date) < String(b.t.date) ? 1 : -1; })[0];
+  return { amt: pick.out, from: pick.name || '予定' };
+}
+window.koyomiMoneyLoanMonthly = koyomiMoneyLoanMonthly;
+// 返済の行ごとの見通し（起点・返した分・毎月の額・返し終わりの見込み）と合計
+function koyomiMoneyRepay(all, today, tasks, parse) {
   var loans = ((all && all.rows) || []).filter(function(r) { return r.cat === 'loan' && r.now !== null; });
   if (!loans.length) return null;
-  var startSum = 0, nowSum = 0, added = 0, since = '', maxM = 0, missing = 0, never = 0;
-  loans.forEach(function(r) {
+  var startSum = 0, nowSum = 0, added = 0, since = '', maxM = 0, gap = 0;
+  var rows = loans.map(function(r) {
     var st = koyomiMoneyNum(r.p.start); if (st === null) st = r.now;
-    startSum += st; nowSum += r.now; if (r.now > st) added += r.now - st;
+    var mo = koyomiMoneyLoanMonthly(r.p, tasks, parse, today), plan = mo ? koyomiMoneyLoanPlan(r.now, r.rate, mo.amt) : null;
+    var paid = Math.max(0, st - r.now), x = { r: r, start: st, now: r.now, paid: paid, added: Math.max(0, r.now - st),
+      pct: st > 0 ? Math.max(0, Math.min(100, Math.floor(paid / st * 100))) : (r.now === 0 ? 100 : 0), monthly: mo, plan: plan,
+      endLabel: (r.now > 0 && plan && !plan.never && plan.months) ? koyomiMoneyMonthLabel(today, plan.months) : '' };
+    startSum += st; nowSum += r.now; added += x.added;
     if (r.p.startOn && (!since || String(r.p.startOn) < since)) since = String(r.p.startOn);
-    if (r.now > 0) { if (!r.plan) missing++; else if (r.plan.never) never++; else if (r.plan.months > maxM) maxM = r.plan.months; }
+    if (r.now > 0) { if (x.endLabel) { if (plan.months > maxM) maxM = plan.months; } else gap++; }
+    return x;
   });
-  if (startSum <= 0) return null;
-  var paid = startSum - nowSum;
-  return { start: startSum, now: nowSum, paid: Math.max(0, paid), added: added, pct: Math.max(0, Math.min(100, Math.floor(Math.max(0, paid) / startSum * 100))),
-    since: since, done: nowSum === 0, months: (missing || never) ? null : maxM, endLabel: (missing || never || nowSum === 0) ? '' : koyomiMoneyMonthLabel(today, maxM), missing: missing, never: never };
+  var paid = Math.max(0, startSum - nowSum);
+  return { rows: rows, start: startSum, now: nowSum, paid: paid, added: added, since: since, done: nowSum === 0,
+    pct: startSum > 0 ? Math.max(0, Math.min(100, Math.floor(paid / startSum * 100))) : 0,
+    endLabel: (!gap && nowSum > 0 && maxM) ? koyomiMoneyMonthLabel(today, maxM) : '' };
 }
 window.koyomiMoneyRepay = koyomiMoneyRepay;
-function koyomiMoneyRepayHtml(rp, y) {
+// 「くわしく」の中の返済の一覧：頭に返済の残り・差し引きと全体の小さなバー、そのあと行ごとに1本ずつ
+function koyomiMoneyRepayHtml(rp, y, all) {
   if (!rp) return '';
-  var md = rp.since ? (function(d) { var t = (typeof getTodayStr === 'function') ? getTodayStr() : ''; return (t && t.slice(0, 4) !== d.slice(0, 4) ? d.slice(0, 4) + '/' : '') + koyomiMoneyMD(d); })(rp.since) : '';
+  var RED = '#c0392b', GRAY = '#8e8e8e';
+  var md = function(d) { var t = (typeof getTodayStr === 'function') ? getTodayStr() : ''; return (t && t.slice(0, 4) !== d.slice(0, 4) ? d.slice(0, 4) + '/' : '') + koyomiMoneyMD(d); };
   var h = '<div data-money-repay style="margin:6px 0 4px;">' +
-    '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;"><span style="color:#8e8e8e;white-space:nowrap;">返済</span>' +
-    '<span style="white-space:nowrap;">返した <b style="color:#1b5e20;">' + y(rp.paid) + '</b></span>' +
-    '<span style="white-space:nowrap;color:#8e8e8e;">/ 起点 ' + y(rp.start) + (md ? '（' + md + 'から）' : '') + '</span>' +
-    koyomiMoneyBarHtml(rp.pct) + '<b style="white-space:nowrap;">' + rp.pct + '%</b></div>';
-  if (rp.done) h += '<div data-money-repay-end style="color:#1b5e20;">返し終わりました 🎉</div>';
-  else if (rp.endLabel) h += '<div data-money-repay-end>このペースなら <b style="color:#2f6fed;">' + rp.endLabel + 'ごろ</b> に返し終わる見込みです</div>';
-  else if (rp.missing) h += '<div data-money-repay-end style="color:#8e8e8e;">毎月の返す額を入れると、返し終わりの見込みが出ます</div>';
-  else if (rp.never) h += '<div data-money-repay-end style="color:#8e8e8e;">毎月の額を利息より少し多くすると、返し終わりの見込みが出ます</div>';
-  if (rp.added > 0) h += '<div data-money-repay-added style="color:#8e8e8e;font-size:0.9em;">借り足し ' + y(rp.added) + '</div>';
+    '<div data-money-repay-total style="display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;">' +
+    '<span style="white-space:nowrap;"><span style="color:' + GRAY + ';">返済の残り</span> <b style="color:' + RED + ';">' + y(rp.now > 0 ? -rp.now : 0) + '</b></span>' +
+    (all ? '<span style="white-space:nowrap;"><span style="color:' + GRAY + ';">差し引き</span> <b style="color:' + (all.net < 0 ? RED : '#1b5e20') + ';">' + y(all.net) + '</b></span>' : '') + '</div>' +
+    '<div data-money-repay-all style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:0.9em;color:' + GRAY + ';">' +
+    '<span style="white-space:nowrap;">ぜんぶで 返した ' + y(rp.paid) + ' / ' + y(rp.start) + (rp.since ? '（' + md(rp.since) + 'から）' : '') + '</span>' +
+    koyomiMoneyBarHtml(rp.pct) + '<span>' + rp.pct + '%</span>' +
+    (rp.endLabel ? '<span style="white-space:nowrap;">' + rp.endLabel + 'ごろ ぜんぶ返し終わる見込み</span>' : '') + '</div>';
+  rp.rows.forEach(function(x) {
+    var nm = _escapeHtml(String(x.r.p.name || '（名前なし）'));
+    h += '<div data-money-repay-row style="margin-top:6px;padding-top:4px;border-top:1px solid #f0f0f0;">' +
+      '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;"><span style="color:' + GRAY + ';">' + nm + '</span>' +
+      '<b data-money-loan-amt style="white-space:nowrap;color:' + RED + ';">' + (x.now > 0 ? '−' + y(x.now) : '0') + '</b>' +
+      koyomiMoneyBarHtml(x.pct) + '<b style="white-space:nowrap;">' + x.pct + '%</b></div>' +
+      '<div style="font-size:0.9em;color:' + GRAY + ';">' +
+      (x.now === 0 ? '<span style="color:#1b5e20;">返し終わりました 🎉</span>' :
+        (x.monthly ? '毎月 <b style="color:#333;">' + y(x.monthly.amt) + '円</b>' + (x.monthly.from ? '（' + _escapeHtml(x.monthly.from) + 'の予定から）' : '') +
+          (x.endLabel ? '・<b style="color:#2f6fed;">' + x.endLabel + 'ごろ</b> 返し終わる見込み' : (x.plan && x.plan.never ? '・今の毎月の額だと、利息の分で残りが減りにくいです' : ''))
+          : '<span data-money-loan-pick onclick="openMoneyPurseModal()" style="cursor:pointer;color:#2f6fed;">どの予定で返しているか選ぶ ▸</span>')) +
+      (x.added > 0 ? '　<span data-money-repay-added>借り足し ' + y(x.added) + '</span>' : '') + '</div></div>';
+  });
   return h + '</div>';
 }
 window.koyomiMoneyRepayHtml = koyomiMoneyRepayHtml;
@@ -51441,20 +51486,19 @@ function renderMonthlyMoneyLine() {
           _restHtml = '<div data-money-rest style="margin-top:3px;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;">' + _parts.join('') + '</div>';
         }
         // v0.100.23: 投資・不動産・返済は手持ちに混ぜず、別に出す。どれかがあるときだけ差し引きも
+        var _cs0 = _all.cats;
         try {
           // v0.100.32 【権威】2026-12-27 きくモン（返済の行がいつも見えていると気になる）→ 直後に「合計は全部出していいよ」
           //   → 投資・不動産・返済の残り・差し引きの合計は上に。返済の1件ずつの内訳だけ畳んだ「くわしく」の中（計算は変えない）
-          var _cs = _all.cats, _more = [], _moreLoan = [];
+          var _cs = _all.cats, _more = [];
           if (_cs.invest.count) _more.push(['投資', _cs.invest.total, GREEN]);
           if (_cs.estate.count) _more.push(['不動産', _cs.estate.total, GREEN]);
-          if (_cs.loan.count) _moreLoan.push(['返済の残り', _all.loanTotal > 0 ? -_all.loanTotal : 0, RED]);
-          if (_more.length || _moreLoan.length) _moreLoan.push(['差し引き', _all.net, _all.net < 0 ? RED : GREEN]);
           var _moreRow = function(list, attr) {
             return '<div ' + attr + ' style="margin-top:2px;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;">' + list.map(function(m) {
               return '<span style="white-space:nowrap;"><span style="color:' + GRAY + ';">' + m[0] + '</span> <span style="color:' + m[2] + ';font-weight:700;">' + y(m[1]) + '</span></span>';
             }).join('') + '</div>';
           };
-          if (_more.length || _moreLoan.length) _restHtml += _moreRow(_more.concat(_moreLoan), 'data-money-more');
+          if (_more.length) _restHtml += _moreRow(_more, 'data-money-more');   // v0.100.34 返済の残り・差し引きは「くわしく」の返済の一覧の頭（koyomiMoneyRepayHtml）
         } catch (eMore) {}
 
         var _purseHtml = '', _plusHtml = '';
@@ -51511,13 +51555,12 @@ function renderMonthlyMoneyLine() {
           //   → 今月の出る・入る・差と、手持ち→月末の見込みを一番上に大きく。今自由に使える額・支払いのバーはその下、支払いの並びは畳む
           '<div data-money-main style="font-size:1.15em;">' + (_hasRows ? _rowsHtml : '<div style="color:' + GRAY + ';">▲▽の予定はまだない</div>') + _restHtml + '</div>' +
           _plusHtml +
-          koyomiMoneyRepayHtml(koyomiMoneyRepay(_all, today), y) +
           koyomiMoneyFreeHtml(_fr, y) +
           koyomiMoneyGaugeHtml(_np, y, _mp, _q) +
           koyomiMoneyFewNextHtml(_payCount, _m, _nm);
         // v0.100.31 口座の一覧と入口は1行に畳む（開閉は allSettings.ui.moneyPurseOpen）。口座が0件なら入口はそのまま出す
         // v0.100.32 返済でない口座は上（_plusHtml）。畳んだ中は返済の1件ずつの行と入口だけ
-        var _foldBody = _purseHtml + _linksHtml;
+        var _foldBody = (_cs0.loan.count ? koyomiMoneyRepayHtml(koyomiMoneyRepay(_all, today, allTasks, _parseMoneyLine), y, _all) : _purseHtml) + _linksHtml;
         var _foldHtml = (_all.count > 0 && !koyomiMoneyPurseOpen())
           ? '<div data-money-purse-toggle onclick="koyomiMoneyTogglePurse()" style="cursor:pointer;color:#2f6fed;margin-top:2px;">📂 くわしく・手持ちを直す ▸</div>' + (bad > 0 ? '<div style="color:#c07a2a;">⚠️ ▲▽が' + bad + '件、金額を読めませんでした</div>' : '')
           : (_all.count > 0 ? '<div data-money-purse-toggle onclick="koyomiMoneyTogglePurse()" style="cursor:pointer;color:#2f6fed;margin-top:2px;">📂 くわしく ▾ 畳む</div>' : '') + _foldBody;
