@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.42 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.43 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,7 +323,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.42';   // v0.100.42 円：今と理想を横に（allSettings.money.ideal）、指が触れたら名前と額、名前なしの切れは日付と額
+    const APP_VERSION = 'v0.100.43';   // v0.100.43 理想の円：空でも同じ大きさの丸、入れていない名前は今の額で全体を描く、0も入る、入力欄をそろえる
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
     // (前の版) 'v0.100.18';   // v0.100.18 おさそいのひな形に「相手との近さ」（親しい・ふつう・ていねい、最初は親しい）
@@ -51268,6 +51268,10 @@ window.koyomiMoneyRepayFromHtml = koyomiMoneyRepayFromHtml;
 // v0.100.41 【権威】2026-12-28 本人「まず、えんぐらふでつくってよ…ホバーしたら、（名前）、（額）円とか、でかくでるのとかがいい」→ メインの指示：分類なし、
 //   今月（1日〜末日）の▲を名前ごとにまとめた円（真ん中があいた形）。押す・指を置くと真ん中に名前と額を大きく。3%に満たない切れは「そのほか」にまとめ、押すと中身を並べる。
 //   開いているかは allSettings.ui.moneyPieOpen（クラウドの1か所）。外の部品は使わない（SVG だけ）
+// v0.100.43 【権威】2026-12-28 本人「理想を入れるっていう円グラフがさ、右上にずれてしまってる」「0も入れられるようにして」
+//   → 理想が空でも今の円と同じ大きさ・同じ高さの点線の丸。理想の円は「入れた名前は理想の額・入れていない名前は今の額」で全体を描き、今の合計と同じ範囲で比べる。
+//   理想の入力は名前（2行まで）と今の額を左、理想の欄を右にそろえる
+//   本人「夢に日付を入れる…理想に日付を入れるの」→ 理想の円全体に「いつまでの理想か」の日付を1つ（allSettings.money.idealBy＝'YYYY-MM-DD'、空なら日付なし）
 // v0.100.42 【権威】2026-12-28 本人「スマホだと…軽くタップしたら…出るようにしたら」「理想の円グラフもその右側…理想はちゃんと入力できて」
 //   → 今の円と理想の円を横に並べる（狭い画面でも2つ並ぶ大きさ）。切れ・名前は指が触れた時点（pointerdown）と押したとき（click）の両方で出す。
 //   理想は名前ごとの額（円）。正は allSettings.money.ideal（{ 名前を整えた鍵: { name, amt } }、クラウドの1か所）。名前で覚えるので来月も使える。
@@ -51302,13 +51306,36 @@ function koyomiMoneySetIdeal(key, name, val) {
     if (!allSettings.money || typeof allSettings.money !== 'object') allSettings.money = {};
     if (!allSettings.money.ideal || typeof allSettings.money.ideal !== 'object') allSettings.money.ideal = {};
     var n = (typeof parsePurseAmount === 'function') ? parsePurseAmount(String(val == null ? '' : val)) : Number(String(val).replace(/[,，]/g, ''));
-    if (String(val == null ? '' : val).trim() === '' || n === null || !isFinite(n) || n <= 0) delete allSettings.money.ideal[key];
+    // v0.100.43 本人「理想は0なんだよ…0も入れられるようにしてよ」→ 空＝外す、0＝理想は払わない（0として残す）
+    if (String(val == null ? '' : val).trim() === '' || n === null || !isFinite(n) || n < 0) delete allSettings.money.ideal[key];
     else allSettings.money.ideal[key] = { name: String(name || '').slice(0, 30), amt: Math.round(Math.abs(n)) };
     if (typeof saveAllSettings === 'function') saveAllSettings();
   } catch (e) {}
   if (typeof renderMonthlyMoneyLine === 'function') renderMonthlyMoneyLine();
 }
 window.koyomiMoneySetIdeal = koyomiMoneySetIdeal;
+function koyomiMoneyIdealBy() {
+  var v = (typeof allSettings !== 'undefined' && allSettings && allSettings.money) ? allSettings.money.idealBy : '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : '';
+}
+window.koyomiMoneyIdealBy = koyomiMoneyIdealBy;
+function koyomiMoneySetIdealBy(val) {
+  try {
+    if (typeof allSettings === 'undefined' || !allSettings) return;
+    if (!allSettings.money || typeof allSettings.money !== 'object') allSettings.money = {};
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(val || ''))) allSettings.money.idealBy = String(val); else delete allSettings.money.idealBy;
+    if (typeof saveAllSettings === 'function') saveAllSettings();
+  } catch (e) {}
+  if (typeof renderMonthlyMoneyLine === 'function') renderMonthlyMoneyLine();
+}
+window.koyomiMoneySetIdealBy = koyomiMoneySetIdealBy;
+// 'YYYY-MM-DD' → full＝2027/6/30、short＝今年なら 6/30・ほかの年は 2027/6/30
+function koyomiMoneyIdealByLabel(by, today) {
+  if (!by) return { full: '', short: '' };
+  var Y = by.slice(0, 4), md = parseInt(by.slice(5, 7), 10) + '/' + parseInt(by.slice(8, 10), 10);
+  return { full: Y + '/' + md, short: (today && String(today).slice(0, 4) === Y) ? md : Y + '/' + md };
+}
+window.koyomiMoneyIdealByLabel = koyomiMoneyIdealByLabel;
 function koyomiMoneyPieOpen() { try { return !!(typeof allSettings !== 'undefined' && allSettings && allSettings.ui && allSettings.ui.moneyPieOpen); } catch (e) { return false; } }
 window.koyomiMoneyPieOpen = koyomiMoneyPieOpen;
 function koyomiMoneyTogglePie() {
@@ -51347,33 +51374,49 @@ function koyomiMoneyPieHtml(pd, y) {
   var colorOf = function(k) { if (!colors[k]) colors[k] = KOYOMI_MONEY_PIE_COLORS[ci++ % KOYOMI_MONEY_PIE_COLORS.length]; return colors[k]; };
   pd.slices.forEach(function(sl) { colorOf(sl.key); });
   var curAmt = {}; pd.all.forEach(function(x) { curAmt[x.key] = x; });
-  var ideal = Object.keys(im).filter(function(k) { return im[k] && im[k].amt > 0; }).map(function(k) { return { key: k, name: im[k].name || k, amt: im[k].amt }; }).sort(function(a, b) { return b.amt - a.amt; });
+  var has = function(k) { return !!(im[k] && typeof im[k].amt === 'number' && im[k].amt >= 0); };
+  var setKeys = Object.keys(im).filter(has);
+  // 理想の円：今の切れと同じまとまりで、入れた名前は理想の額、入れていない名前は今の額。今月に無い名前の理想は足す
+  var ideal = [];
+  pd.slices.forEach(function(sl) {
+    var a = sl.members ? sl.members.reduce(function(t, x) { return t + (has(x.key) ? im[x.key].amt : x.amt); }, 0) : (has(sl.key) ? im[sl.key].amt : sl.amt);
+    ideal.push({ key: sl.key, name: sl.name, amt: a, set: !sl.members && has(sl.key) });
+  });
+  setKeys.forEach(function(k) { if (!curAmt[k]) ideal.push({ key: k, name: im[k].name || k, amt: im[k].amt, set: true }); });
   var idealTotal = ideal.reduce(function(a, x) { return a + x.amt; }, 0);
-  window._koyomiMoneyPie = { slices: pd.slices, all: pd.all, total: pd.total, m: m, ideal: ideal, idealTotal: idealTotal, idealMap: im, curAmt: curAmt };
+  var idealSlices = ideal.filter(function(x) { return x.amt > 0; });
+  var idealSet = setKeys.map(function(k) { return { key: k, name: (curAmt[k] && curAmt[k].name) || im[k].name || k, amt: im[k].amt }; }).sort(function(a, b) { return ((curAmt[b.key] || {}).amt || 0) - ((curAmt[a.key] || {}).amt || 0); });
+  var byL = koyomiMoneyIdealByLabel(koyomiMoneyIdealBy(), pd.from), byPre = byL.short ? byL.short + 'までに ' : '';
+  window._koyomiMoneyPie = { byFull: byL.full, byPre: byPre, slices: pd.slices, all: pd.all, total: pd.total, m: m, ideal: ideal, idealSet: idealSet, idealTotal: idealTotal, idealMap: im, curAmt: curAmt };
   var box = 'position:relative;flex:1 1 0;min-width:0;max-width:240px;';
   var center = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:50%;text-align:center;pointer-events:none;line-height:1.25;';
   var curPie = '<div data-money-pie-cur style="' + box + '"><div style="text-align:center;color:#8e8e8e;font-size:0.85em;">今</div><div style="position:relative;">' + koyomiMoneyPieSvg(pd.slices, pd.total, 'cur', colorOf) +
     '<div data-money-pie-center="cur" style="' + center + '">' + koyomiMoneyPieCenter(null, 'cur') + '</div></div></div>';
-  var idealPie = ideal.length ? '<div data-money-pie-ideal style="' + box + '"><div style="text-align:center;color:#8e8e8e;font-size:0.85em;">理想</div><div style="position:relative;">' + koyomiMoneyPieSvg(ideal, idealTotal, 'ideal', colorOf) +
+  var lab = function(t) { return '<div style="text-align:center;color:#8e8e8e;font-size:0.85em;">' + t + '</div>'; };
+  var idealPie = idealSet.length && idealTotal > 0 ? '<div data-money-pie-ideal style="' + box + '">' + lab(byL.full ? byL.full + 'の理想' : '理想') + '<div style="position:relative;">' + koyomiMoneyPieSvg(idealSlices, idealTotal, 'ideal', colorOf) +
     '<div data-money-pie-center="ideal" style="' + center + '">' + koyomiMoneyPieCenter(null, 'ideal') + '</div></div></div>'
-    : '<div data-money-pie-ideal="none" style="' + box + 'display:flex;align-items:center;justify-content:center;"><span data-money-ideal-open onclick="koyomiMoneyToggleIdealEdit()" style="cursor:pointer;color:#2f6fed;border:1px dashed #9db8f0;border-radius:50%;width:80%;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;text-align:center;">理想を<br>入れる ▸</span></div>';
+    : '<div data-money-pie-ideal="' + (idealSet.length ? 'zero' : 'none') + '" data-money-ideal-open onclick="koyomiMoneyToggleIdealEdit()" style="' + box + 'cursor:pointer;">' + lab('理想') + '<div style="position:relative;">' +
+      '<svg viewBox="0 0 220 220" style="width:100%;height:auto;display:block;"><circle cx="110" cy="110" r="100" fill="none" stroke="#9db8f0" stroke-width="2" stroke-dasharray="6 6"></circle></svg>' +
+      '<div style="' + center + 'color:#2f6fed;font-size:1em;">理想を<br>入れる ▸</div></div></div>';
   var legend = pd.slices.map(function(sl) {
     return '<span data-money-pie-leg="' + escAttr(sl.key) + '" onpointerdown="koyomiMoneyPieShow(this.getAttribute(\'data-money-pie-leg\'))" onclick="koyomiMoneyPieShow(this.getAttribute(\'data-money-pie-leg\'))" style="cursor:pointer;white-space:nowrap;"><span style="display:inline-block;width:0.8em;height:0.8em;border-radius:2px;background:' + colorOf(sl.key) + ';margin-right:3px;vertical-align:-1px;"></span>' + _escapeHtml(sl.name) + '</span>';
   }).join('');
   // 今と理想の差（理想を入れた名前だけ、前向きな言い方）
-  var diff = ideal.map(function(x) {
+  var diff = idealSet.map(function(x) {
     var now = curAmt[x.key] ? curAmt[x.key].amt : 0, d = now - x.amt;
     return '<div data-money-ideal-diff style="display:flex;flex-wrap:wrap;gap:0 8px;"><span style="color:#8e8e8e;">' + _escapeHtml(x.name) + '</span><span>今 ' + y(now) + '円 → 理想 ' + y(x.amt) + '円</span>' +
-      (d > 0 ? '<b style="color:#2f6fed;">あと ' + y(d) + '円 おさえれば理想</b>' : '<b style="color:#1b5e20;">理想におさまっています ✓</b>') + '</div>';
-  }).join('');
+      (d > 0 ? '<b style="color:#2f6fed;">' + byPre + 'あと ' + y(d) + '円 おさえれば理想</b>' : '<b style="color:#1b5e20;">理想におさまっています ✓</b>') + '</div>';
+  }).join('') + (idealSet.length && pd.total - idealTotal > 0 ? '<div data-money-ideal-sum style="margin-top:2px;">ぜんぶで　今 ' + y(pd.total) + '円 → 理想 ' + y(idealTotal) + '円　<b style="color:#2f6fed;">' + byPre + 'あと ' + y(pd.total - idealTotal) + '円 おさえれば理想</b></div>' : '');
   var edit = '';
   if (window._koyomiMoneyIdealEdit) {
     edit = '<div data-money-ideal-edit style="margin:6px 0;padding:8px;border:1px solid #e6e6e6;border-radius:8px;">' +
-      '<div style="color:#8e8e8e;font-size:0.85em;margin-bottom:4px;">名前ごとに、ひと月の理想の額を入れます（空にすると外れます）。名前で覚えるので、来月も同じ名前に使えます</div>' +
+      '<div style="color:#8e8e8e;font-size:0.85em;margin-bottom:4px;">名前ごとに、ひと月の理想の額を入れます（0も入れられます。空にすると外れます）。名前で覚えるので、来月も同じ名前に使えます</div>' +
+      '<div data-money-ideal-by-row style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:4px 0 8px;">いつまでの理想 <input type="date" data-money-ideal-by value="' + escAttr(koyomiMoneyIdealBy()) + '" onchange="koyomiMoneySetIdealBy(this.value)" style="padding:6px;border:1px solid #ccc;border-radius:6px;font-size:1em;"><span style="color:#8e8e8e;font-size:0.85em;">（空でもかまいません）</span></div>' +
       pd.all.map(function(x) {
-        var v = im[x.key] ? String(im[x.key].amt) : '';
-        return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:3px 0;"><span style="min-width:6em;">' + _escapeHtml(x.name) + '</span><span style="color:#8e8e8e;font-size:0.85em;">今 ' + y(x.amt) + '円</span>' +
-          '<span>理想 <input data-money-ideal-input="' + escAttr(x.key) + '" inputmode="numeric" value="' + escAttr(v) + '" placeholder="額" onchange="koyomiMoneySetIdeal(this.getAttribute(\'data-money-ideal-input\'), ' + escAttr(JSON.stringify(x.name)) + ', this.value)" style="width:7em;padding:6px;border:1px solid #ccc;border-radius:6px;font-size:1em;">円</span></div>';
+        var v = has(x.key) ? String(im[x.key].amt) : '';
+        return '<div data-money-ideal-row style="display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;margin:4px 0;">' +
+          '<div style="min-width:0;"><div style="overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-all;line-height:1.25;">' + _escapeHtml(x.name) + '</div><div style="color:#8e8e8e;font-size:0.85em;">今 ' + y(x.amt) + '円</div></div>' +
+          '<div style="white-space:nowrap;">理想 <input data-money-ideal-input="' + escAttr(x.key) + '" inputmode="numeric" value="' + escAttr(v) + '" placeholder="額" onchange="koyomiMoneySetIdeal(this.getAttribute(\'data-money-ideal-input\'), ' + escAttr(JSON.stringify(x.name)) + ', this.value)" style="width:6.5em;padding:6px;border:1px solid #ccc;border-radius:6px;font-size:1em;">円</div></div>';
       }).join('') + '<div onclick="koyomiMoneyToggleIdealEdit()" style="cursor:pointer;color:#2f6fed;margin-top:4px;">▴ 閉じる</div></div>';
   }
   return head + '<div data-money-pie style="margin:4px 0 8px;">' +
@@ -51381,7 +51424,7 @@ function koyomiMoneyPieHtml(pd, y) {
     '<div data-money-pie-detail style="font-size:1.25em;font-weight:700;min-height:1.4em;margin-top:6px;">' + koyomiMoneyPieDetail(null, y) + '</div>' +
     '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:0.95em;">' + legend + '</div>' +
     (diff ? '<div style="margin-top:6px;">' + diff + '</div>' : '') +
-    (ideal.length && !window._koyomiMoneyIdealEdit ? '<div data-money-ideal-open onclick="koyomiMoneyToggleIdealEdit()" style="cursor:pointer;color:#2f6fed;margin-top:4px;">理想を直す ▸</div>' : '') + edit + '</div>';
+    (idealSet.length && !window._koyomiMoneyIdealEdit ? '<div data-money-ideal-open onclick="koyomiMoneyToggleIdealEdit()" style="cursor:pointer;color:#2f6fed;margin-top:4px;">理想を直す ▸</div>' : '') + edit + '</div>';
 }
 window.koyomiMoneyPieHtml = koyomiMoneyPieHtml;
 // 鍵の名前・今の額・理想の額
@@ -51389,14 +51432,15 @@ function koyomiMoneyPieFind(key) {
   var pz = window._koyomiMoneyPie; if (!pz || key == null) return null;
   var sl = pz.slices.filter(function(x) { return x.key === key; })[0] || pz.all.filter(function(x) { return x.key === key; })[0] || null;
   var id = pz.ideal.filter(function(x) { return x.key === key; })[0] || null;
+  var setv = (pz.idealSet || []).filter(function(x) { return x.key === key; })[0] || null;
   if (!sl && !id) return null;
-  return { sl: sl, id: id, name: sl ? sl.name : id.name };
+  return { sl: sl, id: id, set: setv, name: sl ? sl.name : id.name };
 }
 function koyomiMoneyPieCenter(key, which, y) {
   var pz = window._koyomiMoneyPie; if (!pz) return '';
   y = y || function(n) { return Number(n).toLocaleString('ja-JP'); };
   var f = koyomiMoneyPieFind(key), tot = which === 'ideal' ? pz.idealTotal : pz.total;
-  if (!f) return '<div style="color:#8e8e8e;font-size:0.8em;">' + (which === 'ideal' ? '理想' : pz.m + '月の出る▲') + '</div><div style="font-weight:700;font-size:1em;">' + y(tot) + '円</div>';
+  if (!f) return '<div style="color:#8e8e8e;font-size:0.8em;">' + (which === 'ideal' ? (pz.byFull ? pz.byFull + 'の理想' : '理想') : pz.m + '月の出る▲') + '</div><div style="font-weight:700;font-size:1em;">' + y(tot) + '円</div>';
   var amt = which === 'ideal' ? (f.id ? f.id.amt : 0) : (f.sl ? f.sl.amt : 0);
   return '<div style="font-size:0.8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + _escapeHtml(f.name) + '</div><div style="font-weight:700;font-size:1.05em;">' + y(amt) + '円</div><div style="color:#8e8e8e;font-size:0.8em;">' + (tot > 0 ? Math.round(amt / tot * 100) : 0) + '%</div>';
 }
@@ -51407,7 +51451,7 @@ function koyomiMoneyPieDetail(key, y) {
   var f = koyomiMoneyPieFind(key);
   if (!f) return '<span style="color:#8e8e8e;font-weight:400;font-size:0.8em;">切れか名前を軽く押すと、名前と額が出ます</span>';
   var sl = f.sl, h = _escapeHtml(f.name) + ' ' + y(sl ? sl.amt : 0) + '円' + (sl && sl.n > 1 ? '<span style="color:#8e8e8e;font-weight:400;font-size:0.75em;">（' + sl.n + '件）</span>' : '');
-  if (f.id) { var d = (sl ? sl.amt : 0) - f.id.amt; h += '<div style="font-size:0.75em;font-weight:400;">理想 ' + y(f.id.amt) + '円・' + (d > 0 ? '<b style="color:#2f6fed;">あと ' + y(d) + '円 おさえれば理想</b>' : '<b style="color:#1b5e20;">理想におさまっています ✓</b>') + '</div>'; }
+  if (f.set) { var d = (sl ? sl.amt : 0) - f.set.amt; h += '<div style="font-size:0.75em;font-weight:400;">理想 ' + y(f.set.amt) + '円・' + (d > 0 ? '<b style="color:#2f6fed;">' + (pz.byPre || '') + 'あと ' + y(d) + '円 おさえれば理想</b>' : '<b style="color:#1b5e20;">理想におさまっています ✓</b>') + '</div>'; }
   if (sl && sl.members) h += '<div data-money-pie-members style="font-size:0.75em;font-weight:400;margin-top:4px;">' + sl.members.map(function(x) { return _escapeHtml(x.name) + ' ' + y(x.amt) + '円'; }).join('　') + '</div>';
   if (sl && sl.key === '' && sl.items) h += '<div data-money-pie-noname style="font-size:0.75em;font-weight:400;margin-top:4px;">' + sl.items.map(function(x) { return koyomiMoneyMD(x.date) + ' ' + y(x.amt) + '円'; }).join('　') + '<br><span style="color:#8e8e8e;">名前は、カレンダーのその日の予定で「▲」のあとに書けます</span></div>';
   return h;
