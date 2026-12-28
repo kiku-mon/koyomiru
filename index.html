@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.36 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.37 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,7 +323,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.36';   // v0.100.36 手持ちの小窓：返済の行ごとに起点（start・startOn）を直せる。くわしくに「起点を直す ▸」
+    const APP_VERSION = 'v0.100.37';   // v0.100.37 返済の行ごとに目標の月（goal）。要る毎月の額（koyomiMoneyLoanGoal）と今の毎月との差
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
     // (前の版) 'v0.100.18';   // v0.100.18 おさそいのひな形に「相手との近さ」（親しい・ふつう・ていねい、最初は親しい）
@@ -50352,7 +50352,9 @@ function renderCalendarFilter(containerId, onChangeCallback) {
           // v0.100.36 【権威】2026-12-28 要望「基点は変えたいよ。任意に」→ 起点（いつ・いくらから数えるか）を返済の行ごとに直せる。正は返済の行の start・startOn。空にすると今日の残りから数え直す
           (isLoan ? '<div data-purse-start-row style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;">' +
             '<span style="display:inline-flex;align-items:center;gap:3px;">起点' + inp('data-purse-start', id, koyomiMoneyNum(pz.start) === null ? '' : String(koyomiMoneyNum(pz.start)), '今日の残り', '0 0 7em', 'inputmode="numeric" onchange="saveMoneyPurses({ quiet: true })"') + '円</span>' +
-            '<span style="display:inline-flex;align-items:center;gap:3px;"><input type="date" data-purse-starton="' + escAttr(id) + '" value="' + escAttr(String(pz.startOn || '')) + '" onchange="saveMoneyPurses({ quiet: true })" style="padding:8px;border:1px solid #ccc;border-radius:8px;font-size:1em;">から</span></div>' : '') +
+            '<span style="display:inline-flex;align-items:center;gap:3px;"><input type="date" data-purse-starton="' + escAttr(id) + '" value="' + escAttr(String(pz.startOn || '')) + '" onchange="saveMoneyPurses({ quiet: true })" style="padding:8px;border:1px solid #ccc;border-radius:8px;font-size:1em;">から</span>' +
+            // v0.100.37 【権威】2026-12-28 本人「目標の日も足す」→ 返済の行ごとに目標の月（goal＝YYYY-MM、空可）。入っていれば必要な毎月の額を出す
+            '<span style="display:inline-flex;align-items:center;gap:3px;">目標<input type="month" data-purse-goal="' + escAttr(id) + '" value="' + escAttr(String(pz.goal || '')) + '" onchange="saveMoneyPurses({ quiet: true })" style="padding:8px;border:1px solid #ccc;border-radius:8px;font-size:1em;">までに</span></div>' : '') +
           (r.cat === 'cash' ? koyomiMoneyPaysHtml(pz, today) : '') +
           (info.length ? '<div style="color:' + GRAY + ';margin-top:6px;line-height:1.6;">' + info.map(_escapeHtml).join('<br>') + '</div>' : '') +
           (wiTxt ? '<div data-purse-whatif style="color:#2f6fed;margin-top:6px;line-height:1.6;">' + _escapeHtml(wiTxt) +
@@ -50450,11 +50452,14 @@ function renderCalendarFilter(containerId, onChangeCallback) {
         if (st !== null) st = Math.abs(st);
         var stOn = stOnS === null ? curStOn : (/^\d{4}-\d{2}-\d{2}$/.test(stOnS.trim()) ? stOnS.trim() : '');
         var startMoved = cat === 'loan' && (st !== curSt || (st !== null && stOn !== curStOn));
+        var goalS = val('data-purse-goal', id), curGoal = String(pz.goal || '');   // v0.100.37 目標の月
+        var goal = goalS === null ? curGoal : (/^\d{4}-\d{2}$/.test(goalS.trim()) ? goalS.trim() : '');
+        var goalMoved = cat === 'loan' ? goal !== curGoal : !!curGoal;
         var dropPays = cat !== 'cash' && Array.isArray(pz.pays);   // v0.100.28 引き落としは現金・預金の行だけ
         var curIf = koyomiMoneyNum(pz.ifRate);
         var curCat = koyomiMoneyCat(pz), curRate = koyomiMoneyNum(pz.rate), curMon = koyomiMoneyNum(pz.monthly), curLink = String(pz.link || '');
         var amtMoved = pz.amount !== nextAmt, linkMoved = curLink !== link && cat === 'loan', linkGone = curLink !== link;
-        if (pz.name !== name || amtMoved || curCat !== cat || curRate !== rate || curMon !== mon || linkMoved || linkGone || curIf !== ifRate || (link && !pz.asOf) || dropPays || startMoved) {
+        if (pz.name !== name || amtMoved || curCat !== cat || curRate !== rate || curMon !== mon || linkMoved || linkGone || curIf !== ifRate || (link && !pz.asOf) || dropPays || startMoved || goalMoved) {
           pz.name = name;
           pz.amount = nextAmt;
           if (cat === 'cash') delete pz.cat; else pz.cat = cat;
@@ -50465,6 +50470,7 @@ function renderCalendarFilter(containerId, onChangeCallback) {
           if (dropPays) delete pz.pays;
           if (cat !== 'loan') { delete pz.start; delete pz.startOn; }   // v0.100.33 返済の起点は返済の行だけ
           else if (startMoved) { if (st === null) { delete pz.start; delete pz.startOn; } else { pz.start = st; pz.startOn = stOn || today; } }   // v0.100.36
+          if (cat === 'loan' && goal) pz.goal = goal; else delete pz.goal;   // v0.100.37
           if (amtMoved || linkMoved || (link && !pz.asOf)) pz.asOf = today;
           if (cat === 'loan' && koyomiMoneyNum(pz.start) === null && koyomiMoneyNum(nextAmt) !== null) { pz.start = Math.max(0, Math.abs(Number(nextAmt)) - (typeof koyomiMoneyLinked === 'function' ? koyomiMoneyLinked(pz, allTasks, _parseMoneyLine) : 0)); pz.startOn = today; }   // v0.100.33 新しい返済の行の起点
           pz.updatedAt = new Date().toISOString();   // 第61条
@@ -51157,6 +51163,19 @@ function koyomiMoneyLoanMonthly(p, tasks, parse, today) {
   return { amt: pick.out, from: pick.name || '予定' };
 }
 window.koyomiMoneyLoanMonthly = koyomiMoneyLoanMonthly;
+// v0.100.37 目標の月（YYYY-MM）までに今の残りを返すのに要る毎月の額（利率込み・元利均等、100円単位に切り上げ）。今月から数えて n か月、次の月から毎月払う形
+//   返す：{ n, need, label } / 目標が今月以前なら { n: 0, label }。読めなければ null
+function koyomiMoneyLoanGoal(now, ratePct, goal, today) {
+  var m = /^(\d{4})-(\d{2})$/.exec(String(goal || '')); if (!m) return null;
+  var ty = parseInt(String(today).slice(0, 4), 10), tm = parseInt(String(today).slice(5, 7), 10);
+  var n = (parseInt(m[1], 10) * 12 + parseInt(m[2], 10)) - (ty * 12 + tm), label = parseInt(m[1], 10) + '年' + parseInt(m[2], 10) + '月';
+  if (!(now > 0)) return { n: n, need: 0, label: label };
+  if (n <= 0) return { n: 0, need: null, label: label };
+  var r = (koyomiMoneyNum(ratePct) || 0) / 100 / 12;
+  var need = r > 0 ? now * r / (1 - Math.pow(1 + r, -n)) : now / n;
+  return { n: n, need: Math.ceil(need / 100) * 100, label: label };
+}
+window.koyomiMoneyLoanGoal = koyomiMoneyLoanGoal;
 // 返済の行ごとの見通し（起点・返した分・毎月の額・返し終わりの見込み）と合計
 function koyomiMoneyRepay(all, today, tasks, parse) {
   var loans = ((all && all.rows) || []).filter(function(r) { return r.cat === 'loan' && r.now !== null; });
@@ -51212,8 +51231,17 @@ function koyomiMoneyRepayHtml(rp, y, all) {
           (rate !== null && x.plan && x.plan.interestAll > 0 ? '（それまでの利息 約' + y(Math.round(x.plan.interestAll / 1000) * 1000) + '円）' : '') +
           (rate === null ? '<span style="font-size:0.9em;">（利息なしで数えた目安）</span>' : '');
         else if (x.monthly && x.plan && x.plan.never) l3 = '毎月の額が利息と同じくらいなので、毎月を少し増やすと残りが減り始めます';
+        var gl = koyomiMoneyLoanGoal(x.now, rate, x.r.p.goal, (typeof getTodayStr === 'function') ? getTodayStr() : getLocalDateStr(new Date())), l4 = '';
+        if (gl) {
+          if (gl.n <= 0 || gl.need === null) l4 = '目標 ' + gl.label + '：次の目標の月を決めると、要る毎月の額が出ます';
+          else {
+            l4 = '🎯 ' + gl.label + 'までに返すなら 毎月 約<b style="color:#333;">' + y(gl.need) + '円</b>';
+            if (x.monthly) l4 += x.monthly.amt >= gl.need ? '・<span style="color:#1b5e20;">今のペースで届きます ✓</span>' : '・あと毎月 約<b style="color:#2f6fed;">' + y(gl.need - x.monthly.amt) + '円</b> 上乗せすれば届きます';
+          }
+        }
         return '<div style="font-size:0.9em;color:' + GRAY + ';display:flex;flex-wrap:wrap;gap:0 4px;">' + l2 + '</div>' +
           (l3 ? '<div data-money-loan-end style="font-size:0.9em;color:' + GRAY + ';">' + l3 + '</div>' : '') +
+          (l4 ? '<div data-money-loan-goal style="font-size:0.9em;color:' + GRAY + ';">' + l4 + '</div>' : '') +
           (x.added > 0 ? '<div style="font-size:0.9em;color:' + GRAY + ';"><span data-money-repay-added>借り足し ' + y(x.added) + '</span></div>' : '');
       })() + '</div>';
   });
