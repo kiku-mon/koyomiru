@@ -279,7 +279,26 @@ const ETO_STEM_KANA = ['きのえ', 'きのと', 'ひのえ', 'ひのと', 'つ�
 const ETO_BRANCH_KANA = ['ね', 'うし', 'とら', 'う', 'たつ', 'み', 'うま', 'ひつじ', 'さる', 'とり', 'いぬ', 'い'];
 export function etoOfYear(y) { const s = ((y - 4) % 10 + 10) % 10, b = ((y - 4) % 12 + 12) % 12; return { name: ETO_STEM[s] + ETO_BRANCH[b], reading: ETO_STEM_KANA[s] + ETO_BRANCH_KANA[b] }; }
 // 日数（あと◯日）の読み。32〜35日は DAY_KANA に無いので足す
-const daysKana = (n) => n <= 31 ? (n === 1 ? 'いちにち' : DAY_KANA[n]) : (['さんじゅうににち', 'さんじゅうさんにち', 'さんじゅうよっか', 'さんじゅうごにち'][n - 32] || n + 'にち');
+const DAYS_TENS_KANA = ['', 'じゅう', 'にじゅう', 'さんじゅう', 'よんじゅう', 'ごじゅう', 'ろくじゅう', 'ななじゅう', 'はちじゅう', 'きゅうじゅう'];
+const DAYS_ONES_KANA = ['にち', 'いちにち', 'ににち', 'さんにち', 'よっか', 'ごにち', 'ろくにち', 'しちにち', 'はちにち', 'くにち'];
+const daysKana = (n) => n <= 31 ? (n === 1 ? 'いちにち' : DAY_KANA[n]) : (n < 100 ? DAYS_TENS_KANA[Math.floor(n / 10)] + DAYS_ONES_KANA[n % 10] : n + 'にち');
+// 1月1日〜旧正月の前日だけ：旧暦の年が替わる日（旧正月）と、その決まり（index.html の koyomiTodaySentence と同じ文）
+// 【権威】2027-01-01 きくモンさん「旧暦の行にも足して」「立春に近い新月？理由を書けば？」。旧正月は日本時間で、雨水を含む月が始まる新月の日
+export function lunarNewYearJa(r) {
+  const y = +r.date.slice(0, 4), m = +r.date.slice(5, 7), dd = +r.date.slice(8, 10);
+  if (!r.lunar || r.lunar.year >= y) return null;
+  let left = 0, ny = null;
+  for (let i = 1; i <= 70 && !ny; i++) { const x = new Date(y, m - 1, dd + i); const l = K.koyomiLunarDate(x); if (l && l.year > r.lunar.year) { ny = x; left = i; } }
+  if (!ny) return null;
+  const ly = r.lunar.year + 1, nm = ny.getMonth() + 1, nd = ny.getDate();
+  let era = ly + '年', eraKana = '';
+  for (const [name, reading, ey, em, ed] of WAREKI_ERAS) { if (ny >= new Date(ey, em - 1, ed)) { const n = ly - ey + 1; era = name + (n === 1 ? '元' : n) + '年'; eraKana = reading + yearKana(n) + 'ねん'; break; } }
+  const e = etoOfYear(ly);
+  return {
+    text: '旧暦で' + era + '、' + e.name + '（' + e.reading + '）の年になるのは、旧正月（きゅうしょうがつ）の' + nm + '月' + nd + '日、あと' + left + '日。旧暦の1月は、雨水（うすい）を含む月。その月が始まる新月の日が、旧正月。',
+    kana: 'きゅうれきで、' + (eraKana || ly + 'ねん') + '、' + e.reading + 'のとしになるのは、きゅうしょうがつの、' + MONTH_KANA[nm] + '、' + DAY_KANA[nd] + '、あと、' + daysKana(left) + '。きゅうれきのいちがつは、うすいをふくむつき。そのつきがはじまる、しんげつのひが、きゅうしょうがつ。'
+  };
+}
 export function etoTurnJa(r) {
   const y = +r.date.slice(0, 4), m = +r.date.slice(5, 7);
   if (m > 2) return null;
@@ -304,7 +323,8 @@ export function warekiJa(r) {
   for (const [name, reading, ey, em, ed] of WAREKI_ERAS) {
     if (y > ey || (y === ey && (m > em || (m === em && d >= ed)))) {
       const n = y - ey + 1;
-      return { text: '和暦でいうと、' + name + (n === 1 ? '元' : n) + '年' + m + '月' + d + '日。', kana: 'われきでいうと、' + reading + yearKana(n) + 'ねん、' + MONTH_KANA[m] + '、' + DAY_KANA[d] + '。' };
+      return { year: name + (n === 1 ? '元' : n) + '年', yearKana: reading + yearKana(n) + 'ねん',
+        text: '和暦でいうと、' + name + (n === 1 ? '元' : n) + '年' + m + '月' + d + '日。', kana: 'われきでいうと、' + reading + yearKana(n) + 'ねん、' + MONTH_KANA[m] + '、' + DAY_KANA[d] + '。' };
     }
   }
   return null;
@@ -314,9 +334,9 @@ export function warekiJa(r) {
 export function speechJa(r) {
   const m = +r.date.slice(5, 7), d = +r.date.slice(8, 10), w = new Date(msOf(r.date)).getUTCDay();
   const T = [], S = [];
-  T.push(m + '月' + d + '日、' + WEEK_JA[w] + '曜日。'); S.push(MONTH_KANA[m] + '、' + DAY_KANA[d] + '、' + WEEK_KANA[w] + '。');
+  // 2027-01-01 きくモンさん「令和を1行目に」→ 日付の頭に和暦の年（令和9年1月1日、金曜日。）。前の「和暦でいうと」の文はやめた
   const wk = warekiJa(r);
-  if (wk) { T.push(wk.text); S.push(wk.kana); }
+  T.push((wk ? wk.year : '') + m + '月' + d + '日、' + WEEK_JA[w] + '曜日。'); S.push((wk ? wk.yearKana + '、' : '') + MONTH_KANA[m] + '、' + DAY_KANA[d] + '、' + WEEK_KANA[w] + '。');
   if (r.sekki.day === 1) { T.push('今日から' + r.sekki.name + '。'); S.push('きょうから、' + r.sekki.reading + '。'); }
   else { T.push('二十四節気は' + r.sekki.name + '。'); S.push('にじゅうしせっきは、' + r.sekki.reading + '。'); }
   T.push('七十二候は' + r.kou.phase + '、' + r.kou.name + '（' + r.kou.reading + '）。'); S.push('しちじゅうにこうは、' + r.kou.phase_reading + '、' + r.kou.reading + '。');
@@ -325,11 +345,15 @@ export function speechJa(r) {
   const lu = r.lunar;
   if (lu.leap) { T.push('旧暦では閏' + kanjiNum(lu.month) + '月' + kanjiNum(lu.day) + '日。'); S.push('きゅうれきでは、うるう' + MONTH_KANA[lu.month] + '、' + DAY_KANA[lu.day] + '。'); }
   else { T.push('旧暦では' + lu.month_name + kanjiNum(lu.day) + '日。'); S.push('きゅうれきでは、' + lu.month_name_reading + '、' + DAY_KANA[lu.day] + '。'); }
+  const lny = lunarNewYearJa(r);
+  if (lny) { T.push(lny.text); S.push(lny.kana); }
   const et = etoTurnJa(r);
   if (et) { T.push(et.text); S.push(et.kana); }
   const n = r.next_sekki;
   if (n.days_until === 1) { T.push('明日は' + n.name + '。'); S.push('あしたは、' + n.reading + '。'); }
   else { T.push(n.name + 'まで、あと' + n.days_until + '日。'); S.push(n.reading + 'まで、あと、' + DAY_KANA[n.days_until] + '。'); }
+  // 2027-01-01 きくモンさん「全部入れます。儀式だから朝だろうが関係ない」→ 締めの言葉（暦の窓と同じ）
+  T.push('きょうもおつかれさま！'); S.push('きょうもおつかれさま！');
   return { text: T.join(''), kana: S.join(''), parts: speechPartsJa(r) };
 }
 
