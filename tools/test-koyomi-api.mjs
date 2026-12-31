@@ -169,8 +169,8 @@ await t('止めるスイッチ 503', async () => { mode = 'closed'; isErr(await 
 // ---- 日本語の読み上げ（v1.2、2026-12-18〜。v1 に足しただけ） ----
 await t('読み上げの文 2026-12-18', () => {
   const sp = A.speechJa(A.koyomiDay('2026-12-18'));
-  assert.equal(sp.text, '令和8年12月18日、金曜日。二十四節気は大雪。七十二候は末候、鱖魚群（さけのうおむらがる）。鮭が川を遡る頃です。旧暦では霜月十日。冬至まで、あと4日。きょうもおつかれさま！');
-  assert.equal(sp.kana, 'れいわはちねん、じゅうにがつ、じゅうはちにち、きんようび。にじゅうしせっきは、たいせつ。しちじゅうにこうは、まっこう、さけのうおむらがる。鮭が川を遡る頃です。きゅうれきでは、しもつき、とおか。とうじまで、あと、よっか。きょうもおつかれさま！');
+  assert.equal(sp.text, '令和8年12月18日、金曜日。二十四節気は大雪。七十二候は末候、鱖魚群（さけのうおむらがる）。鮭が川を遡る頃です。今日の月は、正午の月齢9.1、十日月（とおかづき）。旧暦の呼び名は、十日月（とおかづき）。旧暦では霜月十日。冬至まで、あと4日。きょうもおつかれさま！');
+  assert.equal(sp.kana, 'れいわはちねん、じゅうにがつ、じゅうはちにち、きんようび。にじゅうしせっきは、たいせつ。しちじゅうにこうは、まっこう、さけのうおむらがる。鮭が川を遡る頃です。きょうのつきは、しょうごのげつれい、きゅうてんいち、とおかづき。きゅうれきのよびなは、とおかづき。きゅうれきでは、しもつき、とおか。とうじまで、あと、よっか。きょうもおつかれさま！');
 });
 await t('読み上げ：節気の初日・あした・閏月・ついたち', () => {
   assert.match(A.speechJa(A.koyomiDay('2026-12-22')).text, /今日から冬至。/);
@@ -180,6 +180,8 @@ await t('読み上げ：節気の初日・あした・閏月・ついたち', ()
   assert.match(A.speechJa(A.koyomiDay('2027-01-01')).text, /^令和9年1月1日、金曜日。二十四節気は/);
   assert.match(A.speechJa(A.koyomiDay('2027-01-01')).kana, /^れいわくねん、いちがつ、ついたち、きんようび。/);
   // 旧暦の年が替わる日（旧正月）：1月1日〜旧正月の前日だけ
+  assert.match(A.speechJa(A.koyomiDay('2027-01-01')).text, /今日の月は、正午の月齢23\.1、弓張月（ゆみはりづき）、下弦（かげん）のころ。旧暦の呼び名は、二十四日月（にじゅうよっかづき）。/);
+  assert.match(A.speechJa(A.koyomiDay('2027-01-22')).kana, /きょうのつきは、しょうごのげつれい、じゅうよんてんさん、まんげつ、もちづき。きゅうれきのよびなは、じゅうごや、もちづき、さんごのつき。/);
   assert.match(A.speechJa(A.koyomiDay('2027-01-01')).text, /旧暦では霜月二十四日。旧暦で令和9年、丁未（ひのとひつじ）の年になるのは、旧正月（きゅうしょうがつ）の2月7日、あと37日。旧暦の1月は、雨水（うすい）を含む月。その月が始まる新月の日が、旧正月。/);
   assert.match(A.speechJa(A.koyomiDay('2027-01-01')).kana, /きゅうしょうがつの、にがつ、なのか、あと、さんじゅうしちにち。/);
   assert.match(A.speechJa(A.koyomiDay('2027-02-06')).kana, /あと、いちにち。きゅうれきのいちがつは/);
@@ -395,7 +397,7 @@ await t('月：はじと終わりの日も止まらない・値の範囲', () =>
     assert.ok(m.view.illumination >= 0 && m.view.illumination <= 1); assert.match(m.view.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d\+09:00$/);
   }
 });
-await t('月：koyomiDay（声の文のもと）には入れない', () => { assert.equal(A.koyomiDay('2026-12-24').moon, undefined); assert.ok(!A.speechJa(A.koyomiDay('2026-12-24')).text.includes('月齢')); });
+await t('月：koyomiDay（声の文のもと）には入れない', () => { assert.equal(A.koyomiDay('2026-12-24').moon, undefined); assert.ok(A.speechJa(A.koyomiDay('2026-12-24')).text.includes('今日の月は、正午の月齢'));   /* 2027-01-01 本人「月齢が知りたいんだよ」で声の文には入れた */ });
 await t('HTTP：/v1/day・/v1/days に月', async () => {
   let r = await call('/v1/day?date=2026-12-24', 'kym_good'); assert.equal(r.j.moon.name, '十六夜'); assert.equal(r.j.moon.view.basis, 'night'); assert.equal(r.j.kou.name, A.koyomiDay('2026-12-24').kou.name);
   r = await call('/v1/days?from=2026-12-01&to=2026-12-03', 'kym_good'); assert.ok(r.j.days.every((d) => d.moon && d.moon.view && d.moon.view.basis !== 'now'));

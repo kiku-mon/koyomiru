@@ -212,7 +212,7 @@ function moonBase(iso) {
   const viewNight = K._moonViewTime(null, K._TOKYO_GEO, start).getTime();
   const b = {
     age, age_time: jstIso(noon), lunar_day: lunarDay,
-    name: nm ? nm[0] : null, reading: nm ? nm[1] : null,
+    name: nm ? nm[0] : null, reading: nm ? nm[1] : null, alts: nm && Array.isArray(nm[2]) ? nm[2].map((a) => ({ name: a[0], reading: a[1] })) : [],
     emoji, phase: MOON_PHASE_KEYS[MOON_EMOJI_ORDER.indexOf(emoji)],
     event: ev ? { type: MOON_EVENT_KEYS[ev.type], name: ev.name, time: jstIso(ev.ms) } : null,
     viewNight
@@ -348,6 +348,24 @@ export function warekiJa(r) {
     text: '和暦でいうと、' + name + (n === 1 ? '元' : n) + '年' + m + '月' + d + '日。', kana: 'われきでいうと、' + reading + yearKana(n) + 'ねん、' + MONTH_KANA[m] + '、' + DAY_KANA[d] + '。' };
 }
 
+// 月の行（2027-01-01 きくモンさん「月齢が知りたいんだよ。弓張月とかはなぜ入らないの？」）。月齢は正午、形の名前は風だよりと同じ moonShapeInfo
+const AGE_DIGIT_KANA = ['ぜろ', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+const ageKana = (a) => { const t = a.toFixed(1).split('.'); const n = +t[0]; const ip = n === 0 ? 'ぜろ' : (n >= 20 ? 'にじゅう' : n >= 10 ? 'じゅう' : '') + (n % 10 ? AGE_DIGIT_KANA[n % 10] : ''); return ip + 'てん' + AGE_DIGIT_KANA[+t[1]]; };
+export function moonLineJa(r) {
+  const b = moonBase(r.date);
+  if (!b || typeof b.age !== 'number') return null;
+  const sh = K.moonShapeInfo(b.age);
+  if (!sh || !sh.name) return null;
+  const note = String(sh.note || ''), pw = note.match(/^※(上弦|下弦)$/), alt = note.match(/^([^（]+)（([^）]*)）$/);
+  const pwR = pw ? (pw[1] === '上弦' ? 'じょうげん' : 'かげん') : '';
+  // 旧暦の日の呼び名と別名は全部（2027-01-01 きくモンさん「全部出しちゃえよ。網羅しろよ」）
+  const names = b.name ? [{ name: b.name, reading: b.reading }].concat(b.alts || []) : [];
+  return {
+    text: '今日の月は、正午の月齢' + b.age.toFixed(1) + '、' + sh.name + '（' + sh.reading + '）' + (alt ? '・' + alt[1] + '（' + alt[2] + '）' : '') + (pw ? '、' + pw[1] + '（' + pwR + '）のころ' : '') + '。' + (names.length ? '旧暦の呼び名は、' + names.map((x) => x.name + '（' + x.reading + '）').join('、') + '。' : ''),
+    kana: 'きょうのつきは、しょうごのげつれい、' + ageKana(b.age) + '、' + sh.reading + (alt ? '、' + alt[2] : '') + (pw ? '、' + pwR + 'のころ' : '') + '。' + (names.length ? 'きゅうれきのよびなは、' + names.map((x) => x.reading).join('、') + '。' : '')
+  };
+}
+
 // r は koyomiDay の答え。{ text: 画面向けの文, kana: 合成に渡す文 }
 export function speechJa(r) {
   const m = +r.date.slice(5, 7), d = +r.date.slice(8, 10), w = new Date(msOf(r.date)).getUTCDay();
@@ -360,6 +378,8 @@ export function speechJa(r) {
   T.push('七十二候は' + r.kou.phase + '、' + r.kou.name + '（' + r.kou.reading + '）。'); S.push('しちじゅうにこうは、' + r.kou.phase_reading + '、' + r.kou.reading + '。');
   const mean = r.kou.meaning.replace(/[。．]$/, '');
   T.push(mean + 'です。'); S.push(fixReading(mean) + 'です。');
+  const ml = moonLineJa(r);
+  if (ml) { T.push(ml.text); S.push(ml.kana); }
   const lu = r.lunar;
   if (lu.leap) { T.push('旧暦では閏' + kanjiNum(lu.month) + '月' + kanjiNum(lu.day) + '日。'); S.push('きゅうれきでは、うるう' + MONTH_KANA[lu.month] + '、' + DAY_KANA[lu.day] + '。'); }
   else { T.push('旧暦では' + lu.month_name + kanjiNum(lu.day) + '日。'); S.push('きゅうれきでは、' + lu.month_name_reading + '、' + DAY_KANA[lu.day] + '。'); }

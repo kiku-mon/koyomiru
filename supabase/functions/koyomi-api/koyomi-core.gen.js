@@ -700,12 +700,12 @@ function calcMoonAgeNAOJ(date) {
 }
 
 var KOYOMI_MOON_DAY_NAMES = [null,
-  ['新月', 'しんげつ'], ['二日月', 'ふつかづき'], ['三日月', 'みかづき'], ['四日月', 'よっかづき'], ['五日月', 'いつかづき'],
-  ['六日月', 'むいかづき'], ['七日月', 'なのかづき'], ['八日月', 'ようかづき'], ['九日月', 'ここのかづき'], ['十日月', 'とおかづき'],
-  ['十一日月', 'じゅういちにちづき'], ['十二日月', 'じゅうににちづき'], ['十三夜月', 'じゅうさんやづき'], ['小望月', 'こもちづき'], ['十五夜', 'じゅうごや'],
-  ['十六夜', 'いざよい'], ['立待月', 'たちまちづき'], ['居待月', 'いまちづき'], ['寝待月', 'ねまちづき'], ['更待月', 'ふけまちづき'],
-  ['二十一日月', 'にじゅういちにちづき'], ['二十二日月', 'にじゅうににちづき'], ['二十三夜月', 'にじゅうさんやづき'], ['二十四日月', 'にじゅうよっかづき'], ['二十五日月', 'にじゅうごにちづき'],
-  ['二十六夜月', 'にじゅうろくやづき'], ['有明月', 'ありあけづき'], ['有明月', 'ありあけづき'], ['晦日月', 'みそかづき'], ['晦日月', 'みそかづき']];
+  ['新月', 'しんげつ', [['朔', 'さく']]], ['二日月', 'ふつかづき', [['既朔', 'きさく']]], ['三日月', 'みかづき', [['眉月', 'まゆづき'], ['若月', 'わかづき'], ['初月', 'ういづき']]], ['四日月', 'よっかづき', []], ['五日月', 'いつかづき', []],
+  ['六日月', 'むいかづき', []], ['七日月', 'なのかづき', []], ['八日月', 'ようかづき', []], ['九日月', 'ここのかづき', []], ['十日月', 'とおかづき', []],
+  ['十一日月', 'じゅういちにちづき', []], ['十二日月', 'じゅうににちづき', []], ['十三夜月', 'じゅうさんやづき', [['十三夜', 'じゅうさんや']]], ['小望月', 'こもちづき', [['十四日月', 'じゅうよっかづき'], ['待宵の月', 'まつよいのつき'], ['幾望', 'きぼう']]], ['十五夜', 'じゅうごや', [['望月', 'もちづき'], ['三五の月', 'さんごのつき']]],
+  ['十六夜', 'いざよい', [['既望', 'きぼう'], ['不知夜月', 'いざよいづき']]], ['立待月', 'たちまちづき', [['十七夜', 'じゅうしちや']]], ['居待月', 'いまちづき', [['十八夜', 'じゅうはちや']]], ['寝待月', 'ねまちづき', [['臥待月', 'ふしまちづき'], ['十九夜', 'じゅうくや']]], ['更待月', 'ふけまちづき', [['二十日月', 'はつかづき'], ['亥中の月', 'いなかのつき']]],
+  ['二十一日月', 'にじゅういちにちづき', []], ['二十二日月', 'にじゅうににちづき', []], ['二十三夜月', 'にじゅうさんやづき', [['二十三夜', 'にじゅうさんや']]], ['二十四日月', 'にじゅうよっかづき', []], ['二十五日月', 'にじゅうごにちづき', []],
+  ['二十六夜月', 'にじゅうろくやづき', [['二十六夜', 'にじゅうろくや']]], ['有明月', 'ありあけづき', [['二十七日月', 'にじゅうしちにちづき']]], ['有明月', 'ありあけづき', [['二十八日月', 'にじゅうはちにちづき']]], ['晦日月', 'みそかづき', [['二十九日月', 'にじゅうくにちづき']]], ['晦日月', 'みそかづき', [['三十日月', 'みそかづき'], ['晦', 'つごもり']]]];
 
 function koyomiMoonEmoji(age, southern) {
   var i = Math.round(((age % 29.530588) / 29.530588) * 8) % 8;
@@ -928,5 +928,16 @@ function getMoonPhaseEvents(year) {
       return out;
     }
 
-export const DATA_VERSION = 'be2c2dab3969';
-export { NIJUSHISEKKI_ORDER, NIJUSHISEKKI_SOLAR_LONGITUDE, SHICHIJUNI_KOU, NIJUSHISEKKI_INTL, SHICHIJUNI_KOU_INTL, getNijushiSekkiReading, getNijushiSekkiDesc, getCurrentShichijuniKou, koyomiLunarDate, calcNijushiSekkiJulianDate, _rkNewMoonJD, _koyomiDeltaTDays, _TOKYO_GEO, _calcMoonTiltDeg, _moonSunAltDeg, _moonViewTime, calcMoonAgeNAOJ, KOYOMI_MOON_DAY_NAMES, koyomiMoonEmoji, koyomiSkyBodies, koyomiDirName, getMoonPhaseEvents };
+var MOON_PHASE_NAMES_JA = ['🌑新月（しんげつ）','🌒繊月（せんげつ）','🌒繊月（せんげつ）','🌒三日月（みかづき）','🌒三日月（みかづき）','🌒三日月（みかづき）','🌒三日月（みかづき）','🌓弓張月（ゆみはりづき）※上弦','🌓弓張月（ゆみはりづき）※上弦','🌔十日月（とおかづき）','🌔十日月（とおかづき）','🌔十三夜月（じゅうさんやづき）','🌔十三夜月（じゅうさんやづき）','🌔小望月（こもちづき）','🌕満月（まんげつ）・望月（もちづき）','🌕満月（まんげつ）・望月（もちづき）','🌖十六夜（いざよい）','🌖立待月（たちまちづき）','🌖居待月（いまちづき）','🌖寝待月（ねまちづき）','🌗更待月（ふけまちづき）','🌗更待月（ふけまちづき）','🌗弓張月（ゆみはりづき）※下弦','🌘弓張月（ゆみはりづき）※下弦','🌘有明月（ありあけのつき）','🌘有明月（ありあけのつき）','🌘有明月（ありあけのつき）','🌘晦日月（みそかづき）・残月（ざんげつ）','🌘晦日月（みそかづき）・残月（ざんげつ）','🌑晦日月（みそかづき）'];
+
+function moonShapeInfo(age) {
+  var a = Number(age);
+  if (!isFinite(a)) return { name: '', reading: '', note: '', label: '' };
+  var raw = MOON_PHASE_NAMES_JA[Math.min(Math.round(Math.round(a * 10) / 10), 29)] || '';
+  var label = raw.replace(/^[\uD83C][\uDF00-\uDFFF]/, '');
+  var m = label.match(/^([^（]+)（([^）]*)）(.*)$/);
+  return m ? { name: m[1], reading: m[2], note: m[3].replace(/^・/, ''), label: label } : { name: label, reading: '', note: '', label: label };
+}
+
+export const DATA_VERSION = '10a6b8abb46e';
+export { NIJUSHISEKKI_ORDER, NIJUSHISEKKI_SOLAR_LONGITUDE, SHICHIJUNI_KOU, NIJUSHISEKKI_INTL, SHICHIJUNI_KOU_INTL, getNijushiSekkiReading, getNijushiSekkiDesc, getCurrentShichijuniKou, koyomiLunarDate, calcNijushiSekkiJulianDate, _rkNewMoonJD, _koyomiDeltaTDays, _TOKYO_GEO, _calcMoonTiltDeg, _moonSunAltDeg, _moonViewTime, calcMoonAgeNAOJ, KOYOMI_MOON_DAY_NAMES, koyomiMoonEmoji, koyomiSkyBodies, koyomiDirName, getMoonPhaseEvents, moonShapeInfo };
