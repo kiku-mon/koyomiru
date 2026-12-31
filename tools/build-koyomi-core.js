@@ -56,9 +56,11 @@ function endOf(src, start, isFunc) {
   throw new Error('終わりが見つからない');
 }
 
-function extract(html) {
+function extract(html) { return extractNames(html, NAMES); }
+// 名前の並びを渡して写す（今日の暦のページ tools/build-kyou-no-koyomi.js でも使う）
+function extractNames(html, names) {
   const parts = [];
-  for (const name of NAMES) {
+  for (const name of names) {
     const re = new RegExp('^[ \\t]*(var ' + name.replace(/\$/g, '\\$') + '\\s*=|function ' + name.replace(/\$/g, '\\$') + '\\s*\\()', 'gm');
     const hits = [...html.matchAll(re)];
     if (hits.length !== 1) throw new Error(name + ' の宣言が ' + hits.length + ' 個（1個のはず）');
@@ -96,4 +98,4 @@ if (require.main === module) {
     console.log('写しました：' + path.relative(ROOT, OUT));
   }
 }
-module.exports = { build, extract };
+module.exports = { build, extract, extractNames, endOf };
