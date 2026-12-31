@@ -272,6 +272,27 @@ const DAY_KANA = ['', 'ついたち', 'ふつか', 'みっか', 'よっか', '�
 const SPEECH_FIX = [['燕', 'つばめ'], ['V字', 'ブイじ'], ['Ｖ字', 'ブイじ'], ['熟す', 'じゅくす'], ['蓮の花', 'はすのはな'], ['綿の実', 'わたのみ'], ['大鹿の角', 'おおしかのつの'], ['黄金色', 'こがねいろ'], ['紅葉', 'もみじ']];
 function fixReading(s) { for (const [a, b] of SPEECH_FIX) s = s.split(a).join(b); return s; }
 
+// 1月1日〜立春の前日だけ：年の干支の替わり目は2つ（新暦は1月1日、節切りは立春）
+// 【権威】2027-01-01 きくモンさん「羊年じゃないの？」→ 暦の窓と同じ3行を「音声でも聞きたい」（index.html の koyomiTodaySentence と同じ文）
+const ETO_STEM = '甲乙丙丁戊己庚辛壬癸', ETO_BRANCH = '子丑寅卯辰巳午未申酉戌亥';
+const ETO_STEM_KANA = ['きのえ', 'きのと', 'ひのえ', 'ひのと', 'つちのえ', 'つちのと', 'かのえ', 'かのと', 'みずのえ', 'みずのと'];
+const ETO_BRANCH_KANA = ['ね', 'うし', 'とら', 'う', 'たつ', 'み', 'うま', 'ひつじ', 'さる', 'とり', 'いぬ', 'い'];
+export function etoOfYear(y) { const s = ((y - 4) % 10 + 10) % 10, b = ((y - 4) % 12 + 12) % 12; return { name: ETO_STEM[s] + ETO_BRANCH[b], reading: ETO_STEM_KANA[s] + ETO_BRANCH_KANA[b] }; }
+// 日数（あと◯日）の読み。32〜35日は DAY_KANA に無いので足す
+const daysKana = (n) => n <= 31 ? (n === 1 ? 'いちにち' : DAY_KANA[n]) : (['さんじゅうににち', 'さんじゅうさんにち', 'さんじゅうよっか', 'さんじゅうごにち'][n - 32] || n + 'にち');
+export function etoTurnJa(r) {
+  const y = +r.date.slice(0, 4), m = +r.date.slice(5, 7);
+  if (m > 2) return null;
+  let rs = null;
+  for (let d = 1; d <= 10 && !rs; d++) { const iso = y + '-02-' + String(d).padStart(2, '0'); const k = koyomiDay(iso); if (k && k.sekki.name === '立春' && k.sekki.day === 1) rs = iso; }
+  if (!rs || r.date >= rs) return null;
+  const e = etoOfYear(y), rd = +rs.slice(8, 10), left = Math.round((msOf(rs) - msOf(r.date)) / 86400000);
+  return {
+    text: '年の干支の替わり目は、2つ。新暦（しんれき）でいうと、1月1日から。今年は' + e.name + '（' + e.reading + '）。節切り（せつぎり）でいうと、立春（りっしゅん）から。暦の上で' + e.name + '（' + e.reading + '）になるのは2月' + rd + '日、あと' + left + '日。',
+    kana: 'としのえとのかわりめは、ふたつ。しんれきでいうと、いちがつ、ついたちから。ことしは、' + e.reading + '。せつぎりでいうと、りっしゅんから。こよみのうえで、' + e.reading + 'になるのは、にがつ、' + DAY_KANA[rd] + '、あと、' + daysKana(left) + '。'
+  };
+}
+
 // r は koyomiDay の答え。{ text: 画面向けの文, kana: 合成に渡す文 }
 export function speechJa(r) {
   const m = +r.date.slice(5, 7), d = +r.date.slice(8, 10), w = new Date(msOf(r.date)).getUTCDay();
@@ -285,6 +306,8 @@ export function speechJa(r) {
   const lu = r.lunar;
   if (lu.leap) { T.push('旧暦では閏' + kanjiNum(lu.month) + '月' + kanjiNum(lu.day) + '日。'); S.push('きゅうれきでは、うるう' + MONTH_KANA[lu.month] + '、' + DAY_KANA[lu.day] + '。'); }
   else { T.push('旧暦では' + lu.month_name + kanjiNum(lu.day) + '日。'); S.push('きゅうれきでは、' + lu.month_name_reading + '、' + DAY_KANA[lu.day] + '。'); }
+  const et = etoTurnJa(r);
+  if (et) { T.push(et.text); S.push(et.kana); }
   const n = r.next_sekki;
   if (n.days_until === 1) { T.push('明日は' + n.name + '。'); S.push('あしたは、' + n.reading + '。'); }
   else { T.push(n.name + 'まで、あと' + n.days_until + '日。'); S.push(n.reading + 'まで、あと、' + DAY_KANA[n.days_until] + '。'); }

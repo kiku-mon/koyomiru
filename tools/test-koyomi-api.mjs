@@ -178,6 +178,12 @@ await t('読み上げ：節気の初日・あした・閏月・ついたち', ()
   assert.match(A.speechJa(A.koyomiDay('2026-12-21')).kana, /あしたは、とうじ。$/);
   const lp = A.speechJa(A.koyomiDay('2025-07-25')); assert.match(lp.text, /旧暦では閏六月一日。/); assert.match(lp.kana, /きゅうれきでは、うるうろくがつ、ついたち。/);
   assert.match(A.speechJa(A.koyomiDay('2027-01-01')).kana, /^いちがつ、ついたち、きんようび。/);
+  // 2027-01-01〜：1月1日〜立春の前日だけ、年の干支の替わり目（新暦・節切り）の3行
+  assert.match(A.speechJa(A.koyomiDay('2027-01-01')).text, /年の干支の替わり目は、2つ。新暦（しんれき）でいうと、1月1日から。今年は丁未（ひのとひつじ）。節切り（せつぎり）でいうと、立春（りっしゅん）から。暦の上で丁未（ひのとひつじ）になるのは2月4日、あと34日。/);
+  assert.match(A.speechJa(A.koyomiDay('2027-01-01')).kana, /しんれきでいうと、いちがつ、ついたちから。ことしは、ひのとひつじ。せつぎりでいうと、りっしゅんから。こよみのうえで、ひのとひつじになるのは、にがつ、よっか、あと、さんじゅうよっか。/);
+  assert.match(A.speechJa(A.koyomiDay('2027-02-03')).kana, /あと、いちにち。あしたは、りっしゅん。$/);
+  for (const d of ['2027-02-04', '2026-12-31', '2027-03-01']) assert.doesNotMatch(A.speechJa(A.koyomiDay(d)).text, /替わり目/);
+  for (let y = 2026; y < 2086; y++) { const e = A.etoOfYear(y); assert.ok(e.name.length === 2 && e.reading && !/undefined/.test(e.reading), String(y)); }
   assert.match(A.speechJa(A.koyomiDay('2028-02-29')).kana, /^にがつ、にじゅうくにち、/);
   assert.match(A.speechJa(A.koyomiDay('2027-02-04')).kana, /しちじゅうにこうは、しょこう、はるかぜこおりをとく。/);
 });
