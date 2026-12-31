@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.70 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.71 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,7 +323,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.70';   // v0.100.70 今日の暦の並びを作り直し（上＝読む前の帯：いっしょに読む・速さ・みじかく｜ぜんぶ、下＝読んだ後：画像・X）、7日読んだら全部版への一言
+    const APP_VERSION = 'v0.100.71';   // v0.100.71 今の空に、日の出（元日は初日の出）・日の入りの時刻と方角。かざしているときは矢印で導く
     // (前の版) 'v0.100.51';   // v0.100.51 「手持ちを直す」を手持ちの行のすぐ横に戻す
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
@@ -65617,6 +65617,22 @@ function koyomiRiseSetText(ms, lat, lng) {
   return out;
 }
 window.koyomiRiseSetText = koyomiRiseSetText;
+// v0.100.70: 【権威】2027-01-01 きくモンさん「どっちの方向から初日の出が出るかっていうのをさ、分かるようにしてもらいたい」
+//   → 今の空の地平線の太陽の目じるしに、時刻・方角（漢字と度数）を書く。元日の日の出だけ「初日の出」。太陽が出ている間は日の入りの位置
+function koyomiSunMarkText(ev, rising) {
+  if (!ev || typeof ev.ms !== 'number') return '';
+  var d = new Date(ev.ms), az = ((ev.az % 360) + 360) % 360;
+  var nm = rising ? ((d.getMonth() === 0 && d.getDate() === 1) ? '🌅 初日の出' : '☀️ 日の出') : '🌇 日の入り';
+  return nm + ' ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0') + '　' + koyomiDirName(az) + '（' + Math.round(az) + '°）';
+}
+window.koyomiSunMarkText = koyomiSunMarkText;
+// かざしている向き（方位 nowAz）から、目じるしの方位 az へ、どちらへ何度まわせばよいか（右が＋）
+function koyomiTurnGuide(nowAz, az) {
+  var d = Math.round(((az - nowAz + 540) % 360) - 180);
+  if (Math.abs(d) <= 15) return '▼ この向きの地平線です';
+  return d > 0 ? '右へ ' + d + '° ▶' : '◀ 左へ ' + (-d) + '°';
+}
+window.koyomiTurnGuide = koyomiTurnGuide;
 
 // ---- 日本の星の名前（②） ----
 // v0.99.145: 【権威】2026-11-30「日本の星の名前もやってもらいたい」→ 昔の日本の暮らしの中の呼び名に切り替えられるようにする。
@@ -69553,13 +69569,14 @@ function openKoyomiSkyView(opts) {
         _rs.forEach(function(x) {
           var mk = riseMarks[x.id];
           // v0.99.180: 【権威】2026-12-01 スクショ「日の出の、こんぺいとうみたいなたいようが、ついずいしてきてしまっている。これなんだ」→ ツアー中は出さない（自由に眺めるときだけ）
-          if (!x.up && x.ev && !inTour) { mk.position.copy(_koyomiSkyVec(THREE, 1.2, x.ev.az, SKY_R - 50)); mk.userData.az = x.ev.az; mk.visible = true; if (x.id === 'moon') { var _bm = koyomiSkyBodies(x.ev.ms, geo.lat, geo.lng); drawMoonMk(_bm.moon, _bm.sun.az); } }
+          // v0.100.70: 太陽は、出ている間も日の入りの位置に目じるし（「初日の出の方角が分かるように」）
+          if ((!x.up || x.id === 'sun') && x.ev && !inTour) { mk.position.copy(_koyomiSkyVec(THREE, 1.2, x.ev.az, SKY_R - 50)); mk.userData.az = x.ev.az; mk.visible = true; if (x.id === 'moon') { var _bm = koyomiSkyBodies(x.ev.ms, geo.lat, geo.lng); drawMoonMk(_bm.moon, _bm.sun.az); } }
           else mk.visible = false;
           // v0.99.173: 【権威】2026-12-01 スクショ「地平線の茶色い丸が何か分からない」→ 目じるしに、名前と時刻を添える
-          var _lt = mk.visible ? (x.id === 'sun' ? '日の出 ' : '月の出 ') + new Date(x.ev.ms).getHours() + ':' + String(new Date(x.ev.ms).getMinutes()).padStart(2, '0') : '';
+          var _lt = !mk.visible ? '' : x.id === 'sun' ? koyomiSunMarkText(x.ev, !x.up) : '月の出 ' + new Date(x.ev.ms).getHours() + ':' + String(new Date(x.ev.ms).getMinutes()).padStart(2, '0');
           var _old = riseLbl[x.id];
           if (_old && _old.userData.txt !== _lt) { scene.remove(_old); _old.material.map.dispose(); _old.material.dispose(); riseLbl[x.id] = _old = null; }
-          if (_lt && !_old) { _old = riseLbl[x.id] = textSprite(_lt, x.id === 'sun' ? 'rgba(255,214,150,0.98)' : 'rgba(235,238,255,0.98)', 24); _old.scale.multiplyScalar(1.2); _old.userData.txt = _lt; scene.add(_old); }
+          if (_lt && !_old) { _old = riseLbl[x.id] = textSprite(_lt, x.id === 'sun' ? 'rgba(255,214,150,0.98)' : 'rgba(235,238,255,0.98)', x.id === 'sun' ? 30 : 24); _old.scale.multiplyScalar(x.id === 'sun' ? 1.35 : 1.2); _old.userData.txt = _lt; scene.add(_old); }   // v0.100.70: 太陽の札は大きく
           if (_old) { _old.userData.az = x.ev.az; _old.position.copy(_koyomiSkyVec(THREE, 4.2, x.ev.az, SKY_R - 50)); _old.visible = true; }
         });
         if (groundNote) groundNote.innerHTML = ground.userData.lines.map(function(t) { return '<div>' + t + '</div>'; }).join('');
@@ -70648,6 +70665,10 @@ function openKoyomiSkyView(opts) {
     var arOn = false, arQ = null, arTarget = null, arVideo = null, arStream = null, arOffset = null, arUser = 0, arAbs = false, arRaf = 0, arHud = null, arAcc = -1;
     var _arZ = new THREE.Vector3(0, 0, 1), _arE = new THREE.Euler(), _arQ0 = new THREE.Quaternion(), _arQ1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
     var arCanUse = (function() { try { return 'DeviceOrientationEvent' in window && window.matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } })();
+    // v0.100.70: かざしている間に導く先（次の日の出。太陽が出ている間は日の入り）。その時刻を過ぎたら計算し直す
+    var arSun = null, arSunNext = function() {
+      try { var x = koyomiRiseSetText(_ms(), geo.lat, geo.lng).filter(function(r) { return r.id === 'sun'; })[0]; if (!x || !x.ev) return null; return { txt: koyomiSunMarkText(x.ev, !x.up), az: x.ev.az, until: x.ev.ms }; } catch (e) { return null; }
+    };
     var arAngDiff = function(a, b) { return ((a - b + 540) % 360) - 180; };
     var arOnOrient = function(e, isAbs) {
       if (e.alpha == null) return;
@@ -70672,7 +70693,10 @@ function openKoyomiSkyView(opts) {
       if (arQ) {
         var f = new THREE.Vector3(0, 0, -1).applyQuaternion(arQ), az = (Math.atan2(f.x, -f.z) * 180 / Math.PI + 360) % 360, alt = Math.asin(Math.max(-1, Math.min(1, f.y))) * 180 / Math.PI;
         yaw = az; pitch = alt;
-        if (arHud) arHud.innerHTML = koyomiDirName(az) + '・高さ' + Math.round(alt) + '°' + (arAcc > 25 ? '<' + 'div style="font-size:0.85em;color:#ffd27a;">方位が不確か。スマホを8の字にゆっくり回してください</' + 'div>' : '');
+        // v0.100.70: 日の出（太陽が出ている間は日の入り）の方角へ、矢印で導く
+        if (!arSun || arSun.until < _ms()) arSun = arSunNext();
+        var _sg = arSun ? '<' + 'div style="font-size:1.25em;font-weight:700;color:#ffd27a;margin-top:4px;">' + arSun.txt + '<' + 'br>' + koyomiTurnGuide(az, arSun.az) + '</' + 'div>' : '';
+        if (arHud) arHud.innerHTML = koyomiDirName(az) + '・高さ' + Math.round(alt) + '°' + _sg + (arAcc > 25 ? '<' + 'div style="font-size:0.85em;color:#ffd27a;">方位が不確か。スマホを8の字にゆっくり回してください</' + 'div>' : '');
         draw();
       }
       arRaf = requestAnimationFrame(arLoop);
@@ -70682,7 +70706,7 @@ function openKoyomiSkyView(opts) {
     };
     var arStart = function() {
       var go = function() {
-        arOn = true; arQ = null; arTarget = null; arOffset = null; arUser = 0; arAbs = false;
+        arOn = true; arQ = null; arTarget = null; arOffset = null; arUser = 0; arAbs = false; arSun = null;
         if (inTour) { try { tourPause(); } catch (eP) {} }
         window.addEventListener('deviceorientationabsolute', arOnAbs); window.addEventListener('deviceorientation', arOnRel);
         arBtn.textContent = '✋ かざすのをやめる'; arMoonBtn.style.display = ''; arHud.style.display = 'block';
@@ -70744,7 +70768,7 @@ function openKoyomiSkyView(opts) {
     var arMoonBtn = mkBtn('🌙 月に合わせる', 'position:absolute;right:14px;bottom:calc(126px + env(safe-area-inset-bottom,0px));display:none;' + pill);
     arMoonBtn.onclick = arMatchMoon;
     arHud = document.createElement('div');
-    arHud.style.cssText = 'display:none;position:absolute;left:50%;transform:translateX(-50%);top:calc(16px + env(safe-area-inset-top,0px));padding:6px 14px;border-radius:14px;background:rgba(0,0,0,0.5);color:#fff;font-size:0.9em;text-align:center;pointer-events:none;';
+    arHud.style.cssText = 'display:none;position:absolute;left:50%;transform:translateX(-50%);top:calc(16px + env(safe-area-inset-top,0px));padding:8px 16px;border-radius:14px;background:rgba(0,0,0,0.55);color:#fff;font-size:1.05em;line-height:1.5;text-align:center;pointer-events:none;';
     ov.appendChild(arHud);
     cleanup.push(function() { if (arOn) arStop(); });
     window.addEventListener('resize', function() { if (arOn) arFit(); });
@@ -116153,7 +116177,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
      try {
        var _x768 = [], _sv768 = String(openKoyomiSkyView);
        if (!/var liftHorizonMarks = function/.test(_sv768) || !/try \{ liftHorizonMarks\(\); \}/.test(_sv768)) _x768.push('方角の文字を案内の枠の上へ');
-       if (!/'日の出 ' : '月の出 '/.test(_sv768)) _x768.push('出入りの目じるしに名前と時刻');
+       if (!/koyomiSunMarkText\(x\.ev, !x\.up\)/.test(_sv768) || !/'月の出 '/.test(_sv768)) _x768.push('出入りの目じるしに名前と時刻');
        if (koyomiMilkyWayLevel(-20, 12, 0.5) > 0.35) _x768.push('半月が昇ると天の川は薄れる');
        if (!/0\.86, 0\.92, 1\.0/.test(_sv768)) _x768.push('天の川を青白く');
        var _cl = koyomiDayTourSteps(new Date(2026, 11, 1, 9, 0).getTime(), 35.6, 140.12, true).slice(-1)[0].text;
