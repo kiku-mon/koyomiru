@@ -1297,6 +1297,9 @@ var KOYOMI_SPEECH_CLOSING = 'きょうもおつかれさま！';
 
 function koyomiTodaySentence(v, order) {
   var d = v.date || new Date(), wm = WAFU_MONTHS[d.getMonth()];
+  // v0.100.68: 【権威】2027-01-01 本人「（短い版の5つで）渡して」→ order.sentenceLen === 'short' のときは短い版（日付・節気と候・月・今の刻・締め）。
+  //   部品は全部版と同じ計算から取り、出す行だけを絞る（写さない）。何も言わなければ全部版（ほかの画面の文は今までどおり）
+  var _short = order.sentenceLen === 'short';
   var wd = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()] + '曜日';
   var seireki = '西暦' + d.getFullYear() + '年';
   var mainIsSeireki = !order.yearNegi.blue && order.yearNegi.white;
@@ -1381,9 +1384,9 @@ function koyomiTodaySentence(v, order) {
       var _ma = _shNote.match(/^([^（]+)（([^）]*)）$/);
       if (_ma) _mAlt = { name: _ma[1], reading: _ma[2] };
       moon.shape = { name: _sh.name, reading: _sh.reading, phaseWord: _mPhaseWord, alt: _mAlt };
-      moon.dayNames = [{ name: mday.name, reading: mday.reading }].concat(mday.alts || []);   // 旧暦の日の呼び名と別名、全部（本人「網羅しろよ」）
+      moon.dayNames = _short ? [] : [{ name: mday.name, reading: mday.reading }].concat(mday.alts || []);   // 旧暦の日の呼び名と別名、全部（本人「網羅しろよ」）。短い版は月齢と形だけ
       moonSpeech = '今日の月は、' + (moon.age != null ? '月齢' + moon.age.toFixed(1) + '、' : '') + _sh.reading + (_mAlt ? '、' + _mAlt.reading : '') + (_mPhaseWord ? '、' + _mPhaseWord.reading + 'のころ' : '') + '。' +
-        (moon.showLunar ? '旧暦' + mday.lunarDay + '日の' : '') + moon.dayNames.map(function(x) { return x.reading; }).join('、') + '。' + moon.phase;
+        (moon.dayNames.length ? (moon.showLunar ? '旧暦' + mday.lunarDay + '日の' : '') + moon.dayNames.map(function(x) { return x.reading; }).join('、') + '。' : '') + moon.phase;
     }
   }
   // 西暦でいうと（1つ目の文がもう西暦なら出さない）
@@ -1433,7 +1436,7 @@ function koyomiTodaySentence(v, order) {
   lines.push(wafuOn ? (yearDispFlat ? yearDispFlat + '、' : '') + (d.getMonth() + 1) + '月、' + yo(wm[0], wm[1]) + 'の' + d.getDate() + '日、' + wd + '。' : (yearDispFlat || '') + md + wd + '。');
   season.forEach(function(x) { lines.push(yo(x.labelBase, x.labelReading) + 'は' + yo(x.name, x.reading) + (x.day ? 'の' + x.day + '日目' : '') + '。'); });
   if (moon) lines.push('今日の月は、' + (moon.age != null ? '月齢' + moon.age.toFixed(1) + '、' : '') + yo(moon.shape.name, moon.shape.reading) + (moon.shape.alt ? '・' + yo(moon.shape.alt.name, moon.shape.alt.reading) : '') + (moon.shape.phaseWord ? '、' + yo(moon.shape.phaseWord.name, moon.shape.phaseWord.reading) + 'のころ' : '') + '。' +
-    (moon.showLunar ? '旧暦' + moon.lunarDay + '日の' : '') + moon.dayNames.map(function(x) { return yo(x.name, x.reading); }).join('、') + '。' + moon.phase);   // v0.100.64
+    (moon.dayNames.length ? (moon.showLunar ? '旧暦' + moon.lunarDay + '日の' : '') + moon.dayNames.map(function(x) { return yo(x.name, x.reading); }).join('、') + '。' : '') + moon.phase);   // v0.100.64（v0.100.68 短い版は呼び名なし）
   if (seirekiLine) lines.push(seirekiLine);
   if (warekiLine) lines.push(warekiLine);   // v0.100.59
   // v0.63.5: 【権威】2026-10-27、「入れた場所が変。えとのやつ」との指摘。干支は昔の暦の言い直しなので、旧暦の文のすぐ後ろ（いちばん最後）
@@ -1456,6 +1459,7 @@ function koyomiTodaySentence(v, order) {
   //   →「そして今は、不定時法でいうと、辰（たつ）の刻。今日の辰の刻は、午前7時33分から9時29分ごろまで。」
   //   「今日の」で、刻の長さが日ごとに変わることも伝わる。声に出して読める「から〜まで」。画面・画像の文・読み上げの3つとも同じ形
   kokuRange = koyomiKokuRangeSpoken(koku);
+  if (_short) kokuRange = '';   // v0.100.68: 短い版は「◯の刻。」まで（刻の時刻の幅は全部版で）
   // v0.76.30: 締めの頭に、開いた瞬間の時刻（「そして今は、午前8時12分。不定時法でいうと、…」）
   var nowText = koyomiNowPhrase(d);   // v0.76.32: 日本時間（海外なら現地時間と日本時間）
   // v0.76.33: 【権威】2026-11-10 海外の刻の行は「A：『日本の』を添える」。刻は日本の空で決まるので、海外の端末では
@@ -1470,13 +1474,14 @@ function koyomiTodaySentence(v, order) {
   // v0.76.31: 【権威】2026-11-10「B：どの濃さの人にも『そして今は、午前8時12分。』だけは出す」。刻は今までどおり超こってりだけ
   var nowLine = nowText ? 'そして今は、' + nowText + '。' : '';
   if (_lv < 4) { etoDisp = ''; etoSpeech = ''; nengaDisp = ''; nengaSpeech = ''; nengaInfo = null; nengaLines = []; kokuSpeech = nowLine; koku = null; }
-  lines = lines.filter(function(x) { return !((_lv < 3 && /^(西暦でいうと|和暦でいうと|旧暦でいうと|旧暦で|旧暦の1月は)/.test(x)) || (_lv < 4 && /^(干支でいうと|年の干支の替わり目は|新暦（しんれき）でいうと|節切り（せつぎり）でいうと)/.test(x))); });
+  if (_short) { seirekiLine = ''; warekiLine = ''; kyureki = null; kyurekiSpeech = ''; etoDisp = ''; etoSpeech = ''; nengaDisp = ''; nengaSpeech = ''; nengaInfo = null; nengaLines = []; }   // v0.100.68: 短い版
+  lines = lines.filter(function(x) { return !(((_lv < 3 || _short) && /^(西暦でいうと|和暦でいうと|旧暦でいうと|旧暦で|旧暦の1月は)/.test(x)) || ((_lv < 4 || _short) && /^(干支でいうと|年の干支の替わり目は|新暦（しんれき）でいうと|節切り（せつぎり）でいうと)/.test(x))); });
   if (koku) lines.push(kokuLine); else if (nowLine) lines.push(nowLine);
   lines.push(KOYOMI_SPEECH_CLOSING);   // v0.100.61: 締めの言葉（いちばん最後）
   return {
     year: year, yearDisp: yearDisp, wafuOn: wafuOn, month: (d.getMonth() + 1) + '月、', wafu: wm[0], wafuReading: wm[1], day: d.getDate() + '日、', md: md, weekday: wd,
     season: season, moon: moon, seirekiLine: seirekiLine, warekiLine: warekiLine, kyureki: kyureki, lines: lines, etoLine: etoDisp, etoParts: etoDisp ? [['年は', v.eto.year], ['月は', v.eto.month], ['日は', v.eto.day]].filter(function(x) { return x[1]; }) : [],
-    nengaLine: nengaDisp, nenga: nengaInfo,
+    nengaLine: nengaDisp, nenga: nengaInfo, short: _short,
     koku: koku, kokuHow: kokuHow, kokuRange: kokuRange, nowText: nowText, abroad: abroad,
     // v0.100.61: 締めの言葉（KOYOMI_SPEECH_CLOSING）
     speech: mainSpeech + seasonSpeech + moonSpeech + seirekiLine + warekiLine + kyurekiSpeech + etoSpeech + nengaSpeech + kokuSpeech + KOYOMI_SPEECH_CLOSING,
@@ -1490,7 +1495,28 @@ function _koyomiReadInline(base, reading, esc) {
   return esc(base) + (reading ? '<span data-yomi style="font-size:0.75em;font-weight:700;">（' + esc(reading) + '）</span>' : '');
 }
 
-var KOYOMI_KOE_WORDS = { concept: '～声といっしょに、今日を読んでみよう～', speak: '🔊 いっしょに読む', done: '📖 いっしょに読みました' };
+var KOYOMI_KOE_WORDS = { concept: '～声といっしょに、今日を読んでみよう～', speak: '🔊 いっしょに読む', done: '📖 いっしょに読みました', more: '📜 もっと読む（全部）', less: '短い版にもどす' };
+
+var _koyomiSentenceLenPage = 'short';
+
+function koyomiSentenceLen() {
+  try { if (window._cloudIsLoggedIn && typeof allSettings !== 'undefined' && allSettings && allSettings.ui && (allSettings.ui.sentenceLen === 'short' || allSettings.ui.sentenceLen === 'full')) return allSettings.ui.sentenceLen; } catch (e) {}
+  return _koyomiSentenceLenPage === 'full' ? 'full' : 'short';
+}
+
+function koyomiSentenceLenSet(len) {
+  len = len === 'full' ? 'full' : 'short';
+  _koyomiSentenceLenPage = len;
+  try {
+    if (window._cloudIsLoggedIn && typeof allSettings !== 'undefined' && allSettings) {
+      allSettings.ui = allSettings.ui || {};
+      if (allSettings.ui.sentenceLen !== len) { allSettings.ui.sentenceLen = len; if (typeof saveAllSettings === 'function') saveAllSettings(); }
+    }
+  } catch (e) {}
+  return len;
+}
+
+function koyomiOrderWithLen(order) { return Object.assign({}, order || {}, { sentenceLen: koyomiSentenceLen() }); }
 
 var KOYOMI_KYOU_PAGE_URL = 'https://koyomiru.com/kyou-no-koyomi/';
 
@@ -1524,7 +1550,7 @@ function koyomiTodaySentenceHtml(v, order, esc) {
     (t.moon ? '<div data-sentence-moon style="' + sub + '">' + nw('今日の月は、' + (t.moon.age != null ? '月齢' + t.moon.age.toFixed(1) + '、' : '')) +
       nw(_koyomiReadInline(t.moon.shape.name, t.moon.shape.reading, esc) + (t.moon.shape.alt ? '・' + _koyomiReadInline(t.moon.shape.alt.name, t.moon.shape.alt.reading, esc) : '') + (t.moon.shape.phaseWord ? '、' : '。')) +
       (t.moon.shape.phaseWord ? nw(_koyomiReadInline(t.moon.shape.phaseWord.name, t.moon.shape.phaseWord.reading, esc) + 'のころ。') : '') +
-      (t.moon.showLunar ? nw('旧暦' + t.moon.lunarDay + '日の') : '') + t.moon.dayNames.map(function(x, i) { return nw(_koyomiReadInline(x.name, x.reading, esc) + (i < t.moon.dayNames.length - 1 ? '、' : '。')); }).join('') +
+      (t.moon.showLunar && t.moon.dayNames.length ? nw('旧暦' + t.moon.lunarDay + '日の') : '') + t.moon.dayNames.map(function(x, i) { return nw(_koyomiReadInline(x.name, x.reading, esc) + (i < t.moon.dayNames.length - 1 ? '、' : '。')); }).join('') +
       (t.moon.phase ? ' ' + nw(esc(t.moon.phase)) : '') + '</div>' : '') +
     // ④ 西暦でいうと
     // 区切り（西暦でいうと、／2026年10月27日、／火曜日。）でだけ折り返す
@@ -1557,6 +1583,8 @@ function koyomiTodaySentenceHtml(v, order, esc) {
       // v0.76.31: 超こってりでない人にも、開いた瞬間の時刻だけは締めに出す
       (t.nowText ? '<div data-sentence-nowline style="' + sub + 'margin-top:4px;">' + nw('そして今は、') + '<span data-sentence-now>' + _koyomiNowPhraseHtml(t.nowText, esc, nw) + '</span>' + '</div>' : '')) +   // v0.76.23
     '<div data-sentence-closing style="' + sub + 'margin-top:6px;">' + esc(KOYOMI_SPEECH_CLOSING) + '</div>' +   // v0.100.61: 締めの言葉
+    // v0.100.68: 短い版と全部版の切り替え（短い版がはじめ）
+    '<div style="margin-top:8px;"><button type="button" data-kz="len" data-len="' + (t.short ? 'full' : 'short') + '" style="padding:6px 16px;border:none;border-radius:999px;background:rgba(31,78,140,0.1);color:inherit;font-size:0.85em;font-weight:700;cursor:pointer;">' + esc(t.short ? KOYOMI_KOE_WORDS.more : KOYOMI_KOE_WORDS.less) + '</button></div>' +
     '<div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
       ((canSpeak || (window.koyomiVoice && koyomiVoice.supported())) ? '<button type="button" data-kz="speak" data-speech="' + esc(t.speech) + '" data-speech-parts="' + esc(JSON.stringify(t.speechParts)) + '" style="padding:5px 14px;border:1px solid currentColor;border-radius:999px;background:rgba(255,255,255,0.6);color:inherit;font-size:0.85em;cursor:pointer;">' + esc(KOYOMI_KOE_WORDS.speak) + '</button>' : '') +
       '<button type="button" data-kz="sentence-image" style="padding:5px 14px;border:1px solid currentColor;border-radius:999px;background:rgba(255,255,255,0.6);color:inherit;font-size:0.85em;cursor:pointer;">📤 画像でシェア</button>' +
@@ -1578,7 +1606,17 @@ function bindKoyomiTodaySentence(topEl, v, order, opt) {
   var _parts = null; try { _parts = JSON.parse(_sp && _sp.getAttribute('data-speech-parts') || 'null'); } catch (e) {}
   if (_sp) _sp.onclick = function() {   // v0.99.566: ボタンに準備中・止めるを出す
     _koyomiReadFollow = true;   // v0.100.67: 読み始めは追いかける。指で動かしたら止める
-    speakKoyomiText(_sp.getAttribute('data-speech'), _sp, { onDone: opt.onDone, mp3: opt.mp3, parts: _parts, onLine: function(k) { koyomiReadHighlight(_box, k); } });
+    // v0.100.68: こよみるの声の道では、1文ずつ字の上を追う（追えた行は、行ごとの塗りを外す）。追えない道は行ごとに塗り、読み終えた行から星
+    var _pst = { key: '', sents: [], spoken: 0, done: 0 }, _ptrOn = false;
+    var _spokenOf = function(k) { var t = ''; (_parts || []).forEach(function(x) { if (x[0] === k) t = x[1]; }); return (String(t).match(/[。！？!?]/g) || []).length; };
+    speakKoyomiText(_sp.getAttribute('data-speech'), _sp, { onDone: opt.onDone, mp3: opt.mp3, parts: _parts,
+      onLine: function(k) { koyomiReadHighlight(_box, k, { star: !_ptrOn }); _ptrOn = false; },
+      onChunk: function(k, txt, au) {
+        if (_pst.key !== k) _pst.spoken = _spokenOf(k);
+        _ptrOn = koyomiReadPointer(_box, k, txt, au, _pst);
+        if (_ptrOn) _box.querySelectorAll('[data-reading]').forEach(function(x) { x.removeAttribute('data-reading'); });
+        else if (k) koyomiReadHighlight(_box, k);
+      } });
   };
   if (_sp && !window._koyomiReadFollowBound) {
     window._koyomiReadFollowBound = true;
@@ -1601,7 +1639,20 @@ function bindKoyomiTodaySentence(topEl, v, order, opt) {
     _vc.appendChild(_vs); _vc.appendChild(_vt); _sp.closest('[data-today-sentence]').appendChild(_vc);
   }
   var _si = topEl.querySelector('[data-kz="sentence-image"]');   // v0.62.5
-  if (_si) _si.onclick = function() { shareKoyomiCanvas(drawKoyomiTodayCanvas(v, order), 'koyomiru-today.png', koyomiXCaption(v, order, opt.url)); };   // v0.63.7: 共有するときも、その日の文を添える
+  if (_si) _si.onclick = function() { shareKoyomiCanvas(drawKoyomiTodayCanvas(v, koyomiOrderWithLen(order)), 'koyomiru-today.png', koyomiXCaption(v, order, opt.url)); };   // v0.63.7: 共有するときも、その日の文を添える（v0.100.68: 画像は選んでいる方の版）
+  // v0.100.68: 短い版・全部版の切り替え。読んでいたら止め、箱だけ描き直してつなぎ直す
+  var _ln = topEl.querySelector('[data-kz="len"]');
+  if (_ln) _ln.onclick = function() {
+    koyomiSentenceLenSet(_ln.getAttribute('data-len'));
+    try { if (_koyomiMp3) { _koyomiMp3.pause(); _koyomiMp3 = null; } koyomiVoice.stop(); if (window.speechSynthesis) window.speechSynthesis.cancel(); _koyomiDeviceSpeakGen++; _koyomiPtrStop(); } catch (e) {}
+    var esc = opt.esc || function(x) { var d = document.createElement('div'); d.textContent = String(x == null ? '' : x); return d.innerHTML.split('"').join('&quot;'); };
+    var box = _ln.closest('[data-today-sentence]'); if (!box) return;
+    var holder = document.createElement('div'); holder.innerHTML = koyomiTodaySentenceHtml(v, koyomiOrderWithLen(order), esc);
+    var nb = holder.firstElementChild; if (!nb) return;
+    box.parentNode.replaceChild(nb, box);
+    bindKoyomiTodaySentence(topEl, v, order, opt);
+    try { if (nb.getBoundingClientRect().top < 0) nb.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
+  };
   var _sx = topEl.querySelector('[data-kz="sentence-x"]');
   if (_sx) _sx.onclick = function() { postKoyomiTodayToX(v, order, opt.url); };
 }
@@ -1668,7 +1719,7 @@ var koyomiVoice = (function() {
       if (m.t === 'err') { if (st.state !== 'ready') failAll('init'); else if (m.id != null && st.jobs[m.id]) { var j = st.jobs[m.id]; delete st.jobs[m.id]; if (j.onFail && !j.started) j.onFail(); } return; }
       if (m.t === 'pcm') {
         var job = st.jobs[m.id]; if (!job) return;
-        if (m.pcm && m.pcm.length) st.q.push({ id: m.id, url: URL.createObjectURL(koyomiVoiceWav([m.pcm], m.sr)), last: m.last });
+        if (m.pcm && m.pcm.length) st.q.push({ id: m.id, url: URL.createObjectURL(koyomiVoiceWav([m.pcm], m.sr)), last: m.last, i: m.i, txt: m.txt });   // v0.100.68: txt＝この音のもとの文（読んでいる所を追うため）
         else if (m.last) st.q.push({ id: m.id, url: '', last: true });
         if (!st.playing) next();
       }
@@ -1688,6 +1739,7 @@ var koyomiVoice = (function() {
     a.onended = function() { try { URL.revokeObjectURL(x.url); } catch (e) {} if (x.last) { delete st.jobs[x.id]; if (job.onDone) try { job.onDone(); } catch (e) {} if (job.onEnd) try { job.onEnd(); } catch (e) {} } next(); };
     a.src = x.url; applyRate(a);
     if (job.onPlay && !job.playCalled) { job.playCalled = true; try { job.onPlay(); } catch (e) {} }
+    if (job.onChunk) { try { job.onChunk(x.txt, a, !!x.last); } catch (e) {} }   // v0.100.68: いま鳴らし始めた1文（と、その音）
     var pr = a.play();
     if (pr && pr.catch) pr.catch(function(err) {
       // 鳴らすのを止められた（押していないときに鳴らそうとした など）→ この読み上げはスマホの声へ
@@ -1706,7 +1758,7 @@ var koyomiVoice = (function() {
     if (!o.queue) stop();
     unlock();
     var w = worker(), id = ++st.id;
-    st.jobs[id] = { onFail: o.onFail, onEnd: o.onEnd, onDone: o.onDone, onPlay: o.onPlay, onProgress: o.onProgress, started: false };
+    st.jobs[id] = { onFail: o.onFail, onEnd: o.onEnd, onDone: o.onDone, onPlay: o.onPlay, onProgress: o.onProgress, onChunk: o.onChunk, started: false };
     if (st.state === 'loading' && st.total && o.onProgress) try { o.onProgress(st.got / st.total); } catch (e) {}
     w.postMessage({ t: 'speak', id: id, text: text, v: cast.v, p: cast.p });
     return true;
@@ -1770,6 +1822,109 @@ function koyomiSpeechRateSet(r) {
   return r;
 }
 
+var _koyomiPtr = { raf: 0 };
+
+function _koyomiPtrCan() { try { return typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function' && typeof document.createRange === 'function'; } catch (e) { return false; } }
+
+function _koyomiPtrStyle() {
+  if (typeof document === 'undefined' || document.getElementById('koyomiPtrStyle')) return;
+  var st = document.createElement('style'); st.id = 'koyomiPtrStyle';
+  st.textContent = '::highlight(koyomi-read-sent){background-color:rgba(255,206,84,0.28);}::highlight(koyomi-read-ptr){background-color:rgba(255,190,40,0.75);}' +
+    '.koyomi-star{position:fixed;pointer-events:none;z-index:2147483000;font-size:16px;line-height:1;color:#ffbf1f;text-shadow:0 0 6px rgba(255,200,60,0.9);animation:koyomiStar 0.9s ease-out forwards;will-change:transform,opacity;}' +
+    '@keyframes koyomiStar{0%{transform:translate(0,0) scale(0.6);opacity:0;}20%{opacity:1;}100%{transform:translate(var(--sx,18px),var(--sy,-26px)) scale(1.1) rotate(40deg);opacity:0;}}';
+  (document.head || document.documentElement).appendChild(st);
+}
+
+function koyomiReadStar(x, y) {
+  try {
+    if (!isFinite(x) || !isFinite(y)) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    _koyomiPtrStyle();
+    var el = document.createElement('span'); el.className = 'koyomi-star'; el.textContent = Math.random() < 0.5 ? '✦' : '★'; el.setAttribute('aria-hidden', 'true');
+    el.style.left = Math.round(x - 8) + 'px'; el.style.top = Math.round(y - 12) + 'px';
+    el.style.setProperty('--sx', Math.round(8 + Math.random() * 22) + 'px'); el.style.setProperty('--sy', Math.round(-18 - Math.random() * 20) + 'px');
+    document.body.appendChild(el); setTimeout(function() { if (el.parentNode) el.remove(); }, 1000);
+  } catch (e) {}
+}
+
+function _koyomiPtrSentences(els) {
+  var chars = [];
+  els.forEach(function(el) {
+    var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n;
+    while ((n = w.nextNode())) {
+      if (n.parentNode && n.parentNode.closest && n.parentNode.closest('button,details')) continue;
+      var yomi = !!(n.parentNode && n.parentNode.closest && n.parentNode.closest('[data-yomi]'));
+      for (var i = 0; i < n.data.length; i++) chars.push({ node: n, off: i, ch: n.data[i], yomi: yomi, w: 0 });
+    }
+  });
+  var isKanji = function(c) { return /[\u3400-\u9fff々〆]/.test(c); };
+  for (var i = 0; i < chars.length; i++) {
+    var c = chars[i];
+    if (c.yomi) continue;
+    if (/\s/.test(c.ch)) { c.w = 0; continue; }
+    c.w = isKanji(c.ch) ? 2 : (/[0-9０-９]/.test(c.ch) ? 1.5 : 1);
+  }
+  // 振り仮名（data-yomi）の字数を、すぐ前の漢字のまとまりに分け合う
+  for (var j = 0; j < chars.length; j++) {
+    if (!chars[j].yomi || (j > 0 && chars[j - 1].yomi)) continue;
+    var k = j, L = 0; while (k < chars.length && chars[k].yomi) { if (!/[（）()]/.test(chars[k].ch)) L++; k++; }
+    var run = [], b = j - 1; while (b >= 0 && !chars[b].yomi && isKanji(chars[b].ch)) { run.unshift(chars[b]); b--; }
+    run.forEach(function(x) { x.w = L / run.length; });
+  }
+  var out = [], cur = [];
+  chars.forEach(function(c) { if (!cur.length && (/\s/.test(c.ch) || c.yomi)) return; cur.push(c); if (!c.yomi && /[。！？!?]/.test(c.ch)) { out.push(cur); cur = []; } });
+  if (cur.some(function(c) { return c.w > 0; })) out.push(cur);
+  return out;
+}
+
+function _koyomiPtrRange(list, upto) {
+  var r = document.createRange(), a = list[0], z = list[Math.max(0, Math.min(list.length - 1, upto))];
+  r.setStart(a.node, a.off); r.setEnd(z.node, z.off + 1); return r;
+}
+
+function _koyomiPtrStop() {
+  if (_koyomiPtr.raf) { try { cancelAnimationFrame(_koyomiPtr.raf); } catch (e) {} _koyomiPtr.raf = 0; }
+  try { if (_koyomiPtrCan()) { CSS.highlights.delete('koyomi-read-sent'); CSS.highlights.delete('koyomi-read-ptr'); } } catch (e) {}
+}
+
+function koyomiReadPointer(root, key, txt, au, st) {
+  _koyomiPtrStop();
+  if (!root || !key || !txt || !au || !_koyomiPtrCan()) return false;
+  try {
+    if (st.key !== key) {
+      var sel = { kyureki: '[data-sentence-kyureki],[data-sentence-kyunewyear]', koku: '[data-sentence-koku],[data-sentence-nowline]' }[key] || '[data-sentence-' + key + ']';
+      st.key = key; st.sents = _koyomiPtrSentences(Array.prototype.slice.call(root.querySelectorAll(sel))); st.done = 0; st.open = false;
+    }
+    var idx = st.done, endsSentence = /[。！？!?]\s*$/.test(txt), splitSent = !endsSentence || !!st.open;
+    st.open = !endsSentence;   // 長い文を、で分けて読むとき（その文の中の時刻は分からないので、文を塗るだけにする）
+    if (endsSentence) st.done++;
+    if (st.sents.length !== st.spoken || idx >= st.sents.length) return false;   // 画面の文と読みの文の数が合わない → 追わない（ずれた光は出さない）
+    var list = st.sents[idx], total = 0; list.forEach(function(c) { total += c.w; });
+    if (!(total > 0)) return false;
+    _koyomiPtrStyle();
+    CSS.highlights.set('koyomi-read-sent', new Highlight(_koyomiPtrRange(list, list.length - 1)));
+    if (splitSent) { if (endsSentence) { try { var re = _koyomiPtrRange(list, list.length - 1).getBoundingClientRect(); setTimeout(function() { koyomiReadStar(re.right, re.top + re.height / 2); }, Math.max(0, (au.duration || 0) * 1000 / (au.playbackRate || 1) - 150)); } catch (e) {} } return true; }
+    // 見えなければ見える所へ（指で動かしたら追いかけない）
+    if (_koyomiReadFollow) { try { var rr = _koyomiPtrRange(list, 0).getBoundingClientRect(), h = window.innerHeight || document.documentElement.clientHeight; if (rr.top < 40 || rr.bottom > h - 40) list[0].node.parentNode.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
+    var lastStarAt = -1, commas = [];
+    var acc = 0; list.forEach(function(c, i) { acc += c.w; if (!c.yomi && /[、。！？]/.test(c.ch)) commas.push({ i: i, at: acc / total }); });
+    var tick = function() {
+      var dur = au.duration, p = (dur && isFinite(dur) && dur > 0) ? Math.min(1, au.currentTime / dur) : 0;
+      // 時間の進み p を、字の重みの合計で割り振る
+      var goal = p * total, s = 0, upto = 0;
+      for (var i = 0; i < list.length; i++) { s += list[i].w; upto = i; if (s >= goal) break; }
+      try { CSS.highlights.set('koyomi-read-ptr', new Highlight(_koyomiPtrRange(list, upto))); } catch (e) {}
+      // 区切り（、。）を読み終えたら、その字のあたりから星を1つ
+      commas.forEach(function(c) {
+        if (c.i > lastStarAt && p >= c.at - 0.001 && p > 0) { lastStarAt = c.i; try { var b = _koyomiPtrRange(list, c.i); b.setStart(list[c.i].node, list[c.i].off); var rc = b.getBoundingClientRect(); koyomiReadStar(rc.right, rc.top + rc.height / 2); } catch (e) {} }
+      });
+      if (!au.paused && !au.ended && p < 1) _koyomiPtr.raf = requestAnimationFrame(tick); else _koyomiPtr.raf = 0;
+    };
+    _koyomiPtr.raf = requestAnimationFrame(tick);
+    return true;
+  } catch (e) { _koyomiPtrStop(); return false; }
+}
+
 var _koyomiReadFollow = true;
 
 function _koyomiReadStyle() {
@@ -1779,10 +1934,14 @@ function _koyomiReadStyle() {
   (document.head || document.documentElement).appendChild(st);
 }
 
-function koyomiReadHighlight(root, key) {
+function koyomiReadHighlight(root, key, opt) {
   if (!root) return;
-  root.querySelectorAll('[data-reading]').forEach(function(x) { x.removeAttribute('data-reading'); });
-  if (!key) return;
+  opt = opt || {};
+  var prev = root.querySelectorAll('[data-reading]');
+  // v0.100.68: 文の中を追えない道（スマホの声など）では、行を読み終えたときに星を1つ
+  if (opt.star && prev.length) { try { var pr = prev[prev.length - 1].getBoundingClientRect(); koyomiReadStar(pr.left + pr.width / 2, pr.bottom - 10); } catch (e) {} }
+  prev.forEach(function(x) { x.removeAttribute('data-reading'); });
+  if (!key) { _koyomiPtrStop(); return; }
   var sel = { kyureki: '[data-sentence-kyureki],[data-sentence-kyunewyear]', koku: '[data-sentence-koku],[data-sentence-nowline]' }[key] || '[data-sentence-' + key + ']';
   var els = root.querySelectorAll(sel); if (!els.length) return;
   _koyomiReadStyle();
@@ -1831,6 +1990,7 @@ function speakKoyomiText(text, btn, opt) {
         queue: i > 0,
         onProgress: function(r) { if (!failed) setBtn('🔊 声を準備中 ' + Math.min(99, Math.round(r * 100)) + '%'); },
         onPlay: function() { if (!failed) { setBtn('■ 止める'); if (x[0]) line(x[0]); } },
+        onChunk: function(txt, au, lastChunk) { if (!failed && opt.onChunk) opt.onChunk(x[0], txt, au, lastChunk); },
         onEnd: last ? function() { if (!failed) { setBtn(label); line(null); } } : null,
         onDone: last ? opt.onDone : null,
         onFail: fallback
@@ -2384,4 +2544,4 @@ function calcMoonAgeNAOJ(date) {
   return Math.round((ts - nm) / 86400000 * 10) / 10;
 }
 
-var KOYOMI_KYOU_GEN = 'ada58119482a';
+var KOYOMI_KYOU_GEN = 'f6ada83908df';

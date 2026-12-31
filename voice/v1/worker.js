@@ -5,7 +5,7 @@
 //   辞書（sys.dic など）と声は、はじめて読み上げたときに1回だけ読み込み、この端末の置き場（Cache Storage）に取っておく。
 // やりとり（画面 → ここ）：
 //   {t:'init'}                                   準備（辞書と、うさっぴーたちの声）
-//   {t:'speak', id, text, v, p:[速さ,半音,太さ,抑揚,音量dB]}   1文ずつ音にして返す
+//   {t:'speak', id, text, v, p:[速さ,半音,太さ,抑揚,音量dB]}   1文ずつ音にして返す（{t:'pcm', id, i, last, sr, pcm, txt}）
 //   {t:'stop', id}                               その id の残りを作らない
 // やりとり（ここ → 画面）：{t:'prog', got, total} / {t:'ready', sr} / {t:'err', msg} / {t:'pcm', id, i, last, sr, pcm} / {t:'done', id}
 'use strict';
@@ -117,7 +117,7 @@ async function speak(m) {
     var n = M.ccall('ojt_synth', 'number', ['string'], [parts[i]]);
     var pcm = new Int16Array(0);
     if (n > 0) { var ptr = M.ccall('ojt_pcm', 'number', [], []); pcm = M.HEAP16.slice(ptr >> 1, (ptr >> 1) + n); }
-    post({ t: 'pcm', id: id, i: i, last: i === parts.length - 1, sr: sr, pcm: pcm }, [pcm.buffer]);
+    post({ t: 'pcm', id: id, i: i, last: i === parts.length - 1, sr: sr, pcm: pcm, txt: parts[i] }, [pcm.buffer]);   // txt：読んでいる所を画面で追うため（2027-01-01）
   }
   post({ t: 'done', id: id });
 }

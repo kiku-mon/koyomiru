@@ -32,9 +32,24 @@ for (let t = Date.UTC(2026, 11, 1, 3); t < Date.UTC(2028, 1, 1); t += 86400000 *
     if (h.indexOf(box.KOYOMI_KOE_WORDS.concept) === -1 || h.indexOf('きょうもおつかれさま！') === -1 || h.indexOf('data-speech-parts') === -1) ng(day + ' 一文');
     if (!/（.+）/.test(h) || h.indexOf('undefined') !== -1 || h.indexOf('NaN') !== -1) ng(day + ' 振り仮名・中身');
     if (x.indexOf(box.KOYOMI_KYOU_PAGE_URL) === -1 || box.koyomiXWeight(x) > 280) ng(day + ' Xの文');
+    const os = Object.assign({}, o, { sentenceLen: 'short' }), ss = box.koyomiTodaySentence(v, os), hs = box.koyomiTodaySentenceHtml(v, os, esc);
+    if (ss.speechParts.map((p) => p[0]).join(',') !== 'main,season,moon,koku,closing' || ss.speechParts.map((p) => p[1]).join('') !== ss.speech) ng(day + ' 短い版の行 ' + ss.speechParts.map((p) => p[0]).join(','));
+    if (/旧暦でいうと|干支でいうと|西暦でいうと|の刻は、/.test(hs) || hs.indexOf('もっと読む') === -1 || hs.indexOf('きょうもおつかれさま！') === -1 || /。。/.test(ss.lines.join(''))) ng(day + ' 短い版の中身');
+    if (h.indexOf('短い版にもどす') === -1) ng(day + ' 全部版のボタン');
     for (const p of s.speechParts) if (!['main', 'season', 'moon', 'seireki', 'wareki', 'kyureki', 'eto', 'nenga', 'koku', 'closing'].includes(p[0])) ng(day + ' 行の名前 ' + p[0]);
     n++;
   } catch (e) { ng(d.toISOString() + ' 例外：' + (e && e.message)); }
+}
+// 写した物と、ページの中の文が使う名前（koyomi…・KOYOMI_…）が、全部そろっているか（写し忘れがあると、押したときに止まる）
+{
+  const inline = (out.files['index.html'].match(/<script>([\s\S]*?)<\/script>/g) || []).join('\n');
+  const src = (out.files['koyomi-today.gen.js'] + '\n' + inline).replace(/\/\/.*$/gm, '').replace(/'(?:[^'\\\n]|\\.)*'/g, "''");
+  const inlineDecl = new Set([...inline.matchAll(/(?:function|var) ([\w$]+)/g)].map((m) => m[1]));
+  const miss = new Set();
+  for (const m of src.matchAll(/(?<![.\w$])(_?koyomi[A-Z]\w*|KOYOMI_\w+)(?![\w$])/g)) {
+    if (typeof box[m[1]] === 'undefined' && !inlineDecl.has(m[1])) miss.add(m[1]);
+  }
+  if (miss.size) ng('写していない名前：' + [...miss].join('、'));
 }
 if (out.files['index.html'].indexOf('koyomi-today.gen.js?v=') === -1 || out.files['index.html'].indexOf('data-page="' + out.dir + '"') === -1) ng('ページの形');
 if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(out.files['index.html'])) ng('ページにメールアドレス');   // 見本や初期値に個人の情報を入れない
