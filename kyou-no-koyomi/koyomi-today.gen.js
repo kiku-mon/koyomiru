@@ -1495,7 +1495,7 @@ function _koyomiReadInline(base, reading, esc) {
   return esc(base) + (reading ? '<span data-yomi style="font-size:0.75em;font-weight:700;">（' + esc(reading) + '）</span>' : '');
 }
 
-var KOYOMI_KOE_WORDS = { concept: '～声といっしょに、今日を読んでみよう～', speak: '🔊 いっしょに読む', done: '📖 いっしょに読みました', more: '📜 もっと読む（全部）', less: '短い版にもどす' };
+var KOYOMI_KOE_WORDS = { concept: '～声といっしょに、今日を読んでみよう～', speak: '▶ いっしょに読む', done: '📖 いっしょに読みました', tabShort: 'みじかく', tabFull: 'ぜんぶ', invite: 'ぜんぶ版にも挑戦してみませんか' };
 
 var _koyomiSentenceLenPage = 'short';
 
@@ -1510,13 +1510,38 @@ function koyomiSentenceLenSet(len) {
   try {
     if (window._cloudIsLoggedIn && typeof allSettings !== 'undefined' && allSettings) {
       allSettings.ui = allSettings.ui || {};
-      if (allSettings.ui.sentenceLen !== len) { allSettings.ui.sentenceLen = len; if (typeof saveAllSettings === 'function') saveAllSettings(); }
+      if (allSettings.ui.sentenceLen !== len || (len === 'full' && !allSettings.ui.sentenceLenTriedFull)) { allSettings.ui.sentenceLen = len; if (len === 'full') allSettings.ui.sentenceLenTriedFull = true; if (typeof saveAllSettings === 'function') saveAllSettings(); }   // v0.100.70: 全部版を一度選んだら、誘いの一言は出さない
     }
   } catch (e) {}
   return len;
 }
 
 function koyomiOrderWithLen(order) { return Object.assign({}, order || {}, { sentenceLen: koyomiSentenceLen() }); }
+
+function koyomiSpeechSeconds(speech, rate) {
+  var t = String(speech || ''), n = t.replace(/[。、！？\s]/g, '').length, p = (t.match(/[。、！？]/g) || []).length;
+  return (n * 0.25 + p * 0.5) / (Number(rate) > 0 ? Number(rate) : 1);
+}
+
+function koyomiSpeechSecondsText(sec) {
+  sec = Math.max(0, Number(sec) || 0);
+  if (sec < 55) return '約' + Math.max(10, Math.round(sec / 10) * 10) + '秒';
+  var half = Math.round(sec / 30) / 2, m = Math.floor(half);
+  return '約' + m + '分' + (half - m ? '半' : '');
+}
+
+function koyomiReadTogetherDays() {
+  try {
+    if (typeof allTasks === 'undefined' || !Array.isArray(allTasks)) return 0;
+    var days = {}; allTasks.forEach(function(t) { if (t && !t.deleted && t.kind === 'scratch' && /^yomu-\d{4}-\d{2}-\d{2}$/.test(String(t.ritual || ''))) days[t.ritual] = 1; });
+    return Object.keys(days).length;
+  } catch (e) { return 0; }
+}
+
+function koyomiFullInvite() {
+  try { if (typeof allSettings !== 'undefined' && allSettings && allSettings.ui && allSettings.ui.sentenceLenTriedFull) return false; } catch (e) {}
+  return koyomiSentenceLen() === 'short' && koyomiReadTogetherDays() >= 7;
+}
 
 var KOYOMI_KYOU_PAGE_URL = 'https://koyomiru.com/kyou-no-koyomi/';
 
@@ -1525,6 +1550,32 @@ function koyomiTodaySentenceHtml(v, order, esc) {
   var nw = function(x) { return '<span style="display:inline-block;max-width:100%;">' + x + '</span>'; };   // v0.70.5: 入るなら丸ごと次の行へ。幅を超える長さのときだけ、中で折り返す（はみ出さない）
   var canSpeak = (typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined');
   var sub = 'font-size:1.0em;font-weight:800;line-height:1.8;';
+  // v0.100.70: プレーヤーの帯（上）
+  var _voiceOk = (canSpeak || (window.koyomiVoice && koyomiVoice.supported()));
+  var _rate = koyomiSpeechRate();
+  var _other = koyomiTodaySentence(v, Object.assign({}, order, { sentenceLen: t.short ? 'full' : 'short' }));
+  var _secS = koyomiSpeechSeconds((t.short ? t : _other).speech, _rate), _secF = koyomiSpeechSeconds((t.short ? _other : t).speech, _rate);
+  var _invite = t.short && koyomiFullInvite();
+  var _tab = function(len, label, sec, on) {
+    return '<button type="button" data-kz="len" data-len="' + len + '" aria-pressed="' + (on ? 'true' : 'false') + '" style="flex:1;padding:8px 6px;border:none;border-radius:12px;cursor:pointer;color:inherit;font-weight:800;font-size:0.92em;line-height:1.3;' +
+      (on ? 'background:#fff;box-shadow:0 1px 4px rgba(31,78,140,0.18);' : 'background:transparent;opacity:0.7;') + '">' +
+      (len === 'full' && _invite ? '<span data-kz-invite-star aria-hidden="true" style="color:#f0a500;">✦ </span>' : '') + esc(label) + '<br><span data-kz-len-sec data-sec1="' + (sec * _rate).toFixed(1) + '" style="font-size:0.78em;font-weight:700;opacity:0.8;">' + esc(koyomiSpeechSecondsText(sec)) + '</span></button>';
+  };
+  var _player = '<div data-kz-player style="position:sticky;top:0;z-index:3;margin:6px -6px 10px;padding:10px 8px;border-radius:16px;background:rgba(244,249,255,0.97);box-shadow:0 2px 10px rgba(31,78,140,0.10);">' +
+    (_voiceOk ? '<div style="display:flex;gap:8px;align-items:stretch;">' +
+      '<button type="button" data-kz="speak" data-speech="' + esc(t.speech) + '" data-speech-parts="' + esc(JSON.stringify(t.speechParts)) + '" style="flex:1;padding:12px 10px;border:none;border-radius:14px;background:#1f4e8c;color:#fff;font-size:1.1em;font-weight:800;cursor:pointer;">' + esc(KOYOMI_KOE_WORDS.speak) + '</button>' +
+      '<button type="button" data-kz="rate-toggle" aria-expanded="false" aria-label="読む速さ" style="min-width:3.8em;padding:6px 8px;border:1px solid currentColor;border-radius:14px;background:rgba(255,255,255,0.8);color:inherit;font-size:0.95em;font-weight:800;cursor:pointer;"><span data-kz-rate-chip>' + _rate.toFixed(1) + '倍</span></button>' +
+    '</div>' +
+    '<div data-kz-rate-row style="display:none;margin-top:10px;align-items:center;justify-content:center;gap:10px;">' +
+      '<span style="font-size:0.85em;font-weight:700;">読む速さ</span>' +
+      '<input type="range" data-kz="rate" min="0.6" max="1.3" step="0.1" value="' + _rate.toFixed(1) + '" aria-label="読む速さ" style="flex:1;max-width:220px;height:32px;accent-color:currentColor;">' +
+      '<span data-kz-rate-num style="font-size:1.3em;font-weight:800;min-width:3.2em;text-align:left;">' + _rate.toFixed(1) + '倍</span>' +
+    '</div>' : '') +
+    '<div role="group" aria-label="読む長さ" style="display:flex;gap:6px;margin-top:' + (_voiceOk ? '10px' : '0') + ';padding:4px;border-radius:14px;background:rgba(31,78,140,0.08);">' +
+      _tab('short', KOYOMI_KOE_WORDS.tabShort, _secS, t.short) + _tab('full', KOYOMI_KOE_WORDS.tabFull, _secF, !t.short) +
+    '</div>' +
+    (_invite ? '<div data-kz-invite style="margin-top:6px;font-size:0.82em;font-weight:700;text-align:center;">✦ ' + esc(KOYOMI_KOE_WORDS.invite) + '</div>' : '') +
+  '</div>';
   // v0.100.59 で左揃えにしたが、v0.100.61: 【権威】2027-01-01 本人「中央揃えのがまし。左揃えは読む気が失せる」→ 中央揃えに戻す
   return '<div data-today-sentence style="margin:6px 0 14px;padding:14px 12px;border-radius:16px;background:rgba(255,255,255,0.75);text-align:center;">' +
     // v0.70.8: 【権威】2026-11-03、「店名とコンセプトを一番上にして、その後に、一度きりの今日を声に出して、みたいな感じで」との指示
@@ -1533,6 +1584,9 @@ function koyomiTodaySentenceHtml(v, order, esc) {
       // v0.70.9: 【権威】2026-11-03、「一回きりの今日があると言っているのに、一度きりの今日を声に出して、では言い直している」との指摘
       // v0.76.24: 【権威】2026-11-10「～がスマホだと一行改行になってしまう」「～今日を声に出して味わってみよう～、句読点は要らない」。1行に固定し、狭い画面では字を少し小さく
       '<div data-kaze-concept style="font-size:clamp(11px, 3.9vw, 0.78em);white-space:nowrap;font-weight:700;opacity:0.85;margin-bottom:4px;text-align:center;">' + esc(KOYOMI_KOE_WORDS.concept) + '</div>' +   // v0.100.67: 言葉は1か所
+    // v0.100.70: 【権威】2027-01-01 本人「そうだね」→ 上＝読む前に使うもの（プレーヤーの帯）。全部版で下に送っても、上に貼りつく
+    //   ①大きな「▶ いっしょに読む」 ②速さは横に「1.0倍」と小さく、押すとつまみが開く ③長さは「みじかく 約◯秒｜ぜんぶ 約◯分」（読みの文から目安）
+    _player +
     // ① 今日
     '<div data-sentence-main style="font-size:1.25em;font-weight:800;line-height:1.6;">' +
       (t.wafuOn
@@ -1583,19 +1637,11 @@ function koyomiTodaySentenceHtml(v, order, esc) {
       // v0.76.31: 超こってりでない人にも、開いた瞬間の時刻だけは締めに出す
       (t.nowText ? '<div data-sentence-nowline style="' + sub + 'margin-top:4px;">' + nw('そして今は、') + '<span data-sentence-now>' + _koyomiNowPhraseHtml(t.nowText, esc, nw) + '</span>' + '</div>' : '')) +   // v0.76.23
     '<div data-sentence-closing style="' + sub + 'margin-top:6px;">' + esc(KOYOMI_SPEECH_CLOSING) + '</div>' +   // v0.100.61: 締めの言葉
-    // v0.100.68: 短い版と全部版の切り替え（短い版がはじめ）
-    '<div style="margin-top:8px;"><button type="button" data-kz="len" data-len="' + (t.short ? 'full' : 'short') + '" style="padding:6px 16px;border:none;border-radius:999px;background:rgba(31,78,140,0.1);color:inherit;font-size:0.85em;font-weight:700;cursor:pointer;">' + esc(t.short ? KOYOMI_KOE_WORDS.more : KOYOMI_KOE_WORDS.less) + '</button></div>' +
-    '<div style="margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">' +
-      ((canSpeak || (window.koyomiVoice && koyomiVoice.supported())) ? '<button type="button" data-kz="speak" data-speech="' + esc(t.speech) + '" data-speech-parts="' + esc(JSON.stringify(t.speechParts)) + '" style="padding:5px 14px;border:1px solid currentColor;border-radius:999px;background:rgba(255,255,255,0.6);color:inherit;font-size:0.85em;cursor:pointer;">' + esc(KOYOMI_KOE_WORDS.speak) + '</button>' : '') +
-      '<button type="button" data-kz="sentence-image" style="padding:5px 14px;border:1px solid currentColor;border-radius:999px;background:rgba(255,255,255,0.6);color:inherit;font-size:0.85em;cursor:pointer;">📤 画像でシェア</button>' +
-      '<button type="button" data-kz="sentence-x" style="padding:5px 14px;border:1px solid currentColor;border-radius:999px;background:rgba(255,255,255,0.6);color:inherit;font-size:0.85em;cursor:pointer;">𝕏 で投稿</button>' +
+    // v0.100.70: 下＝読んだ後に使うもの（分かち合う）
+    '<div data-kz-share-row style="margin-top:12px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">' +
+      '<button type="button" data-kz="sentence-image" style="padding:9px 16px;border:1px solid currentColor;border-radius:999px;background:rgba(255,255,255,0.6);color:inherit;font-size:0.9em;font-weight:700;cursor:pointer;">📤 画像でシェア</button>' +
+      '<button type="button" data-kz="sentence-x" style="padding:9px 16px;border:1px solid currentColor;border-radius:999px;background:rgba(255,255,255,0.6);color:inherit;font-size:0.9em;font-weight:700;cursor:pointer;">𝕏 で投稿</button>' +
     '</div>' +
-    // v0.100.67: 読む速さのつまみ（0.6〜1.3倍・0.1刻み）。数字を大きく出す。声が使える端末だけ
-    ((canSpeak || (window.koyomiVoice && koyomiVoice.supported())) ? '<div data-kz-rate-row style="margin-top:10px;display:flex;align-items:center;justify-content:center;gap:10px;">' +
-      '<span style="font-size:0.85em;font-weight:700;">読む速さ</span>' +
-      '<input type="range" data-kz="rate" min="0.6" max="1.3" step="0.1" value="' + koyomiSpeechRate().toFixed(1) + '" aria-label="読む速さ" style="flex:1;max-width:220px;height:32px;accent-color:currentColor;">' +
-      '<span data-kz-rate-num style="font-size:1.3em;font-weight:800;min-width:3.2em;text-align:left;">' + koyomiSpeechRate().toFixed(1) + '倍</span>' +
-    '</div>' : '') +
   '</div>';
 }
 
@@ -1627,7 +1673,8 @@ function bindKoyomiTodaySentence(topEl, v, order, opt) {
   var _rt = topEl.querySelector('[data-kz="rate"]'), _rn = topEl.querySelector('[data-kz-rate-num]');
   if (_rt) {
     _rt.value = koyomiSpeechRate().toFixed(1); if (_rn) _rn.textContent = koyomiSpeechRate().toFixed(1) + '倍';
-    _rt.oninput = function() { var r = _koyomiSpeechRateClamp(_rt.value); if (_rn) _rn.textContent = r.toFixed(1) + '倍'; try { koyomiVoice.setRate(r); if (_koyomiMp3) _koyomiMp3.playbackRate = r; } catch (e) {} _koyomiSpeechRatePage = r; };
+    var _chip = topEl.querySelector('[data-kz-rate-chip]');
+    _rt.oninput = function() { var r = _koyomiSpeechRateClamp(_rt.value); if (_rn) _rn.textContent = r.toFixed(1) + '倍'; if (_chip) _chip.textContent = r.toFixed(1) + '倍'; topEl.querySelectorAll('[data-kz-len-sec]').forEach(function(x) { x.textContent = koyomiSpeechSecondsText(Number(x.getAttribute('data-sec1')) / r); }); try { koyomiVoice.setRate(r); if (_koyomiMp3) _koyomiMp3.playbackRate = r; } catch (e) {} _koyomiSpeechRatePage = r; };
     _rt.onchange = function() { koyomiSpeechRateSet(_rt.value); };
   }
   // v0.99.566: 声の表記（CC BY）。読み上げボタンのある箱の下に、畳んで置く
@@ -1641,8 +1688,8 @@ function bindKoyomiTodaySentence(topEl, v, order, opt) {
   var _si = topEl.querySelector('[data-kz="sentence-image"]');   // v0.62.5
   if (_si) _si.onclick = function() { shareKoyomiCanvas(drawKoyomiTodayCanvas(v, koyomiOrderWithLen(order)), 'koyomiru-today.png', koyomiXCaption(v, order, opt.url)); };   // v0.63.7: 共有するときも、その日の文を添える（v0.100.68: 画像は選んでいる方の版）
   // v0.100.68: 短い版・全部版の切り替え。読んでいたら止め、箱だけ描き直してつなぎ直す
-  var _ln = topEl.querySelector('[data-kz="len"]');
-  if (_ln) _ln.onclick = function() {
+  topEl.querySelectorAll('[data-kz="len"]').forEach(function(_ln) { _ln.onclick = function() {
+    if (_ln.getAttribute('aria-pressed') === 'true') return;   // v0.100.70: 選んでいる方のタブは何もしない
     koyomiSentenceLenSet(_ln.getAttribute('data-len'));
     koyomiReadStopAll();   // v0.100.69: 読んでいたら止め、線と塗りを消す
     var esc = opt.esc || function(x) { var d = document.createElement('div'); d.textContent = String(x == null ? '' : x); return d.innerHTML.split('"').join('&quot;'); };
@@ -1652,7 +1699,10 @@ function bindKoyomiTodaySentence(topEl, v, order, opt) {
     box.parentNode.replaceChild(nb, box);
     bindKoyomiTodaySentence(topEl, v, order, opt);
     try { if (nb.getBoundingClientRect().top < 0) nb.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
-  };
+  }; });
+  // v0.100.70: 速さは「1.0倍」を押すとつまみが開く（いつもは場所を取らない）
+  var _rtg = topEl.querySelector('[data-kz="rate-toggle"]'), _rrow = topEl.querySelector('[data-kz-rate-row]');
+  if (_rtg && _rrow) _rtg.onclick = function() { var open = _rrow.style.display === 'none'; _rrow.style.display = open ? 'flex' : 'none'; _rtg.setAttribute('aria-expanded', open ? 'true' : 'false'); };
   var _sx = topEl.querySelector('[data-kz="sentence-x"]');
   if (_sx) _sx.onclick = function() { postKoyomiTodayToX(v, order, opt.url); };
 }
@@ -2574,4 +2624,4 @@ function calcMoonAgeNAOJ(date) {
   return Math.round((ts - nm) / 86400000 * 10) / 10;
 }
 
-var KOYOMI_KYOU_GEN = '62903a4938d9';
+var KOYOMI_KYOU_GEN = '6ac75bf1516b';
