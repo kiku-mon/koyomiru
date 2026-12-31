@@ -74,7 +74,8 @@ var SHICHIJUNI_KOU = [
   {sekki:'春分',order:2,name:'桜始開',    reading:'さくらはじめてひらく',   icon:'🌸',season:'spring',desc:'桜の花が咲き始める頃'},
   {sekki:'春分',order:3,name:'雷乃発声',  reading:'かみなりすなわちこえをはっす',icon:'⛈️',season:'spring',desc:'遠くで雷が鳴り始める頃'},
   {sekki:'清明',order:1,name:'玄鳥至',    reading:'つばめきたる',           icon:'🐦',season:'spring',desc:'燕が南から渡ってくる頃'},
-  {sekki:'清明',order:2,name:'鴻雁北',    reading:'こうがんきたへかえる',   icon:'🪶',season:'spring',desc:'雁がV字飛行で北の故郷へ帰る頃'},
+  // v0.100.62: 【権威】2027-01-01 本人「左側に書いたやつが良き」→ 鴻雁北は「こうがんかえる」（読みは、この表の1か所が画面・🔊・画像・音声ファイルの全部の正）
+  {sekki:'清明',order:2,name:'鴻雁北',    reading:'こうがんかえる',         icon:'🪶',season:'spring',desc:'雁がV字飛行で北の故郷へ帰る頃'},
   {sekki:'清明',order:3,name:'虹始見',    reading:'にじはじめてあらわる',   icon:'🌈',season:'spring',desc:'春の雨上がりに虹が見え始める頃'},
   {sekki:'穀雨',order:1,name:'葭始生',    reading:'あしはじめてしょうず',   icon:'🌿',season:'spring',desc:'葦が芽を出し始める頃'},
   {sekki:'穀雨',order:2,name:'霜止出苗',  reading:'しもやんでなえいずる',   icon:'🌾',season:'spring',desc:'霜が降りなくなり苗が育つ頃'},
@@ -927,5 +928,5 @@ function getMoonPhaseEvents(year) {
       return out;
     }
 
-export const DATA_VERSION = 'f821b044cc54';
+export const DATA_VERSION = 'be2c2dab3969';
 export { NIJUSHISEKKI_ORDER, NIJUSHISEKKI_SOLAR_LONGITUDE, SHICHIJUNI_KOU, NIJUSHISEKKI_INTL, SHICHIJUNI_KOU_INTL, getNijushiSekkiReading, getNijushiSekkiDesc, getCurrentShichijuniKou, koyomiLunarDate, calcNijushiSekkiJulianDate, _rkNewMoonJD, _koyomiDeltaTDays, _TOKYO_GEO, _calcMoonTiltDeg, _moonSunAltDeg, _moonViewTime, calcMoonAgeNAOJ, KOYOMI_MOON_DAY_NAMES, koyomiMoonEmoji, koyomiSkyBodies, koyomiDirName, getMoonPhaseEvents };
