@@ -1644,7 +1644,7 @@ function bindKoyomiTodaySentence(topEl, v, order, opt) {
   var _ln = topEl.querySelector('[data-kz="len"]');
   if (_ln) _ln.onclick = function() {
     koyomiSentenceLenSet(_ln.getAttribute('data-len'));
-    try { if (_koyomiMp3) { _koyomiMp3.pause(); _koyomiMp3 = null; } koyomiVoice.stop(); if (window.speechSynthesis) window.speechSynthesis.cancel(); _koyomiDeviceSpeakGen++; _koyomiPtrStop(); } catch (e) {}
+    koyomiReadStopAll();   // v0.100.69: 読んでいたら止め、線と塗りを消す
     var esc = opt.esc || function(x) { var d = document.createElement('div'); d.textContent = String(x == null ? '' : x); return d.innerHTML.split('"').join('&quot;'); };
     var box = _ln.closest('[data-today-sentence]'); if (!box) return;
     var holder = document.createElement('div'); holder.innerHTML = koyomiTodaySentenceHtml(v, koyomiOrderWithLen(order), esc);
@@ -1822,7 +1822,7 @@ function koyomiSpeechRateSet(r) {
   return r;
 }
 
-var _koyomiPtr = { raf: 0 };
+var _koyomiPtr = { raf: 0, root: null };
 
 function _koyomiPtrCan() { try { return typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function' && typeof document.createRange === 'function'; } catch (e) { return false; } }
 
@@ -1882,14 +1882,36 @@ function _koyomiPtrRange(list, upto) {
   r.setStart(a.node, a.off); r.setEnd(z.node, z.off + 1); return r;
 }
 
+function _koyomiPtrRepaint(root) {
+  try {
+    var b = root && root.closest ? (root.closest('[data-today-sentence]') || root) : root; if (!b || !b.style) return;
+    b.style.opacity = '0.999'; void b.offsetHeight;
+    var back = function() { b.style.opacity = ''; };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(back); else back();
+  } catch (e) {}
+}
+
 function _koyomiPtrStop() {
   if (_koyomiPtr.raf) { try { cancelAnimationFrame(_koyomiPtr.raf); } catch (e) {} _koyomiPtr.raf = 0; }
-  try { if (_koyomiPtrCan()) { CSS.highlights.delete('koyomi-read-sent'); CSS.highlights.delete('koyomi-read-ptr'); } } catch (e) {}
+  var had = false;
+  try { if (_koyomiPtrCan()) { had = CSS.highlights.has ? (CSS.highlights.has('koyomi-read-sent') || CSS.highlights.has('koyomi-read-ptr')) : true; CSS.highlights.delete('koyomi-read-sent'); CSS.highlights.delete('koyomi-read-ptr'); } } catch (e) {}
+  if (had && _koyomiPtr.root) _koyomiPtrRepaint(_koyomiPtr.root);
+  _koyomiPtr.list = null;
+}
+
+function koyomiReadStopAll() {
+  try { if (_koyomiMp3) { _koyomiMp3.pause(); _koyomiMp3 = null; } } catch (e) {}
+  try { koyomiVoice.stop(); } catch (e) {}
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); _koyomiDeviceSpeakGen++; } catch (e) {}
+  _koyomiPtrStop();
+  try { document.querySelectorAll('[data-reading]').forEach(function(x) { x.removeAttribute('data-reading'); }); } catch (e) {}
+  try { document.querySelectorAll('[data-today-sentence] [data-kz="speak"]').forEach(function(b) { b.textContent = KOYOMI_KOE_WORDS.speak; }); } catch (e) {}
 }
 
 function koyomiReadPointer(root, key, txt, au, st) {
   _koyomiPtrStop();
   if (!root || !key || !txt || !au || !_koyomiPtrCan()) return false;
+  _koyomiPtr.root = root;
   try {
     if (st.key !== key) {
       var sel = { kyureki: '[data-sentence-kyureki],[data-sentence-kyunewyear]', koku: '[data-sentence-koku],[data-sentence-nowline]' }[key] || '[data-sentence-' + key + ']';
@@ -1901,6 +1923,7 @@ function koyomiReadPointer(root, key, txt, au, st) {
     if (st.sents.length !== st.spoken || idx >= st.sents.length) return false;   // 画面の文と読みの文の数が合わない → 追わない（ずれた光は出さない）
     var list = st.sents[idx], total = 0; list.forEach(function(c) { total += c.w; });
     if (!(total > 0)) return false;
+    _koyomiPtr.list = list;
     _koyomiPtrStyle();
     CSS.highlights.set('koyomi-read-sent', new Highlight(_koyomiPtrRange(list, list.length - 1)));
     if (splitSent) { if (endsSentence) { try { var re = _koyomiPtrRange(list, list.length - 1).getBoundingClientRect(); setTimeout(function() { koyomiReadStar(re.right, re.top + re.height / 2); }, Math.max(0, (au.duration || 0) * 1000 / (au.playbackRate || 1) - 150)); } catch (e) {} } return true; }
@@ -1925,6 +1948,13 @@ function koyomiReadPointer(root, key, txt, au, st) {
   } catch (e) { _koyomiPtrStop(); return false; }
 }
 
+function koyomiReadPointerFinish() {
+  try {
+    if (_koyomiPtr.raf) { cancelAnimationFrame(_koyomiPtr.raf); _koyomiPtr.raf = 0; }
+    if (_koyomiPtrCan() && _koyomiPtr.list && _koyomiPtr.list.length && CSS.highlights.has && CSS.highlights.has('koyomi-read-ptr')) CSS.highlights.set('koyomi-read-ptr', new Highlight(_koyomiPtrRange(_koyomiPtr.list, _koyomiPtr.list.length - 1)));
+  } catch (e) {}
+}
+
 var _koyomiReadFollow = true;
 
 function _koyomiReadStyle() {
@@ -1941,7 +1971,7 @@ function koyomiReadHighlight(root, key, opt) {
   // v0.100.68: 文の中を追えない道（スマホの声など）では、行を読み終えたときに星を1つ
   if (opt.star && prev.length) { try { var pr = prev[prev.length - 1].getBoundingClientRect(); koyomiReadStar(pr.left + pr.width / 2, pr.bottom - 10); } catch (e) {} }
   prev.forEach(function(x) { x.removeAttribute('data-reading'); });
-  if (!key) { _koyomiPtrStop(); return; }
+  if (!key) { _koyomiPtr.root = _koyomiPtr.root || root; _koyomiPtrStop(); if (prev.length) _koyomiPtrRepaint(root); return; }
   var sel = { kyureki: '[data-sentence-kyureki],[data-sentence-kyunewyear]', koku: '[data-sentence-koku],[data-sentence-nowline]' }[key] || '[data-sentence-' + key + ']';
   var els = root.querySelectorAll(sel); if (!els.length) return;
   _koyomiReadStyle();
@@ -1983,7 +2013,7 @@ function speakKoyomiText(text, btn, opt) {
   if (koyomiVoice.busy()) { koyomiVoice.stop(); setBtn(label); line(null); return true; }
   try { if (window.speechSynthesis) window.speechSynthesis.cancel(); _koyomiDeviceSpeakGen++; } catch (e) {}
   koyomiVoice.setRate(rate);
-  var who = koyomiVoiceWhoNow(), ok = true;
+  var who = koyomiVoiceWhoNow(), ok = true, natural = false;
   for (var i = 0; i < parts.length && ok; i++) {
     (function(x, last) {
       ok = koyomiVoice.speak(x[1], who, {
@@ -1991,8 +2021,8 @@ function speakKoyomiText(text, btn, opt) {
         onProgress: function(r) { if (!failed) setBtn('🔊 声を準備中 ' + Math.min(99, Math.round(r * 100)) + '%'); },
         onPlay: function() { if (!failed) { setBtn('■ 止める'); if (x[0]) line(x[0]); } },
         onChunk: function(txt, au, lastChunk) { if (!failed && opt.onChunk) opt.onChunk(x[0], txt, au, lastChunk); },
-        onEnd: last ? function() { if (!failed) { setBtn(label); line(null); } } : null,
-        onDone: last ? opt.onDone : null,
+        onEnd: last ? function() { if (failed) return; setBtn(label); if (natural) { natural = false; koyomiReadPointerFinish(); setTimeout(function() { if (!koyomiVoice.busy()) line(null); }, 400); } else line(null); } : null,   // v0.100.69: 最後まで読んだら、線を文の終わりまで進めてから消す
+        onDone: last ? function() { natural = true; if (opt.onDone) opt.onDone(); } : null,
         onFail: fallback
       });
     })(parts[i], i === parts.length - 1);
@@ -2544,4 +2574,4 @@ function calcMoonAgeNAOJ(date) {
   return Math.round((ts - nm) / 86400000 * 10) / 10;
 }
 
-var KOYOMI_KYOU_GEN = 'f6ada83908df';
+var KOYOMI_KYOU_GEN = '62903a4938d9';

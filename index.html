@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.68 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.69 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,7 +323,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.68';   // v0.100.68 今日の暦の短い版（はじめ）と全部版、読んでいる所を字の上で追う黄色い線、読み終えた所から流れる星
+    const APP_VERSION = 'v0.100.69';   // v0.100.69 読み終えたあと黄色い線が残る（iPhoneの描き残し）のを直した。閉じる・版の切り替えでも必ず消す
     // (前の版) 'v0.100.51';   // v0.100.51 「手持ちを直す」を手持ちの行のすぐ横に戻す
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
@@ -31430,7 +31430,7 @@ function bindKoyomiTodaySentence(topEl, v, order, opt) {
   var _ln = topEl.querySelector('[data-kz="len"]');
   if (_ln) _ln.onclick = function() {
     koyomiSentenceLenSet(_ln.getAttribute('data-len'));
-    try { if (_koyomiMp3) { _koyomiMp3.pause(); _koyomiMp3 = null; } koyomiVoice.stop(); if (window.speechSynthesis) window.speechSynthesis.cancel(); _koyomiDeviceSpeakGen++; _koyomiPtrStop(); } catch (e) {}
+    koyomiReadStopAll();   // v0.100.69: 読んでいたら止め、線と塗りを消す
     var esc = opt.esc || function(x) { var d = document.createElement('div'); d.textContent = String(x == null ? '' : x); return d.innerHTML.split('"').join('&quot;'); };
     var box = _ln.closest('[data-today-sentence]'); if (!box) return;
     var holder = document.createElement('div'); holder.innerHTML = koyomiTodaySentenceHtml(v, koyomiOrderWithLen(order), esc);
@@ -31678,7 +31678,7 @@ window.koyomiSpeechRateSet = koyomiSpeechRateSet;
 //   → 文はその時刻どおりに塗る。文の中の進み（黄色い線の先）は、その文の音の進み具合を、字ごとの読む長さ（振り仮名の字数）で割り振った目安。
 //   （1字ごとの本当の時刻は、声の作業場（Open JTalk）を作り直さないと取れない）
 //   画面の文と読みの文の数が合わないとき・この端末で塗る仕組み（CSS の Highlight）が無いとき・スマホの声と音声ファイルのときは、今までの行ごとの塗りに戻す（ずれた光は出さない）
-var _koyomiPtr = { raf: 0 };
+var _koyomiPtr = { raf: 0, root: null };
 function _koyomiPtrCan() { try { return typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight === 'function' && typeof document.createRange === 'function'; } catch (e) { return false; } }
 function _koyomiPtrStyle() {
   if (typeof document === 'undefined' || document.getElementById('koyomiPtrStyle')) return;
@@ -31735,15 +31735,40 @@ function _koyomiPtrRange(list, upto) {
   var r = document.createRange(), a = list[0], z = list[Math.max(0, Math.min(list.length - 1, upto))];
   r.setStart(a.node, a.off); r.setEnd(z.node, z.off + 1); return r;
 }
+// v0.100.69: 【権威】2027-01-01 本人「読み終わったら、なぜか黄色い線が残ってる」
+//   原因：iPhone（Safari）は、塗りを消しても、行の下にはみ出していた所を描き直さないことがある（線が途中で止まったように残る）。
+//   → 消したら、箱を描き直させる（ほんの少しだけ透明度を変えて戻す）。読み終わり・止める・閉じる・版の切り替えで必ずここを通る
+function _koyomiPtrRepaint(root) {
+  try {
+    var b = root && root.closest ? (root.closest('[data-today-sentence]') || root) : root; if (!b || !b.style) return;
+    b.style.opacity = '0.999'; void b.offsetHeight;
+    var back = function() { b.style.opacity = ''; };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(back); else back();
+  } catch (e) {}
+}
 function _koyomiPtrStop() {
   if (_koyomiPtr.raf) { try { cancelAnimationFrame(_koyomiPtr.raf); } catch (e) {} _koyomiPtr.raf = 0; }
-  try { if (_koyomiPtrCan()) { CSS.highlights.delete('koyomi-read-sent'); CSS.highlights.delete('koyomi-read-ptr'); } } catch (e) {}
+  var had = false;
+  try { if (_koyomiPtrCan()) { had = CSS.highlights.has ? (CSS.highlights.has('koyomi-read-sent') || CSS.highlights.has('koyomi-read-ptr')) : true; CSS.highlights.delete('koyomi-read-sent'); CSS.highlights.delete('koyomi-read-ptr'); } } catch (e) {}
+  if (had && _koyomiPtr.root) _koyomiPtrRepaint(_koyomiPtr.root);
+  _koyomiPtr.list = null;
 }
+// 読み上げを全部止めて、塗りと線を消す（閉じる・版を切り替える・ページを離れるとき）
+function koyomiReadStopAll() {
+  try { if (_koyomiMp3) { _koyomiMp3.pause(); _koyomiMp3 = null; } } catch (e) {}
+  try { koyomiVoice.stop(); } catch (e) {}
+  try { if (window.speechSynthesis) window.speechSynthesis.cancel(); _koyomiDeviceSpeakGen++; } catch (e) {}
+  _koyomiPtrStop();
+  try { document.querySelectorAll('[data-reading]').forEach(function(x) { x.removeAttribute('data-reading'); }); } catch (e) {}
+  try { document.querySelectorAll('[data-today-sentence] [data-kz="speak"]').forEach(function(b) { b.textContent = KOYOMI_KOE_WORDS.speak; }); } catch (e) {}
+}
+window.koyomiReadStopAll = koyomiReadStopAll;
 // 読みの1文が鳴り始めたときに呼ぶ。追えたら true（行ごとの塗りは消してよい）、追えなければ false（行ごとの塗りのまま）
 // st：{ key: 行の名前, sents: その行の文, spoken: その行の読みの文の数, done: これまでに読み終えた文の数 }
 function koyomiReadPointer(root, key, txt, au, st) {
   _koyomiPtrStop();
   if (!root || !key || !txt || !au || !_koyomiPtrCan()) return false;
+  _koyomiPtr.root = root;
   try {
     if (st.key !== key) {
       var sel = { kyureki: '[data-sentence-kyureki],[data-sentence-kyunewyear]', koku: '[data-sentence-koku],[data-sentence-nowline]' }[key] || '[data-sentence-' + key + ']';
@@ -31755,6 +31780,7 @@ function koyomiReadPointer(root, key, txt, au, st) {
     if (st.sents.length !== st.spoken || idx >= st.sents.length) return false;   // 画面の文と読みの文の数が合わない → 追わない（ずれた光は出さない）
     var list = st.sents[idx], total = 0; list.forEach(function(c) { total += c.w; });
     if (!(total > 0)) return false;
+    _koyomiPtr.list = list;
     _koyomiPtrStyle();
     CSS.highlights.set('koyomi-read-sent', new Highlight(_koyomiPtrRange(list, list.length - 1)));
     if (splitSent) { if (endsSentence) { try { var re = _koyomiPtrRange(list, list.length - 1).getBoundingClientRect(); setTimeout(function() { koyomiReadStar(re.right, re.top + re.height / 2); }, Math.max(0, (au.duration || 0) * 1000 / (au.playbackRate || 1) - 150)); } catch (e) {} } return true; }
@@ -31779,6 +31805,13 @@ function koyomiReadPointer(root, key, txt, au, st) {
   } catch (e) { _koyomiPtrStop(); return false; }
 }
 window.koyomiReadPointer = koyomiReadPointer;
+// 最後まで読んだとき：線を文の終わりまで進める（このあと消す）
+function koyomiReadPointerFinish() {
+  try {
+    if (_koyomiPtr.raf) { cancelAnimationFrame(_koyomiPtr.raf); _koyomiPtr.raf = 0; }
+    if (_koyomiPtrCan() && _koyomiPtr.list && _koyomiPtr.list.length && CSS.highlights.has && CSS.highlights.has('koyomi-read-ptr')) CSS.highlights.set('koyomi-read-ptr', new Highlight(_koyomiPtrRange(_koyomiPtr.list, _koyomiPtr.list.length - 1)));
+  } catch (e) {}
+}
 // 読んでいる行を光らせる（[data-reading]）。光らせる行が画面の外なら見える所へ送る。指で動かしたら追いかけない
 var _koyomiReadFollow = true;
 function _koyomiReadStyle() {
@@ -31794,7 +31827,7 @@ function koyomiReadHighlight(root, key, opt) {
   // v0.100.68: 文の中を追えない道（スマホの声など）では、行を読み終えたときに星を1つ
   if (opt.star && prev.length) { try { var pr = prev[prev.length - 1].getBoundingClientRect(); koyomiReadStar(pr.left + pr.width / 2, pr.bottom - 10); } catch (e) {} }
   prev.forEach(function(x) { x.removeAttribute('data-reading'); });
-  if (!key) { _koyomiPtrStop(); return; }
+  if (!key) { _koyomiPtr.root = _koyomiPtr.root || root; _koyomiPtrStop(); if (prev.length) _koyomiPtrRepaint(root); return; }
   var sel = { kyureki: '[data-sentence-kyureki],[data-sentence-kyunewyear]', koku: '[data-sentence-koku],[data-sentence-nowline]' }[key] || '[data-sentence-' + key + ']';
   var els = root.querySelectorAll(sel); if (!els.length) return;
   _koyomiReadStyle();
@@ -31840,7 +31873,7 @@ function speakKoyomiText(text, btn, opt) {
   if (koyomiVoice.busy()) { koyomiVoice.stop(); setBtn(label); line(null); return true; }
   try { if (window.speechSynthesis) window.speechSynthesis.cancel(); _koyomiDeviceSpeakGen++; } catch (e) {}
   koyomiVoice.setRate(rate);
-  var who = koyomiVoiceWhoNow(), ok = true;
+  var who = koyomiVoiceWhoNow(), ok = true, natural = false;
   for (var i = 0; i < parts.length && ok; i++) {
     (function(x, last) {
       ok = koyomiVoice.speak(x[1], who, {
@@ -31848,8 +31881,8 @@ function speakKoyomiText(text, btn, opt) {
         onProgress: function(r) { if (!failed) setBtn('🔊 声を準備中 ' + Math.min(99, Math.round(r * 100)) + '%'); },
         onPlay: function() { if (!failed) { setBtn('■ 止める'); if (x[0]) line(x[0]); } },
         onChunk: function(txt, au, lastChunk) { if (!failed && opt.onChunk) opt.onChunk(x[0], txt, au, lastChunk); },
-        onEnd: last ? function() { if (!failed) { setBtn(label); line(null); } } : null,
-        onDone: last ? opt.onDone : null,
+        onEnd: last ? function() { if (failed) return; setBtn(label); if (natural) { natural = false; koyomiReadPointerFinish(); setTimeout(function() { if (!koyomiVoice.busy()) line(null); }, 400); } else line(null); } : null,   // v0.100.69: 最後まで読んだら、線を文の終わりまで進めてから消す
+        onDone: last ? function() { natural = true; if (opt.onDone) opt.onDone(); } : null,
         onFail: fallback
       });
     })(parts[i], i === parts.length - 1);
@@ -54157,6 +54190,7 @@ function renderMonthlyMoneyLine() {
 
     function closeKazedayoriModal() {
       if (window._kazedayoriTimer) clearTimeout(window._kazedayoriTimer);
+      try { if (typeof koyomiReadStopAll === 'function') koyomiReadStopAll(); } catch (eRs) {}   // v0.100.69: 閉じたら読み上げを止め、黄色い線と塗りを消す
       var _modal = document.getElementById('kazedayoriModal');
       if (_modal) { _modal.style.display = 'none'; _modal.style.opacity = '1'; _modal.style.transition = ''; _modal.style.backgroundColor = ''; }
       // v0.45.1667: 起動時の演出で付けた指定を戻す。
@@ -124572,6 +124606,69 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _x934.length === 0 ? ok('ST-934: こよみるの声の1文ごとに、その文を塗り、黄色い線が音の進みに合わせて字の上を進む。区切りを読み終えると星（動きを減らす設定では出さない）。数が合わない・止めたら消す')
          : ng('ST-934: 読んでいる所の線と星', _x934.join(' / '));
      } catch (e) { ng('ST-934: 例外', e.message); }
+
+     // ===== ST-935: 読み終えたら・止めたら・閉じたら・版を切り替えたら、黄色い線と塗りが残らない（v0.100.69〜） =====
+     // 【権威】2027-01-01 本人「読み終わったら、なぜか黄色い線が残ってる」
+     try {
+       var _x935 = [], _CSS935 = window.CSS, _HL935 = window.Highlight, _raf935 = window.requestAnimationFrame, _set935 = {}, _gb935 = Range.prototype.getBoundingClientRect;
+       window.CSS = { highlights: { set: function(k, h) { _set935[k] = h; }, delete: function(k) { delete _set935[k]; }, has: function(k) { return !!_set935[k]; } } };
+       window.Highlight = function(r) { this.r = r; }; window.requestAnimationFrame = function(f) { f(); return 1; };
+       if (!_gb935) Range.prototype.getBoundingClientRect = function() { return { top: 0, bottom: 10, left: 0, right: 10, width: 10, height: 10 }; };
+       var _W935 = window.Worker, _au935 = window.Audio, _cou935 = URL.createObjectURL, _rev935 = URL.revokeObjectURL, _wa935 = window.WebAssembly, _ds935 = window.DecompressionStream;
+       try {
+         var _v935 = koyomiTodayData(new Date(2027, 0, 1, 5, 40));
+         var _h935 = document.createElement('div'); _h935.innerHTML = koyomiTodaySentenceHtml(_v935, Object.assign({}, KOYOMI_ORDER_PUBLIC, { sentenceLen: 'short' }), function(x) { return String(x); }); document.body.appendChild(_h935);
+         var _pts935 = koyomiTodaySentence(_v935, Object.assign({}, KOYOMI_ORDER_PUBLIC, { sentenceLen: 'short' })).speechParts;
+         // こよみるの声のふり（作業場は手で答える）
+         var _wk935 = null, _posted935 = [];
+         window.Worker = function() { _wk935 = this; this.postMessage = function(m) { _posted935.push(m); }; this.terminate = function() {}; };
+         if (typeof window.WebAssembly !== 'object') window.WebAssembly = {};
+         if (typeof window.DecompressionStream !== 'function') window.DecompressionStream = function() {};
+         var _lastAu935 = null;
+         window.Audio = function() { _lastAu935 = this; this.paused = false; this.ended = false; this.duration = 1; this.currentTime = 0.5; this.play = function() { return Promise.resolve(); }; this.pause = function() { this.paused = true; }; };
+         URL.createObjectURL = function() { return 'blob:t'; }; URL.revokeObjectURL = function() {};
+         koyomiVoice._reset();
+         var _run935 = function() {
+           _posted935.length = 0;
+           speakKoyomiText(_pts935.map(function(x) { return x[1]; }).join(''), null, { parts: _pts935, onLine: function(k) { koyomiReadHighlight(_h935, k); },
+             onChunk: function(k, txt, au) { var st = _run935.st; if (st.key !== k) st.spoken = (String(_pts935.filter(function(x) { return x[0] === k; })[0][1]).match(/[。！？]/g) || []).length; koyomiReadPointer(_h935, k, txt, au, st); } });
+           _run935.st = { key: '', sents: [], spoken: 0, done: 0 };
+           _wk935.onmessage({ data: { t: 'ready', sr: 48000 } });
+           return _posted935.filter(function(m) { return m.t === 'speak'; });
+         };
+         // ① 最後まで読む：1文ずつ音を返し、鳴り終わらせる
+         var _sp935 = _run935(), _koku935 = null;
+         _sp935.forEach(function(m, pi) {
+           var sents = String(m.text).split(/(?<=[。！？])/).filter(Boolean);
+           sents.forEach(function(tx, i) { _wk935.onmessage({ data: { t: 'pcm', id: m.id, i: i, last: i === sents.length - 1, sr: 48000, pcm: new Int16Array(10), txt: tx } }); });
+         });
+         var _guard935 = 0;
+         while (koyomiVoice.busy() && _guard935++ < 40) { if (_set935['koyomi-read-ptr']) _koku935 = true; _lastAu935.ended = true; _lastAu935.onended(); }
+         if (!_koku935) _x935.push('読んでいる間に線が出ない');
+         if (koyomiVoice.busy()) _x935.push('読み終わらない');
+         // 最後まで読んだら、少し間をおいて消える（テストでは時計を進める代わりに、止める関数を待つ）
+         koyomiReadHighlight(_h935, null);
+         if (_set935['koyomi-read-sent'] || _set935['koyomi-read-ptr'] || _h935.querySelector('[data-reading]')) _x935.push('読み終えたのに線が残る');
+         // ② 途中で止める
+         _sp935 = _run935();
+         _wk935.onmessage({ data: { t: 'pcm', id: _sp935[0].id, i: 0, last: true, sr: 48000, pcm: new Int16Array(10), txt: String(_sp935[0].text) } });
+         if (!_set935['koyomi-read-sent']) _x935.push('②線が出ない');
+         speakKoyomiText('x', null, {});   // もう一度押す＝止める
+         if (_set935['koyomi-read-sent'] || _set935['koyomi-read-ptr']) _x935.push('止めたのに線が残る');
+         // ③ 閉じる・ページを離れる
+         _sp935 = _run935();
+         _wk935.onmessage({ data: { t: 'pcm', id: _sp935[0].id, i: 0, last: true, sr: 48000, pcm: new Int16Array(10), txt: String(_sp935[0].text) } });
+         koyomiReadStopAll();
+         if (_set935['koyomi-read-sent'] || _set935['koyomi-read-ptr'] || koyomiVoice.busy()) _x935.push('閉じたのに線が残る');
+         if (!/koyomiReadStopAll\(\)/.test(String(closeKazedayoriModal))) _x935.push('閉じるで止めていない');
+         _h935.remove();
+       } finally {
+         window.CSS = _CSS935; window.Highlight = _HL935; window.requestAnimationFrame = _raf935; if (!_gb935) delete Range.prototype.getBoundingClientRect;
+         window.Worker = _W935; window.Audio = _au935; URL.createObjectURL = _cou935; URL.revokeObjectURL = _rev935; window.WebAssembly = _wa935; window.DecompressionStream = _ds935; koyomiVoice._reset();
+       }
+       _x935.length === 0 ? ok('ST-935: 読み終えた・止めた・閉じたときは、黄色い線と塗りが残らない（iPhoneの描き残しは箱を描き直して消す）')
+         : ng('ST-935: 線が残らない', _x935.join(' / '));
+     } catch (e) { ng('ST-935: 例外', e.message); }
      // ===== APAG LAUNCH SEQUENCE =====
      // v0.48.23: 【権威】2026-09-29、最高峰会議①。この目印より前が普通のテスト（新しいテストは目印の直前に足す）。
      // 後から結果が返るテストはキューに並んでいるので、1本ずつ順番に走らせ、
