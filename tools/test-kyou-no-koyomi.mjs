@@ -33,10 +33,10 @@ for (let t = Date.UTC(2026, 11, 1, 3); t < Date.UTC(2028, 1, 1); t += 86400000 *
     if (!/（.+）/.test(h) || h.indexOf('undefined') !== -1 || h.indexOf('NaN') !== -1) ng(day + ' 振り仮名・中身');
     if (x.indexOf(box.KOYOMI_KYOU_PAGE_URL) === -1 || box.koyomiXWeight(x) > 280) ng(day + ' Xの文');
     const os = Object.assign({}, o, { sentenceLen: 'short' }), ss = box.koyomiTodaySentence(v, os), hs = box.koyomiTodaySentenceHtml(v, os, esc);
-    if (ss.speechParts.map((p) => p[0]).join(',') !== 'main,season,moon,koku,closing' || ss.speechParts.map((p) => p[1]).join('') !== ss.speech) ng(day + ' 短い版の行 ' + ss.speechParts.map((p) => p[0]).join(','));
+    if (ss.speechParts.map((p) => p[0]).join(',') !== 'main,season,sun,moon,koku,closing' || ss.speechParts.map((p) => p[1]).join('') !== ss.speech) ng(day + ' 短い版の行 ' + ss.speechParts.map((p) => p[0]).join(','));
     if (/旧暦でいうと|干支でいうと|西暦でいうと|の刻は、/.test(hs) || hs.indexOf('data-len="full" aria-pressed="false"') === -1 || hs.indexOf('きょうもおつかれさま！') === -1 || /。。/.test(ss.lines.join(''))) ng(day + ' 短い版の中身');
     if (h.indexOf('data-len="full" aria-pressed="true"') === -1 || !/約\d+分/.test(h)) ng(day + ' 全部版のタブ');
-    for (const p of s.speechParts) if (!['main', 'season', 'moon', 'seireki', 'wareki', 'kyureki', 'eto', 'nenga', 'koku', 'closing'].includes(p[0])) ng(day + ' 行の名前 ' + p[0]);
+    for (const p of s.speechParts) if (!['main', 'season', 'sun', 'moon', 'seireki', 'wareki', 'kyureki', 'eto', 'nenga', 'koku', 'closing'].includes(p[0])) ng(day + ' 行の名前 ' + p[0]);
     n++;
   } catch (e) { ng(d.toISOString() + ' 例外：' + (e && e.message)); }
 }

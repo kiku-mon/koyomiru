@@ -351,6 +351,30 @@ export function warekiJa(r) {
 // 月の行（2027-01-01 きくモンさん「月齢が知りたいんだよ。弓張月とかはなぜ入らないの？」）。月齢は正午、形の名前は風だよりと同じ moonShapeInfo
 const AGE_DIGIT_KANA = ['ぜろ', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
 const ageKana = (a) => { const t = a.toFixed(1).split('.'); const n = +t[0]; const ip = n === 0 ? 'ぜろ' : (n >= 20 ? 'にじゅう' : n >= 10 ? 'じゅう' : '') + (n % 10 ? AGE_DIGIT_KANA[n % 10] : ''); return ip + 'てん' + AGE_DIGIT_KANA[+t[1]]; };
+// 2027-01-01 きくモンさん「118度ってすごい分かりやすいね。その118度っていう数字を入れといてもらいたいな」
+//   → 東京の日の出の時刻と方角（度数つき）。計算は index.html の koyomiSunriseOf（今の空の日の出と同じ）の写し
+export function sunLineJa(r) {
+  const s = K.koyomiSunriseOf(r.date);
+  if (!s) return null;
+  const nm = s.first ? '初日の出' : '日の出';
+  return {
+    text: '東京の' + nm + 'は' + s.time + '、' + s.dir + '（' + s.dirYomi + '）の' + s.deg + '度から。',
+    kana: 'とうきょうの' + (s.first ? 'はつひので' : 'ひので') + 'は、' + clockKana(s.ms) + '、' + s.dirYomi + 'の、' + numKana(s.deg) + 'どから。'
+  };
+}
+// 数・時刻のよみ（日の出の文の合成用）。0〜999
+const NUM1_KANA = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+const NUM100_KANA = ['', 'ひゃく', 'にひゃく', 'さんびゃく', 'よんひゃく', 'ごひゃく', 'ろっぴゃく', 'ななひゃく', 'はっぴゃく', 'きゅうひゃく'];
+export const numKana = (n) => { n = Math.round(n); if (n === 0) return 'ぜろ'; const h = Math.floor(n / 100), t = Math.floor(n / 10) % 10, o = n % 10; return NUM100_KANA[h] + (t ? (t === 1 ? '' : NUM1_KANA[t]) + 'じゅう' : '') + NUM1_KANA[o]; };
+const HOUR_KANA = ['れい', 'いち', 'に', 'さん', 'よ', 'ご', 'ろく', 'しち', 'はち', 'く', 'じゅう', 'じゅういち'];
+const MIN1_KANA = ['', 'いっぷん', 'にふん', 'さんぷん', 'よんぷん', 'ごふん', 'ろっぷん', 'ななふん', 'はっぷん', 'きゅうふん'];
+const MIN10_KANA = ['', 'じゅっぷん', 'にじゅっぷん', 'さんじゅっぷん', 'よんじゅっぷん', 'ごじゅっぷん'];
+export const clockKana = (ms) => {
+  const j = new Date(ms + 9 * 3600000), h = j.getUTCHours(), mi = j.getUTCMinutes(), t = Math.floor(mi / 10), o = mi % 10;
+  const mk = mi === 0 ? 'ちょうど' : o === 0 ? MIN10_KANA[t] : (t ? NUM1_KANA[t].replace('いち', '') + 'じゅう' : '') + MIN1_KANA[o];
+  return (h < 12 ? 'ごぜん' : 'ごご') + HOUR_KANA[h % 12] + 'じ' + mk;
+};
+
 export function moonLineJa(r) {
   const b = moonBase(r.date);
   if (!b || typeof b.age !== 'number') return null;
@@ -378,6 +402,8 @@ export function speechJa(r) {
   T.push('七十二候は' + r.kou.phase + '、' + r.kou.name + '（' + r.kou.reading + '）。'); S.push('しちじゅうにこうは、' + r.kou.phase_reading + '、' + r.kou.reading + '。');
   const mean = r.kou.meaning.replace(/[。．]$/, '');
   T.push(mean + 'です。'); S.push(fixReading(mean) + 'です。');
+  const sl = sunLineJa(r);
+  if (sl) { T.push(sl.text); S.push(sl.kana); }
   const ml = moonLineJa(r);
   if (ml) { T.push(ml.text); S.push(ml.kana); }
   const lu = r.lunar;

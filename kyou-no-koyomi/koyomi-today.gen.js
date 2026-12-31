@@ -1364,6 +1364,15 @@ function koyomiTodaySentence(v, order) {
     }
   }
   // 月（v0.61.2：月の注文が 1/2 の人には月齢を入れない）
+  // v0.100.73: 東京の日の出の時刻と方角（度数つき）。短い版にも全部版にも
+  var sun = null, sunSpeech = '';
+  try {
+    var _sr = koyomiSunriseOf(getLocalDateStr(d));
+    if (_sr) {
+      sun = { label: _sr.first ? '初日の出' : '日の出', labelReading: _sr.first ? 'はつひので' : '', time: _sr.time, dir: _sr.dir, dirYomi: _sr.dirYomi, deg: _sr.deg };
+      sunSpeech = 'とうきょうの' + (_sr.first ? 'はつひので' : 'ひので') + 'は' + _sr.time + '、' + _sr.dirYomi + 'の' + _sr.deg + '度から。';
+    }
+  } catch (eSun) { sun = null; sunSpeech = ''; }
   var moon = null, moonSpeech = '';
   if (order.moon !== 'none' && v.moonAge != null) {
     // v0.63.9: 名前は旧暦の日で、満ち欠けは瞬間で、月齢は「リアルタイム月齢」
@@ -1435,6 +1444,7 @@ function koyomiTodaySentence(v, order) {
   var lines = [];
   lines.push(wafuOn ? (yearDispFlat ? yearDispFlat + '、' : '') + (d.getMonth() + 1) + '月、' + yo(wm[0], wm[1]) + 'の' + d.getDate() + '日、' + wd + '。' : (yearDispFlat || '') + md + wd + '。');
   season.forEach(function(x) { lines.push(yo(x.labelBase, x.labelReading) + 'は' + yo(x.name, x.reading) + (x.day ? 'の' + x.day + '日目' : '') + '。'); });
+  if (sun) lines.push('東京の' + (sun.labelReading ? yo(sun.label, sun.labelReading) : sun.label) + 'は' + sun.time + '、' + yo(sun.dir, sun.dirYomi) + 'の' + sun.deg + '度から。');   // v0.100.73
   if (moon) lines.push('今日の月は、' + (moon.age != null ? '月齢' + moon.age.toFixed(1) + '、' : '') + yo(moon.shape.name, moon.shape.reading) + (moon.shape.alt ? '・' + yo(moon.shape.alt.name, moon.shape.alt.reading) : '') + (moon.shape.phaseWord ? '、' + yo(moon.shape.phaseWord.name, moon.shape.phaseWord.reading) + 'のころ' : '') + '。' +
     (moon.dayNames.length ? (moon.showLunar ? '旧暦' + moon.lunarDay + '日の' : '') + moon.dayNames.map(function(x) { return yo(x.name, x.reading); }).join('、') + '。' : '') + moon.phase);   // v0.100.64（v0.100.68 短い版は呼び名なし）
   if (seirekiLine) lines.push(seirekiLine);
@@ -1484,9 +1494,10 @@ function koyomiTodaySentence(v, order) {
     nengaLine: nengaDisp, nenga: nengaInfo, short: _short,
     koku: koku, kokuHow: kokuHow, kokuRange: kokuRange, nowText: nowText, abroad: abroad,
     // v0.100.61: 締めの言葉（KOYOMI_SPEECH_CLOSING）
-    speech: mainSpeech + seasonSpeech + moonSpeech + seirekiLine + warekiLine + kyurekiSpeech + etoSpeech + nengaSpeech + kokuSpeech + KOYOMI_SPEECH_CLOSING,
+    sun: sun,
+    speech: mainSpeech + seasonSpeech + sunSpeech + moonSpeech + seirekiLine + warekiLine + kyurekiSpeech + etoSpeech + nengaSpeech + kokuSpeech + KOYOMI_SPEECH_CLOSING,
     // v0.100.67: 読んでいる行を光らせるため、画面の行（data-sentence-◯◯）ごとに分けた読み。つなぐと speech と同じ
-    speechParts: [['main', mainSpeech], ['season', seasonSpeech], ['moon', moonSpeech], ['seireki', seirekiLine], ['wareki', warekiLine], ['kyureki', kyurekiSpeech], ['eto', etoSpeech], ['nenga', nengaSpeech], ['koku', kokuSpeech], ['closing', KOYOMI_SPEECH_CLOSING]]
+    speechParts: [['main', mainSpeech], ['season', seasonSpeech], ['sun', sunSpeech], ['moon', moonSpeech], ['seireki', seirekiLine], ['wareki', warekiLine], ['kyureki', kyurekiSpeech], ['eto', etoSpeech], ['nenga', nengaSpeech], ['koku', kokuSpeech], ['closing', KOYOMI_SPEECH_CLOSING]]
       .filter(function(x) { return !!x[1]; })
   };
 }
@@ -1545,6 +1556,11 @@ function koyomiFullInvite() {
 
 var KOYOMI_KYOU_PAGE_URL = 'https://koyomiru.com/kyou-no-koyomi/';
 
+function koyomiKyouPageUrl(v) {
+  var ymd = (v && v.ymd) || getLocalDateStr((v && v.date) || new Date());
+  return KOYOMI_KYOU_PAGE_URL + '?d=' + ymd;
+}
+
 function koyomiTodaySentenceHtml(v, order, esc) {
   var t = koyomiTodaySentence(v, order);
   var nw = function(x) { return '<span style="display:inline-block;max-width:100%;">' + x + '</span>'; };   // v0.70.5: 入るなら丸ごと次の行へ。幅を超える長さのときだけ、中で折り返す（はみ出さない）
@@ -1600,6 +1616,8 @@ function koyomiTodaySentenceHtml(v, order, esc) {
         return nw(_koyomiReadInline(x.labelBase, x.labelReading, esc) + 'は') + nw(_koyomiReadInline(x.name, x.reading, esc)) + nw((x.day ? 'の' + x.day + '日目' : '') + '。');
       }).join(' ') + '</div>' : '') +
     // ③ 月
+    // ②の2 日の出（v0.100.73：東京の日の出の時刻と、方角の度数）
+    (t.sun ? '<div data-sentence-sun style="' + sub + '">' + nw('東京の' + (t.sun.labelReading ? _koyomiReadInline(t.sun.label, t.sun.labelReading, esc) : esc(t.sun.label)) + 'は' + esc(t.sun.time) + '、') + nw(_koyomiReadInline(t.sun.dir, t.sun.dirYomi, esc) + 'の' + t.sun.deg + '度から。') + '</div>' : '') +
     // ③ 月（v0.100.64：月齢と形の名前を先に、旧暦の日の呼び名を後ろに）
     (t.moon ? '<div data-sentence-moon style="' + sub + '">' + nw('今日の月は、' + (t.moon.age != null ? '月齢' + t.moon.age.toFixed(1) + '、' : '')) +
       nw(_koyomiReadInline(t.moon.shape.name, t.moon.shape.reading, esc) + (t.moon.shape.alt ? '・' + _koyomiReadInline(t.moon.shape.alt.name, t.moon.shape.alt.reading, esc) : '') + (t.moon.shape.phaseWord ? '、' : '。')) +
@@ -2102,7 +2120,7 @@ function shareKoyomiCanvas(cv, fileName, text) {
   } catch (e) {}
 }
 
-function koyomiXCaption(v, order, url) {   // v0.100.67: url＝最後の行のアドレス（今日の暦のページから投稿するときは、そのページ）
+function koyomiXCaption(v, order, url) {   // v0.100.67: url＝最後の行のアドレス（v0.100.75: 何も渡さなければ、今日の暦のページのその日 koyomiKyouPageUrl）
   order = order || getKoyomiOrder();
   var lines = [KOYOMI_KOE_WORDS.concept], tags = [];   // v0.76.24: 見出しと同じ一文   // v0.71.6: 見出しにそろえ、ですます調をやめる
   var today = [];
@@ -2130,7 +2148,7 @@ function koyomiXCaption(v, order, url) {   // v0.100.67: url＝最後の行の�
   lines.push('こだわりたい、一回きりの今日がある。');   // v0.70.7: 看板の言葉
   // v0.76.35: 【権威】2026-11-10「B：海外だけ『あなたの今日の1枚も…』を外す」。海外は時刻の行が長いので、この一行を外してタグ3つを残す
   if (!_abroad) lines.push('あなたの今日の1枚も、作ってみよう。');
-  lines.push(url || 'koyomiru.com');
+  lines.push('🔊 声といっしょに読む → ' + (url || koyomiKyouPageUrl(v)));   // v0.100.75: koyomiru.com だけの行をやめ、今日の暦のページ（その日）へ
   // v0.76.35: 【権威】2026-11-10「C：ハッシュタグは節気・月・こよみるの3つにそろえる」。日本も海外も同じ。いつも同じ長さで、削れ方が日によって変わらない
   tags.push('こよみる');
   var seen = {};
@@ -2139,9 +2157,9 @@ function koyomiXCaption(v, order, url) {   // v0.100.67: url＝最後の行の�
   // v0.76.35: 行事の日など本文が長くてあふれたら、まず「あなたの今日の1枚も…」を外す（海外と同じ考え方）。それでも足りなければタグを減らす
   if (koyomiXWeight(_cap()) > 280) { var _inv = lines.indexOf('あなたの今日の1枚も、作ってみよう。'); if (_inv !== -1) lines.splice(_inv, 1); }
   // v0.76.34: どんな組み合わせでも X の上限（280）を超えないよう、超えたら後ろのハッシュタグから外す（#こよみる は残す）
-  while (koyomiXWeight(_cap()) > 280 && tags.length > 1) { var _ix = tags.length - 2; if (_ix < 0) break; tags.splice(_ix, 1); }
-  // v0.100.67: それでもあふれたら（海外の時刻の行・満月の時刻・ページのアドレスが重なる日）、看板の一行を外す
+  // v0.100.75: それでもあふれたら、ハッシュタグより先に看板の一行を外す（今日の暦のページへの行を入れたので。タグは見つけてもらう入口）
   if (koyomiXWeight(_cap()) > 280) { var _kb = lines.indexOf('こだわりたい、一回きりの今日がある。'); if (_kb !== -1) lines.splice(_kb, 1); }
+  while (koyomiXWeight(_cap()) > 280 && tags.length > 1) { var _ix = tags.length - 2; if (_ix < 0) break; tags.splice(_ix, 1); }
   return _cap();
 }
 
@@ -2224,7 +2242,7 @@ function drawKoyomiTodayCanvas(v, order) {
     });
   };
   var heightOf = function(bl) { return bl.reduce(function(sum, b) { return sum + b.lay.lines.length * b.lh + b.gap; }, 0); };
-  var headTop = 130, footH = 130, room = H - 40 - headTop - footH - (80 + 60 + 20 + 40);   // v0.70.8: 上に店名と看板（80px）、下は koyomiru.com だけ
+  var headTop = 130, footH = 180, room = H - 40 - headTop - footH - (80 + 60 + 20 + 40);   // v0.100.75: 下にQRとアドレスの分   // v0.70.8: 上に店名と看板（80px）、下は koyomiru.com だけ
   var blocks = null, bodyH = 0, moonD = 230;
   [1, 0.94, 0.88, 0.82].some(function(sc) {
     blocks = makeBlocks(sc); bodyH = heightOf(blocks);
@@ -2259,7 +2277,22 @@ function drawKoyomiTodayCanvas(v, order) {
   g.globalAlpha = 0.75; g.fillStyle = tc;
   // v0.70.7: 【権威】2026-11-03、看板の言葉「こだわりたい、一回きりの今日がある。」を、外に出ていく画像にも
   // v0.70.8: 店名と看板は上に出したので、下は koyomiru.com だけ
-  g.font = 'bold 36px sans-serif'; g.fillText('koyomiru.com', W / 2, H - 70);
+  // v0.100.75: 【権威】2027-01-01 本人「（画像に）今日の暦のページに飛ばすリンクがない。致命的弱点」→ 下は今日の暦のページのアドレス（その日）と、小さなQRコード
+  //   画像だけ転送されても、QRを読めばその日の暦をいっしょに読める。アドレスは koyomiKyouPageUrl の1か所
+  var _url = koyomiKyouPageUrl(v), _qm = null;
+  try { _qm = (typeof qrGenerateMatrix === 'function') ? qrGenerateMatrix(_url) : null; } catch (eQ) { _qm = null; }
+  var _qs = 128, _qx = 150, _qy = H - 40 - 18 - _qs;
+  if (_qm) {
+    var _qn = _qm.length, _cell = _qs / (_qn + 4);
+    g.globalAlpha = 1; g.fillStyle = '#fff'; g.fillRect(_qx, _qy, _qs, _qs); g.fillStyle = '#000';
+    for (var _r = 0; _r < _qn; _r++) for (var _c = 0; _c < _qn; _c++) if (_qm[_r][_c]) g.fillRect(_qx + (_c + 2) * _cell, _qy + (_r + 2) * _cell, Math.ceil(_cell), Math.ceil(_cell));
+    g.globalAlpha = 0.85; g.fillStyle = tc; g.textAlign = 'left';
+    g.font = 'bold 34px sans-serif'; g.fillText('🔊 声といっしょに読む', _qx + _qs + 28, _qy + 52);
+    g.font = 'bold 26px sans-serif'; g.fillText(_url.slice(_url.indexOf(':') + 3), _qx + _qs + 28, _qy + 100);
+    g.textAlign = 'center';
+  } else {
+    g.font = 'bold 30px sans-serif'; g.fillText(_url.slice(_url.indexOf(':') + 3), W / 2, H - 70);
+  }
   g.globalAlpha = 1;
   return cv;
 }
@@ -2624,4 +2657,279 @@ function calcMoonAgeNAOJ(date) {
   return Math.round((ts - nm) / 86400000 * 10) / 10;
 }
 
-var KOYOMI_KYOU_GEN = '6ac75bf1516b';
+var _QR_LOG = new Array(256);
+
+var _QR_EXP = (function() {
+  var E = new Array(512), x = 1;
+  for (var i = 0; i < 255; i++) { E[i] = x; _QR_LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+  for (var j = 255; j < 512; j++) E[j] = E[j - 255];
+  return E;
+})();
+
+function _qrMul(a, b) { if (!a || !b) return 0; return _QR_EXP[_QR_LOG[a] + _QR_LOG[b]]; }
+
+function _qrRsPoly(n) {
+  var p = [1];
+  for (var i = 0; i < n; i++) {
+    var np = new Array(p.length + 1); for (var z = 0; z < np.length; z++) np[z] = 0;
+    for (var j = 0; j < p.length; j++) { np[j] ^= p[j]; np[j + 1] ^= _qrMul(p[j], _QR_EXP[i]); }
+    p = np;
+  }
+  return p;
+}
+
+function _qrRsEncode(data, ecLen) {
+  var gen = _qrRsPoly(ecLen), res = new Array(ecLen);
+  for (var z = 0; z < ecLen; z++) res[z] = 0;
+  for (var i = 0; i < data.length; i++) {
+    var factor = data[i] ^ res[0];
+    res.shift(); res.push(0);
+    for (var j = 0; j < ecLen; j++) res[j] ^= _qrMul(gen[j + 1], factor);
+  }
+  return res;
+}
+
+var _QR_CAP = {
+  1:{ec:7,g:[[1,19]]}, 2:{ec:10,g:[[1,34]]}, 3:{ec:15,g:[[1,55]]}, 4:{ec:20,g:[[1,80]]},
+  5:{ec:26,g:[[1,108]]}, 6:{ec:18,g:[[2,68]]}, 7:{ec:20,g:[[2,78]]}, 8:{ec:24,g:[[2,97]]},
+  9:{ec:30,g:[[2,116]]}, 10:{ec:18,g:[[2,68],[2,69]]}
+};
+
+var _QR_ALIGN = {1:[],2:[6,18],3:[6,22],4:[6,26],5:[6,30],6:[6,34],7:[6,22,38],8:[6,24,42],9:[6,26,46],10:[6,28,50]};
+
+function _qrBytes(text) {
+  var out = [], s = String(text);
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) { out.push(0xc0 | (c >> 6), 0x80 | (c & 63)); }
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      var c2 = s.charCodeAt(++i), cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+      out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+    } else { out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)); }
+  }
+  return out;
+}
+
+function _qrPickVersion(len) {
+  for (var v = 1; v <= 10; v++) {
+    var c = _QR_CAP[v], words = 0;
+    for (var i = 0; i < c.g.length; i++) words += c.g[i][0] * c.g[i][1];
+    if (4 + (v < 10 ? 8 : 16) + len * 8 <= words * 8) return v;
+  }
+  return null;
+}
+
+function _qrBuildData(bytes, ver) {
+  var c = _QR_CAP[ver], words = 0, i, j;
+  for (i = 0; i < c.g.length; i++) words += c.g[i][0] * c.g[i][1];
+  var bits = [];
+  var push = function(val, n) { for (var k = n - 1; k >= 0; k--) bits.push((val >> k) & 1); };
+  push(4, 4); push(bytes.length, ver < 10 ? 8 : 16);
+  for (i = 0; i < bytes.length; i++) push(bytes[i], 8);
+  var cap = words * 8;
+  for (i = 0; i < 4 && bits.length < cap; i++) bits.push(0);
+  while (bits.length % 8) bits.push(0);
+  var pad = [0xEC, 0x11], pi = 0;
+  while (bits.length < cap) push(pad[pi++ % 2], 8);
+  var cws = [];
+  for (i = 0; i < bits.length; i += 8) { var v = 0; for (j = 0; j < 8; j++) v = (v << 1) | bits[i + j]; cws.push(v); }
+  var blocks = [], ecs = [], p = 0;
+  for (i = 0; i < c.g.length; i++) for (var n = 0; n < c.g[i][0]; n++) {
+    var k = c.g[i][1], b = cws.slice(p, p + k); p += k;
+    blocks.push(b); ecs.push(_qrRsEncode(b, c.ec));
+  }
+  var out = [], maxK = 0;
+  for (i = 0; i < blocks.length; i++) if (blocks[i].length > maxK) maxK = blocks[i].length;
+  for (i = 0; i < maxK; i++) for (j = 0; j < blocks.length; j++) if (i < blocks[j].length) out.push(blocks[j][i]);
+  for (i = 0; i < c.ec; i++) for (j = 0; j < ecs.length; j++) out.push(ecs[j][i]);
+  return out;
+}
+
+function _qrMakeMatrix(ver, cws, mask) {
+  var size = 17 + ver * 4, i, j, r, c;
+  var m = []; for (i = 0; i < size; i++) { m.push([]); for (j = 0; j < size; j++) m[i].push(null); }
+  var put = function(rr, cc, v) { if (rr >= 0 && rr < size && cc >= 0 && cc < size) m[rr][cc] = v; };
+  var finder = function(fr, fc) {
+    for (var a = -1; a <= 7; a++) for (var b = -1; b <= 7; b++) {
+      var on = (a >= 0 && a <= 6 && (b === 0 || b === 6)) || (b >= 0 && b <= 6 && (a === 0 || a === 6)) ||
+               (a >= 2 && a <= 4 && b >= 2 && b <= 4);
+      put(fr + a, fc + b, on ? 1 : 0);
+    }
+  };
+  finder(0, 0); finder(0, size - 7); finder(size - 7, 0);
+  for (i = 8; i < size - 8; i++) { if (m[6][i] === null) m[6][i] = (i % 2 === 0) ? 1 : 0; if (m[i][6] === null) m[i][6] = (i % 2 === 0) ? 1 : 0; }
+  var al = _QR_ALIGN[ver];
+  for (var ai = 0; ai < al.length; ai++) for (var aj = 0; aj < al.length; aj++) {
+    r = al[ai]; c = al[aj];
+    if ((r <= 8 && c <= 8) || (r <= 8 && c >= size - 9) || (r >= size - 9 && c <= 8)) continue;
+    for (i = -2; i <= 2; i++) for (j = -2; j <= 2; j++)
+      put(r + i, c + j, (Math.abs(i) === 2 || Math.abs(j) === 2 || (i === 0 && j === 0)) ? 1 : 0);
+  }
+  put(size - 8, 8, 1);
+  for (i = 0; i < 9; i++) { if (m[8][i] === null) m[8][i] = 'F'; if (m[i][8] === null) m[i][8] = 'F'; }
+  for (i = 0; i < 8; i++) { if (m[8][size - 1 - i] === null) m[8][size - 1 - i] = 'F'; if (m[size - 1 - i][8] === null) m[size - 1 - i][8] = 'F'; }
+  var bits = []; for (i = 0; i < cws.length; i++) for (j = 7; j >= 0; j--) bits.push((cws[i] >> j) & 1);
+  var bi = 0, up = true;
+  for (var col = size - 1; col > 0; col -= 2) {
+    if (col === 6) col--;
+    for (var k = 0; k < size; k++) {
+      var row = up ? size - 1 - k : k;
+      var cols = [col, col - 1];
+      for (var ci = 0; ci < 2; ci++) {
+        var cc = cols[ci];
+        if (m[row][cc] !== null) continue;
+        var b = bi < bits.length ? bits[bi++] : 0, inv;
+        switch (mask) {
+          case 0: inv = ((row + cc) % 2 === 0); break;
+          case 1: inv = (row % 2 === 0); break;
+          case 2: inv = (cc % 3 === 0); break;
+          case 3: inv = ((row + cc) % 3 === 0); break;
+          case 4: inv = ((Math.floor(row / 2) + Math.floor(cc / 3)) % 2 === 0); break;
+          case 5: inv = (((row * cc) % 2) + ((row * cc) % 3) === 0); break;
+          case 6: inv = (((((row * cc) % 2) + ((row * cc) % 3)) % 2) === 0); break;
+          default: inv = (((((row + cc) % 2) + ((row * cc) % 3)) % 2) === 0); break;
+        }
+        m[row][cc] = inv ? (b ^ 1) : b;
+      }
+    }
+    up = !up;
+  }
+  var d = (1 << 3) | mask, v = d << 10;
+  for (i = 14; i >= 10; i--) if ((v >> i) & 1) v ^= 0x537 << (i - 10);
+  var fmt = (((d << 10) | v) ^ 0x5412);
+  // v0.45.2068: 【権威】2026-09-04、自作したQRをiPhoneのカメラが読み取らない、との報告。
+  // 基準となる実装（segno）と1ビットずつ突き合わせたところ、
+  // 形式情報の並びが逆になっていた。
+  // ビット列そのものは公表値と一致していたが、置く順番を確かめていなかった。
+  // 「計算が合っている」ことと「正しい場所に置けている」ことは別である。
+  //
+  // 形式情報は上位ビット（14番目）から順に置く。
+  var fb = function(x) { return (fmt >> (14 - x)) & 1; };
+  for (i = 0; i <= 5; i++) m[8][i] = fb(i);
+  m[8][7] = fb(6); m[8][8] = fb(7); m[7][8] = fb(8);
+  for (i = 9; i <= 14; i++) m[14 - i][8] = fb(i);
+  for (i = 0; i <= 6; i++) m[size - 1 - i][8] = fb(i);
+  for (i = 7; i <= 14; i++) m[8][size - 15 + i] = fb(i);
+  m[size - 8][8] = 1;
+  return m;
+}
+
+function _qrPenalty(m) {
+  var n = m.length, p = 0, r, c, run, dark = 0;
+  for (r = 0; r < n; r++) { run = 1; for (c = 1; c < n; c++) { if (m[r][c] === m[r][c-1]) run++; else { if (run >= 5) p += 3 + (run - 5); run = 1; } } if (run >= 5) p += 3 + (run - 5); }
+  for (c = 0; c < n; c++) { run = 1; for (r = 1; r < n; r++) { if (m[r][c] === m[r-1][c]) run++; else { if (run >= 5) p += 3 + (run - 5); run = 1; } } if (run >= 5) p += 3 + (run - 5); }
+  for (r = 0; r < n - 1; r++) for (c = 0; c < n - 1; c++) { var v = m[r][c]; if (v === m[r][c+1] && v === m[r+1][c] && v === m[r+1][c+1]) p += 3; }
+  for (r = 0; r < n; r++) for (c = 0; c < n; c++) if (m[r][c]) dark++;
+  p += Math.floor(Math.abs(dark * 100 / (n * n) - 50) / 5) * 10;
+  return p;
+}
+
+function qrGenerateMatrix(text) {
+  var bytes = _qrBytes(text), ver = _qrPickVersion(bytes.length);
+  if (!ver) return null;
+  var cws = _qrBuildData(bytes, ver), best = null, bestP = Infinity;
+  for (var mask = 0; mask < 8; mask++) {
+    var m = _qrMakeMatrix(ver, cws, mask), p = _qrPenalty(m);
+    if (p < bestP) { bestP = p; best = m; }
+  }
+  return best;
+}
+
+var _KOYOMI_MOON_B_TERMS = [[0,0,0,1,5128122],[0,0,1,1,280602],[0,0,1,-1,277693],[2,0,0,-1,173237],[2,0,-1,1,55413],[2,0,-1,-1,46271],
+  [2,0,0,1,32573],[0,0,2,1,17198],[2,0,1,-1,9266],[0,0,2,-1,8822],[2,-1,0,-1,8216],[2,0,-2,-1,4324],[2,0,1,1,4200]];
+
+function _koyomiMoonLatDistTT(jde) {
+  var r = Math.PI / 180, T = (jde - 2451545) / 36525;
+  var Lp = 218.3164477 + 481267.88123421 * T, D = 297.8501921 + 445267.1114034 * T, M = 357.5291092 + 35999.0502909 * T;
+  var Mp = 134.9633964 + 477198.8675055 * T, F = 93.2720950 + 483202.0175233 * T, E = 1 - 0.002516 * T;
+  var A1 = 119.75 + 131.849 * T, A3 = 313.45 + 481266.484 * T, b = 0;
+  _KOYOMI_MOON_B_TERMS.forEach(function(t) { var c = t[4]; if (Math.abs(t[1]) === 1) c *= E; b += c * Math.sin((t[0] * D + t[1] * M + t[2] * Mp + t[3] * F) * r); });
+  b += -2235 * Math.sin(Lp * r) + 382 * Math.sin(A3 * r) + 175 * Math.sin((A1 - F) * r) + 175 * Math.sin((A1 + F) * r) + 127 * Math.sin((Lp - Mp) * r) - 115 * Math.sin((Lp + Mp) * r);
+  var dist = 385000.56 - 20905.355 * Math.cos(Mp * r) - 3699.111 * Math.cos((2 * D - Mp) * r) - 2955.968 * Math.cos(2 * D * r) - 569.925 * Math.cos(2 * Mp * r);
+  return { lat: b / 1e6, dist: dist };
+}
+
+function _koyomiEclToHorizon(lonDeg, latDeg, jdUT, lat, lng, parallaxDeg) {
+  var r = Math.PI / 180, T = (jdUT - 2451545.0) / 36525;
+  var eps = (23.439291 - 0.0130042 * T + 0.00256 * Math.cos((125.04 - 1934.136 * T) * r)) * r;
+  var l = lonDeg * r, b = latDeg * r;
+  var ra = Math.atan2(Math.sin(l) * Math.cos(eps) - Math.tan(b) * Math.sin(eps), Math.cos(l));
+  var dec = Math.asin(Math.sin(b) * Math.cos(eps) + Math.cos(b) * Math.sin(eps) * Math.sin(l));
+  var lst = ((280.46061837 + 360.98564736629 * (jdUT - 2451545.0) + lng) % 360 + 360) % 360;
+  var H = (lst * r - ra), phi = lat * r;
+  var alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)) / r;
+  var az = (Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)) / r + 180 + 360) % 360;
+  if (parallaxDeg) alt -= parallaxDeg * Math.cos(alt * r);   // 地球の表面から見たときのずれ（月だけ大きい）
+  return { alt: alt, az: az };
+}
+
+function _koyomiRefract(alt) {   // 大気で浮き上がって見えるぶん（度）。地平線で約0.5度
+  if (alt < -2) return alt;
+  var h = Math.max(alt, -1.9);
+  return alt + (1.02 / Math.tan((h + 10.3 / (h + 5.11)) * Math.PI / 180)) / 60;
+}
+
+function koyomiSkyBodies(ms, lat, lng) {
+  var jd = ms / 86400000 + 2440587.5, jde = jd + _koyomiDeltaTDays(2000 + (jd - 2451545) / 365.25);
+  var sLon = _koyomiSunApparentLon(jd);
+  var sun = _koyomiEclToHorizon(sLon, 0, jd, lat, lng, 0.0024);
+  var mLon = _koyomiMoonLonTT(jde), ml = _koyomiMoonLatDistTT(jde);
+  var moon = _koyomiEclToHorizon(mLon, ml.lat, jd, lat, lng, Math.asin(6378.14 / ml.dist) * 180 / Math.PI);
+  var r = Math.PI / 180;
+  var cosE = Math.cos(ml.lat * r) * Math.cos((mLon - sLon) * r);   // 太陽と月の離れ具合
+  var elong = ((mLon - sLon) % 360 + 360) % 360;
+  return {
+    sun: { alt: _koyomiRefract(sun.alt), az: sun.az, trueAlt: sun.alt },
+    moon: { alt: _koyomiRefract(moon.alt), az: moon.az, trueAlt: moon.alt, distKm: ml.dist,
+            lit: (1 - cosE) / 2, waxing: elong < 180, elong: elong }
+  };
+}
+
+function koyomiDirName(az) {
+  var n = ['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
+  return n[Math.round((((az % 360) + 360) % 360) / 22.5) % 16];
+}
+
+var KOYOMI_DIR_YOMI = { '北': 'きた', '北北東': 'ほくほくとう', '北東': 'ほくとう', '東北東': 'とうほくとう', '東': 'ひがし', '東南東': 'とうなんとう', '南東': 'なんとう', '南南東': 'なんなんとう',
+  '南': 'みなみ', '南南西': 'なんなんせい', '南西': 'なんせい', '西南西': 'せいなんせい', '西': 'にし', '西北西': 'せいほくせい', '北西': 'ほくせい', '北北西': 'ほくほくせい' };
+
+var _koyomiSunriseCache = {};
+
+function koyomiSunriseOf(ymd) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m || typeof koyomiNextCrossing !== 'function' || typeof _TOKYO_GEO === 'undefined') return null;
+  if (_koyomiSunriseCache[ymd] !== undefined) return _koyomiSunriseCache[ymd];
+  var start = Date.UTC(+m[1], +m[2] - 1, +m[3]) - 9 * 3600000, out = null;   // 日本時間のその日の0時
+  try {
+    var ev = koyomiNextCrossing('sun', start, _TOKYO_GEO.lat, _TOKYO_GEO.lng, true);
+    if (ev && ev.ms < start + 24 * 3600000) {
+      var az = ((ev.az % 360) + 360) % 360, j = new Date(ev.ms + 9 * 3600000), h = j.getUTCHours(), mi = j.getUTCMinutes(), dir = koyomiDirName(az);
+      out = { ms: ev.ms, az: az, deg: Math.round(az), dir: dir, dirYomi: KOYOMI_DIR_YOMI[dir] || '', time: (h < 12 ? '午前' + h : '午後' + (h - 12)) + '時' + mi + '分', first: m[2] === '01' && m[3] === '01' };
+    }
+  } catch (e) { out = null; }
+  _koyomiSunriseCache[ymd] = out;
+  return out;
+}
+
+function koyomiNextCrossing(body, ms, lat, lng, rising) {
+  var top = function(t) {
+    var b = koyomiSkyBodies(t, lat, lng);
+    // 国立天文台と同じ決め方：大気で浮く分を34分、太陽の半径を16分とみる（太陽は中心が -0.833度のとき）。月は半径が距離で変わる
+    return body === 'sun' ? b.sun.trueAlt + 0.8333 : b.moon.trueAlt + 0.5667 + 0.2725 * 6378.14 / b.moon.distKm * 57.2958 / 1;
+  };
+  var prev = top(ms), step = 5 * 60000;
+  for (var t = ms + step; t <= ms + 26 * 3600000; t += step) {
+    var cur = top(t);
+    if (rising ? (prev < 0 && cur >= 0) : (prev >= 0 && cur < 0)) {
+      var lo = t - step, hi = t;
+      while (hi - lo > 30000) { var mid = (lo + hi) / 2, v = top(mid); if ((v >= 0) === rising) hi = mid; else lo = mid; }
+      var b2 = koyomiSkyBodies(hi, lat, lng);
+      return { ms: hi, az: body === 'sun' ? b2.sun.az : b2.moon.az };
+    }
+    prev = cur;
+  }
+  return null;
+}
+
+var KOYOMI_KYOU_GEN = '78519b205f04';

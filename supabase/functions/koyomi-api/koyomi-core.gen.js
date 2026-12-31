@@ -963,5 +963,46 @@ function moonShapeInfo(age) {
   return m ? { name: m[1], reading: m[2], note: m[3].replace(/^・/, ''), label: label } : { name: label, reading: '', note: '', label: label };
 }
 
-export const DATA_VERSION = '09b5c67c5b5d';
-export { NIJUSHISEKKI_ORDER, NIJUSHISEKKI_SOLAR_LONGITUDE, SHICHIJUNI_KOU, NIJUSHISEKKI_INTL, SHICHIJUNI_KOU_INTL, getNijushiSekkiReading, getNijushiSekkiDesc, getCurrentShichijuniKou, koyomiLunarDate, calcNijushiSekkiJulianDate, _rkNewMoonJD, _koyomiDeltaTDays, _TOKYO_GEO, _calcMoonTiltDeg, _moonSunAltDeg, _moonViewTime, calcMoonAgeNAOJ, KOYOMI_MOON_DAY_NAMES, koyomiMoonEmoji, koyomiSkyBodies, koyomiDirName, getMoonPhaseEvents, moonShapeInfo };
+function koyomiNextCrossing(body, ms, lat, lng, rising) {
+  var top = function(t) {
+    var b = koyomiSkyBodies(t, lat, lng);
+    // 国立天文台と同じ決め方：大気で浮く分を34分、太陽の半径を16分とみる（太陽は中心が -0.833度のとき）。月は半径が距離で変わる
+    return body === 'sun' ? b.sun.trueAlt + 0.8333 : b.moon.trueAlt + 0.5667 + 0.2725 * 6378.14 / b.moon.distKm * 57.2958 / 1;
+  };
+  var prev = top(ms), step = 5 * 60000;
+  for (var t = ms + step; t <= ms + 26 * 3600000; t += step) {
+    var cur = top(t);
+    if (rising ? (prev < 0 && cur >= 0) : (prev >= 0 && cur < 0)) {
+      var lo = t - step, hi = t;
+      while (hi - lo > 30000) { var mid = (lo + hi) / 2, v = top(mid); if ((v >= 0) === rising) hi = mid; else lo = mid; }
+      var b2 = koyomiSkyBodies(hi, lat, lng);
+      return { ms: hi, az: body === 'sun' ? b2.sun.az : b2.moon.az };
+    }
+    prev = cur;
+  }
+  return null;
+}
+
+var KOYOMI_DIR_YOMI = { '北': 'きた', '北北東': 'ほくほくとう', '北東': 'ほくとう', '東北東': 'とうほくとう', '東': 'ひがし', '東南東': 'とうなんとう', '南東': 'なんとう', '南南東': 'なんなんとう',
+  '南': 'みなみ', '南南西': 'なんなんせい', '南西': 'なんせい', '西南西': 'せいなんせい', '西': 'にし', '西北西': 'せいほくせい', '北西': 'ほくせい', '北北西': 'ほくほくせい' };
+
+var _koyomiSunriseCache = {};
+
+function koyomiSunriseOf(ymd) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m || typeof koyomiNextCrossing !== 'function' || typeof _TOKYO_GEO === 'undefined') return null;
+  if (_koyomiSunriseCache[ymd] !== undefined) return _koyomiSunriseCache[ymd];
+  var start = Date.UTC(+m[1], +m[2] - 1, +m[3]) - 9 * 3600000, out = null;   // 日本時間のその日の0時
+  try {
+    var ev = koyomiNextCrossing('sun', start, _TOKYO_GEO.lat, _TOKYO_GEO.lng, true);
+    if (ev && ev.ms < start + 24 * 3600000) {
+      var az = ((ev.az % 360) + 360) % 360, j = new Date(ev.ms + 9 * 3600000), h = j.getUTCHours(), mi = j.getUTCMinutes(), dir = koyomiDirName(az);
+      out = { ms: ev.ms, az: az, deg: Math.round(az), dir: dir, dirYomi: KOYOMI_DIR_YOMI[dir] || '', time: (h < 12 ? '午前' + h : '午後' + (h - 12)) + '時' + mi + '分', first: m[2] === '01' && m[3] === '01' };
+    }
+  } catch (e) { out = null; }
+  _koyomiSunriseCache[ymd] = out;
+  return out;
+}
+
+export const DATA_VERSION = '95bf4cc28c95';
+export { NIJUSHISEKKI_ORDER, NIJUSHISEKKI_SOLAR_LONGITUDE, SHICHIJUNI_KOU, NIJUSHISEKKI_INTL, SHICHIJUNI_KOU_INTL, getNijushiSekkiReading, getNijushiSekkiDesc, getCurrentShichijuniKou, koyomiLunarDate, calcNijushiSekkiJulianDate, _rkNewMoonJD, _koyomiDeltaTDays, _TOKYO_GEO, _calcMoonTiltDeg, _moonSunAltDeg, _moonViewTime, calcMoonAgeNAOJ, KOYOMI_MOON_DAY_NAMES, koyomiMoonEmoji, koyomiSkyBodies, koyomiDirName, getMoonPhaseEvents, moonShapeInfo, koyomiSunriseOf };

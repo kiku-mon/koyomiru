@@ -31,10 +31,12 @@ const NAMES = [
   '_moonPhaseJDE', '_DT_TABLE', '_deltaTSeconds', 'MOON_PHASE_NAMES', 'MOON_PHASE_ICONS',
   '_moonPhaseCache', '_p2z', '_jstDateTime', 'getMoonPhaseEvents',
   // 月の形の名前（v0.100.64）：風だより・暦の一文と同じ表（弓張月・下弦など）
-  'MOON_PHASE_NAMES_JA', 'moonShapeInfo'
+  'MOON_PHASE_NAMES_JA', 'moonShapeInfo',
+  // 日の出の時刻と方角（v0.100.73）：今の空の日の出（koyomiNextCrossing）と同じ計算
+  'koyomiNextCrossing', 'KOYOMI_DIR_YOMI', '_koyomiSunriseCache', 'koyomiSunriseOf'
 ];
 const EXPORTS = ['NIJUSHISEKKI_ORDER', 'NIJUSHISEKKI_SOLAR_LONGITUDE', 'SHICHIJUNI_KOU', 'NIJUSHISEKKI_INTL', 'SHICHIJUNI_KOU_INTL', 'getNijushiSekkiReading', 'getNijushiSekkiDesc', 'getCurrentShichijuniKou', 'koyomiLunarDate', 'calcNijushiSekkiJulianDate', '_rkNewMoonJD', '_koyomiDeltaTDays',
-  '_TOKYO_GEO', '_calcMoonTiltDeg', '_moonSunAltDeg', '_moonViewTime', 'calcMoonAgeNAOJ', 'KOYOMI_MOON_DAY_NAMES', 'koyomiMoonEmoji', 'koyomiSkyBodies', 'koyomiDirName', 'getMoonPhaseEvents', 'moonShapeInfo'];
+  '_TOKYO_GEO', '_calcMoonTiltDeg', '_moonSunAltDeg', '_moonViewTime', 'calcMoonAgeNAOJ', 'KOYOMI_MOON_DAY_NAMES', 'koyomiMoonEmoji', 'koyomiSkyBodies', 'koyomiDirName', 'getMoonPhaseEvents', 'moonShapeInfo', 'koyomiSunriseOf'];
 
 // 宣言の終わりを探す（文字列・コメントの中の括弧は数えない）
 function endOf(src, start, isFunc) {
