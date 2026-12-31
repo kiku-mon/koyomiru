@@ -293,11 +293,30 @@ export function etoTurnJa(r) {
   };
 }
 
+// 和暦（今の暦の元号と年）。【権威】2027-01-01 きくモンさん「令和9年がどこにもないのは変だよ」「音声にも足して」
+// index.html の _WAREKI_ERAS と同じ替わり目（元号の年は1月1日、改元の日で替わる）
+const WAREKI_ERAS = [['令和', 'れいわ', 2019, 5, 1], ['平成', 'へいせい', 1989, 1, 8], ['昭和', 'しょうわ', 1926, 12, 25], ['大正', 'たいしょう', 1912, 7, 30], ['明治', 'めいじ', 1868, 1, 25]];
+const YEAR_ONES_KANA = ['', 'いち', 'に', 'さん', 'よ', 'ご', 'ろく', 'しち', 'はち', 'く'];
+const YEAR_TENS_KANA = ['', 'じゅう', 'にじゅう', 'さんじゅう', 'よんじゅう', 'ごじゅう', 'ろくじゅう', 'ななじゅう', 'はちじゅう', 'きゅうじゅう'];
+const yearKana = (n) => n === 1 ? 'がん' : YEAR_TENS_KANA[Math.floor(n / 10) % 10] + YEAR_ONES_KANA[n % 10];
+export function warekiJa(r) {
+  const y = +r.date.slice(0, 4), m = +r.date.slice(5, 7), d = +r.date.slice(8, 10);
+  for (const [name, reading, ey, em, ed] of WAREKI_ERAS) {
+    if (y > ey || (y === ey && (m > em || (m === em && d >= ed)))) {
+      const n = y - ey + 1;
+      return { text: '和暦でいうと、' + name + (n === 1 ? '元' : n) + '年' + m + '月' + d + '日。', kana: 'われきでいうと、' + reading + yearKana(n) + 'ねん、' + MONTH_KANA[m] + '、' + DAY_KANA[d] + '。' };
+    }
+  }
+  return null;
+}
+
 // r は koyomiDay の答え。{ text: 画面向けの文, kana: 合成に渡す文 }
 export function speechJa(r) {
   const m = +r.date.slice(5, 7), d = +r.date.slice(8, 10), w = new Date(msOf(r.date)).getUTCDay();
   const T = [], S = [];
   T.push(m + '月' + d + '日、' + WEEK_JA[w] + '曜日。'); S.push(MONTH_KANA[m] + '、' + DAY_KANA[d] + '、' + WEEK_KANA[w] + '。');
+  const wk = warekiJa(r);
+  if (wk) { T.push(wk.text); S.push(wk.kana); }
   if (r.sekki.day === 1) { T.push('今日から' + r.sekki.name + '。'); S.push('きょうから、' + r.sekki.reading + '。'); }
   else { T.push('二十四節気は' + r.sekki.name + '。'); S.push('にじゅうしせっきは、' + r.sekki.reading + '。'); }
   T.push('七十二候は' + r.kou.phase + '、' + r.kou.name + '（' + r.kou.reading + '）。'); S.push('しちじゅうにこうは、' + r.kou.phase_reading + '、' + r.kou.reading + '。');
