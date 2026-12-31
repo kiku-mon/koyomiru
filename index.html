@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.62 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.63 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,7 +323,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.62';   // v0.100.62 七十二候「鴻雁北」の読みを「こうがんかえる」に
+    const APP_VERSION = 'v0.100.63';   // v0.100.63 元号は端末の暦（Intl の和暦）から読む。表は読めないときの予備
     // (前の版) 'v0.100.51';   // v0.100.51 「手持ちを直す」を手持ちの行のすぐ横に戻す
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
@@ -31107,10 +31107,8 @@ function koyomiTodaySentence(v, order) {
     // v0.62.3: 【権威】2026-10-27、「旧暦でも2026年なの？旧暦が生きていれば、何年とかではないの？」との指摘。
     // 旧暦の時代の日本は西暦を使わず、元号と干支で年を数えた。元号の年も旧暦の正月で変わる（旧暦の年から数える）
     var eraName = '', eraYear = null;
-    for (var ii = 0; ii < _WAREKI_ERAS.length; ii++) {
-      var e = _WAREKI_ERAS[ii], ed = new Date(e.y, e.m - 1, e.d);
-      if (d >= ed) { eraName = e.name; eraYear = lu.year - e.y + 1; break; }
-    }
+    var _eo = koyomiEraOf(d.getFullYear(), d.getMonth() + 1, d.getDate());   // v0.100.63: 元号は端末の暦から（読めないときは表）
+    if (_eo) { eraName = _eo.name; eraYear = lu.year - _eo.startYear + 1; }
     var eraLabel = eraName ? eraName + (eraYear <= 1 ? '元' : eraYear) + '年' : lu.year + '年';
     kyureki = { year: lu.year, era: eraLabel, eto: _JIKKAN.charAt(ei % 10) + _JUNISHI.charAt(ei % 12), etoReading: _KOYOMI_JIKKAN_YOMI[ei % 10] + _KOYOMI_JUNISHI_YOMI[ei % 12], leap: lu.leap, month: lu.month, day: lu.day };
     kyurekiSpeech = '旧暦でいうと、' + eraLabel + '、' + kyureki.etoReading + 'の年の、' + (lu.leap ? 'うるう' : '') + lu.month + '月' + lu.day + '日。';
@@ -31124,8 +31122,8 @@ function koyomiTodaySentence(v, order) {
         if (_xl && _xl.year > lu.year) { _ny = _x; _nyLeft = _i; }
       }
       if (_ny) {
-        var _nyEra = '', _nyEy = null;
-        for (var _j = 0; _j < _WAREKI_ERAS.length; _j++) { var _e2 = _WAREKI_ERAS[_j]; if (_ny >= new Date(_e2.y, _e2.m - 1, _e2.d)) { _nyEra = _e2.name; _nyEy = (lu.year + 1) - _e2.y + 1; break; } }
+        var _nyEra = '', _nyEy = null, _neo = koyomiEraOf(_ny.getFullYear(), _ny.getMonth() + 1, _ny.getDate());
+        if (_neo) { _nyEra = _neo.name; _nyEy = (lu.year + 1) - _neo.startYear + 1; }
         var _nyEi = ((lu.year + 1 - 4) % 60 + 60) % 60;
         kyureki.newYear = { era: _nyEra ? _nyEra + (_nyEy <= 1 ? '元' : _nyEy) + '年' : (lu.year + 1) + '年', eto: _JIKKAN.charAt(_nyEi % 10) + _JUNISHI.charAt(_nyEi % 12),
           etoReading: _KOYOMI_JIKKAN_YOMI[_nyEi % 10] + _KOYOMI_JUNISHI_YOMI[_nyEi % 12], date: (_ny.getMonth() + 1) + '月' + _ny.getDate() + '日', left: _nyLeft };
@@ -58011,16 +58009,41 @@ var _WAREKI_ERAS = [
   { name: '大正', y: 1912, m: 7, d: 30 },
   { name: '明治', y: 1868, m: 1, d: 25 }
 ];
-// y・m・dは西暦・月（1〜12）・日。明治より前（該当なし）はnullを返す。
-function _toWareki(y, m, d) {
+// v0.100.63: 【権威】2027-01-01 本人「自分が死んだら元号取って来れなくなる？」→「替えて」。
+//   元号は端末の暦（Intl の ja-JP-u-ca-japanese）から読む。新しい元号もOSやブラウザの更新で入るので、こよみるを直さなくても替わる。
+//   上の表（_WAREKI_ERAS）は、端末が和暦を読めないとき・今の暦になる前（1873年より前）だけの予備。食い違ったら端末を優先
+var _koyomiEraIntl = null;
+function _koyomiEraFromIntl(y, m, d) {
+  try {
+    if (y < 1873 || typeof Intl === 'undefined' || !Intl.DateTimeFormat) return null;   // 今の暦（明治6年）より前は表で
+    if (_koyomiEraIntl === null) {
+      _koyomiEraIntl = false;
+      var f = new Intl.DateTimeFormat('ja-JP-u-ca-japanese', { era: 'long', year: 'numeric', timeZone: 'Asia/Tokyo' });
+      if (f.resolvedOptions && f.resolvedOptions().calendar === 'japanese' && f.formatToParts) _koyomiEraIntl = f;
+    }
+    if (!_koyomiEraIntl) return null;
+    var parts = _koyomiEraIntl.formatToParts(new Date(Date.UTC(y, m - 1, d, 3))), era = '', yr = '';
+    parts.forEach(function(p) { if (p.type === 'era') era = p.value; else if (p.type === 'year') yr = p.value; });
+    var n = yr === '元' ? 1 : parseInt(yr, 10);
+    if (!/^[\u4e00-\u9fff]{1,4}$/.test(era) || !(n >= 1 && n < 200)) return null;   // 和暦として読めないときは表へ
+    return { name: era, year: n, startYear: y - n + 1, src: 'intl' };
+  } catch (e) { return null; }
+}
+// その日の元号：{ name, year, startYear, src }。端末の暦が先、読めないときだけ表。明治より前は null
+function koyomiEraOf(y, m, d) {
+  var r = _koyomiEraFromIntl(y, m, d);
+  if (r) return r;
   for (var i = 0; i < _WAREKI_ERAS.length; i++) {
     var e = _WAREKI_ERAS[i];
-    if (y > e.y || (y === e.y && (m > e.m || (m === e.m && d >= e.d)))) {
-      var ey = y - e.y + 1;
-      return e.name + (ey === 1 ? '元' : ey) + '年';
-    }
+    if (y > e.y || (y === e.y && (m > e.m || (m === e.m && d >= e.d)))) return { name: e.name, year: y - e.y + 1, startYear: e.y, src: 'table' };
   }
   return null;
+}
+window.koyomiEraOf = koyomiEraOf;
+// y・m・dは西暦・月（1〜12）・日。明治より前（該当なし）はnullを返す。
+function _toWareki(y, m, d) {
+  var e = koyomiEraOf(y, m, d);
+  return e ? e.name + (e.year === 1 ? '元' : e.year) + '年' : null;
 }
 window._toWareki = _toWareki;
 
@@ -124004,6 +124027,27 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _x928.length === 0 ? ok('ST-928: 1行目に（令和9年）・旧暦の年が替わる日（旧正月）とその決まり・和暦の行は重ねない・中央揃え')
          : ng('ST-928: 和暦の行・左揃え', _x928.join(' / '));
      } catch (e) { ng('ST-928: 例外', e.message); }
+     // ===== ST-929: 元号は端末の暦から（読めないときだけ表）（v0.100.63〜） =====
+     // 【権威】2027-01-01 本人「自分が死んだら元号取って来れなくなる？」→「替えて」
+     try {
+       var _x929 = [];
+       var _e929 = koyomiEraOf(2027, 1, 1);
+       if (!_e929 || _e929.name !== '令和' || _e929.year !== 9 || _e929.startYear !== 2019) _x929.push('2027-01-01 ' + JSON.stringify(_e929));
+       if (typeof Intl !== 'undefined' && _e929 && _e929.src !== 'intl') _x929.push('端末の暦から読めていない');
+       if (_toWareki(2019, 4, 30) !== '平成31年' || _toWareki(2019, 5, 1) !== '令和元年' || _toWareki(1989, 1, 7) !== '昭和64年' || _toWareki(1989, 1, 8) !== '平成元年' || _toWareki(1912, 7, 30) !== '大正元年' || _toWareki(1868, 3, 1) !== '明治元年' || _toWareki(1868, 1, 24) !== null) _x929.push('改元の境目');
+       // 表（予備）だけでも同じ答えになる
+       var _keep929 = _koyomiEraIntl; _koyomiEraIntl = false;
+       var _t929 = [_toWareki(2019, 4, 30), _toWareki(2019, 5, 1), _toWareki(2027, 1, 1)].join(',');
+       _koyomiEraIntl = _keep929;
+       if (_t929 !== '平成31年,令和元年,令和9年') _x929.push('予備の表 ' + _t929);
+       var _o929 = Object.assign(_stFullOrderBase(), { sekkiStrength: 'rich' });
+       var _s929 = koyomiTodaySentence(koyomiTodayData(new Date(2027, 0, 1, 12)), _o929);
+       if (_s929.lines[0].indexOf('（令和9年）') === -1 || _s929.lines.join('').indexOf('旧暦でいうと、令和8年、') === -1 || _s929.lines.join('').indexOf('旧暦で令和9年、') === -1) _x929.push('一文の元号');
+       var _s929b = koyomiTodaySentence(koyomiTodayData(new Date(2019, 4, 1, 12)), _o929);
+       if (_s929b.lines[0].indexOf('（令和元年）') === -1 || _s929b.lines.join('').indexOf('旧暦でいうと、令和元年、') === -1) _x929.push('改元の日の一文 ' + _s929b.lines[0]);
+       _x929.length === 0 ? ok('ST-929: 元号は端末の暦（Intl の和暦）から。読めないときだけ表。改元の境目・一文の（令和◯年）・旧暦の行もそろう')
+         : ng('ST-929: 元号の出どころ', _x929.join(' / '));
+     } catch (e) { ng('ST-929: 例外', e.message); }
      // ===== APAG LAUNCH SEQUENCE =====
      // v0.48.23: 【権威】2026-09-29、最高峰会議①。この目印より前が普通のテスト（新しいテストは目印の直前に足す）。
      // 後から結果が返るテストはキューに並んでいるので、1本ずつ順番に走らせ、

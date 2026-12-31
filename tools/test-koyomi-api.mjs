@@ -187,6 +187,10 @@ await t('読み上げ：節気の初日・あした・閏月・ついたち', ()
   assert.equal(A.warekiJa(A.koyomiDay('2019-04-30')).text, '和暦でいうと、平成31年4月30日。');
   assert.equal(A.warekiJa(A.koyomiDay('2019-05-01')).kana, 'われきでいうと、れいわがんねん、ごがつ、ついたち。');
   assert.match(A.warekiJa(A.koyomiDay('2033-01-01')).kana, /れいわじゅうごねん/);
+  // 元号は Intl の和暦から（読めないときだけ表）
+  assert.equal(A.eraOf(2027, 1, 1).src, 'intl'); assert.equal(A.eraOf(2027, 1, 1).name, '令和'); assert.equal(A.eraOf(2027, 1, 1).year, 9);
+  assert.equal(A.eraOf(1989, 1, 7).name + A.eraOf(1989, 1, 7).year, '昭和64'); assert.equal(A.eraOf(1989, 1, 8).name + A.eraOf(1989, 1, 8).year, '平成1');
+  assert.equal(A.eraOf(1868, 3, 1).src, 'table');
   assert.match(A.warekiJa(A.koyomiDay('2040-01-01')).kana, /れいわにじゅうにねん/);
   // 2027-01-01〜：1月1日〜立春の前日だけ、年の干支の替わり目（新暦・節切り）の3行
   assert.match(A.speechJa(A.koyomiDay('2027-01-01')).text, /年の干支の替わり目は、2つ。新暦（しんれき）でいうと、1月1日から。今年は丁未（ひのとひつじ）。節切り（せつぎり）でいうと、立春（りっしゅん）から。暦の上で丁未（ひのとひつじ）になるのは2月4日、あと34日。/);

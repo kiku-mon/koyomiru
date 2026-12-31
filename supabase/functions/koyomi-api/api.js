@@ -292,7 +292,8 @@ export function lunarNewYearJa(r) {
   if (!ny) return null;
   const ly = r.lunar.year + 1, nm = ny.getMonth() + 1, nd = ny.getDate();
   let era = ly + '年', eraKana = '';
-  for (const [name, reading, ey, em, ed] of WAREKI_ERAS) { if (ny >= new Date(ey, em - 1, ed)) { const n = ly - ey + 1; era = name + (n === 1 ? '元' : n) + '年'; eraKana = reading + yearKana(n) + 'ねん'; break; } }
+  const eo = eraOf(ny.getFullYear(), ny.getMonth() + 1, ny.getDate());
+  if (eo) { const n = ly - eo.startYear + 1; era = eo.name + (n === 1 ? '元' : n) + '年'; eraKana = eo.reading + yearKana(n) + 'ねん'; }
   const e = etoOfYear(ly);
   return {
     text: '旧暦で' + era + '、' + e.name + '（' + e.reading + '）の年になるのは、旧正月（きゅうしょうがつ）の' + nm + '月' + nd + '日、あと' + left + '日。旧暦の1月は、雨水（うすい）を含む月。その月が始まる新月の日が、旧正月。',
@@ -318,16 +319,33 @@ const WAREKI_ERAS = [['令和', 'れいわ', 2019, 5, 1], ['平成', 'へいせ�
 const YEAR_ONES_KANA = ['', 'いち', 'に', 'さん', 'よ', 'ご', 'ろく', 'しち', 'はち', 'く'];
 const YEAR_TENS_KANA = ['', 'じゅう', 'にじゅう', 'さんじゅう', 'よんじゅう', 'ごじゅう', 'ろくじゅう', 'ななじゅう', 'はちじゅう', 'きゅうじゅう'];
 const yearKana = (n) => n === 1 ? 'がん' : YEAR_TENS_KANA[Math.floor(n / 10) % 10] + YEAR_ONES_KANA[n % 10];
-export function warekiJa(r) {
-  const y = +r.date.slice(0, 4), m = +r.date.slice(5, 7), d = +r.date.slice(8, 10);
-  for (const [name, reading, ey, em, ed] of WAREKI_ERAS) {
-    if (y > ey || (y === ey && (m > em || (m === em && d >= ed)))) {
-      const n = y - ey + 1;
-      return { year: name + (n === 1 ? '元' : n) + '年', yearKana: reading + yearKana(n) + 'ねん',
-        text: '和暦でいうと、' + name + (n === 1 ? '元' : n) + '年' + m + '月' + d + '日。', kana: 'われきでいうと、' + reading + yearKana(n) + 'ねん、' + MONTH_KANA[m] + '、' + DAY_KANA[d] + '。' };
+// 2027-01-01 きくモンさん「自分が死んだら元号取って来れなくなる？」→「替えて」。元号は実行する所の暦（Intl の ja-JP-u-ca-japanese）から読む。
+//   新しい元号は Node（GitHub の作業）が新しくなれば入る。表（WAREKI_ERAS）は読めないとき・1873年より前だけの予備。表に無い新しい元号の読みは漢字のまま渡す
+let eraIntl = null;
+export function eraOf(y, m, d) {
+  try {
+    if (y >= 1873) {
+      if (eraIntl === null) { eraIntl = false; const f = new Intl.DateTimeFormat('ja-JP-u-ca-japanese', { era: 'long', year: 'numeric', timeZone: 'Asia/Tokyo' }); if (f.resolvedOptions().calendar === 'japanese') eraIntl = f; }
+      if (eraIntl) {
+        let era = '', yr = '';
+        for (const p of eraIntl.formatToParts(new Date(Date.UTC(y, m - 1, d, 3)))) { if (p.type === 'era') era = p.value; else if (p.type === 'year') yr = p.value; }
+        const n = yr === '元' ? 1 : parseInt(yr, 10);
+        if (/^[\u4e00-\u9fff]{1,4}$/.test(era) && n >= 1 && n < 200) { const t = WAREKI_ERAS.find((e) => e[0] === era); return { name: era, reading: t ? t[1] : era, year: n, startYear: y - n + 1, src: 'intl' }; }
+      }
     }
+  } catch (e) { /* 表へ */ }
+  for (const [name, reading, ey, em, ed] of WAREKI_ERAS) {
+    if (y > ey || (y === ey && (m > em || (m === em && d >= ed)))) return { name, reading, year: y - ey + 1, startYear: ey, src: 'table' };
   }
   return null;
+}
+export function warekiJa(r) {
+  const y = +r.date.slice(0, 4), m = +r.date.slice(5, 7), d = +r.date.slice(8, 10);
+  const e = eraOf(y, m, d);
+  if (!e) return null;
+  const n = e.year, name = e.name, reading = e.reading;
+  return { year: name + (n === 1 ? '元' : n) + '年', yearKana: reading + yearKana(n) + 'ねん',
+    text: '和暦でいうと、' + name + (n === 1 ? '元' : n) + '年' + m + '月' + d + '日。', kana: 'われきでいうと、' + reading + yearKana(n) + 'ねん、' + MONTH_KANA[m] + '、' + DAY_KANA[d] + '。' };
 }
 
 // r は koyomiDay の答え。{ text: 画面向けの文, kana: 合成に渡す文 }
