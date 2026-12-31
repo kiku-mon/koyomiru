@@ -37,6 +37,6 @@ for (let t = Date.UTC(2026, 11, 1, 3); t < Date.UTC(2028, 1, 1); t += 86400000 *
   } catch (e) { ng(d.toISOString() + ' 例外：' + (e && e.message)); }
 }
 if (out.files['index.html'].indexOf('koyomi-today.gen.js?v=') === -1 || out.files['index.html'].indexOf('data-page="' + out.dir + '"') === -1) ng('ページの形');
-if (/菊川|kikumon|@gmail|yahoo/i.test(out.files['index.html'])) ng('ページに個人の情報');
+if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(out.files['index.html'])) ng('ページにメールアドレス');   // 見本や初期値に個人の情報を入れない
 if (errors.length) { console.error('今日の暦のページの点検：NG\n' + errors.join('\n')); process.exit(1); }
 console.log('OK 今日の暦のページ：' + n + '日分の一文・読み・Xの文');
