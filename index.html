@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.77 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.78 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,14 +323,14 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.77';   // v0.100.77 今の空の日の出の札を、ふだんは1行にたたむ（押すとくわしく開く）
+    const APP_VERSION = 'v0.100.78';   // v0.100.78 「新しい候へ」の知らせを、候が変わってから最初に開いた1回だけにする（同じ候のうちに何度も出ていた）
     // (前の版) 'v0.100.51';   // v0.100.51 「手持ちを直す」を手持ちの行のすぐ横に戻す
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
     // (前の版) 'v0.100.18';   // v0.100.18 おさそいのひな形に「相手との近さ」（親しい・ふつう・ていねい、最初は親しい）
     // (前の版) v0.100.11   // v0.100.11 おさそいタブの字を全体に大きく。版は version.json にも同じものを書く（tools/check-news.js が止める）。
     // (前の版) v0.100.6   // v0.100.6 🌙 帰り道セット（夜の予定の行き・帰りを下書きから選んで、自分だけのカレンダーに組む。2案はプランの札）。   // v0.100.5 暦でくり返す予定（新月・満月・二十四節気・旧暦の同じ日・一粒万倍日・天赦日）。決まりは kind:'repeatRule' の1行。   // v0.100.4 説明文に「暦は独自の天文計算」。暦の検算の中身は開発者パネルと一緒に、開いたときだけ取りに行く。   // v0.100.3 本番に出すときだけ開発者パネル（約3MB）を外す（tools/build-dist.mjs、.github/workflows/pages.yml）。   // v0.100.1 版は version.json にも同じものを書く（tools/check-news.js が止める）。   // v0.100.0【権威】2026-12-24「あてた、そのバンが残っているユーザーがいたら、強制更新しろ」→ マイナーを上げて、開いている古い版に「あとで」の無い更新の帯を出す（_isForcedVersionJump）
-  const APP_LAST_UPDATED = '2027-01-01'; // ★ バージョン更新時は必ずセットで更新
+  const APP_LAST_UPDATED = '2027-01-02'; // ★ バージョン更新時は必ずセットで更新
 
   // ===== v0.100.22: 起動の時間の内訳を測る（開発者パネルで見る） =====
   // 【権威】2026-12-23 きくモンさん「起動がさ、やっぱ11秒ぐらいかかるんだよね」→ 2026-12-26「はい」（白い時間に効く段階2の前に、どこに時間がかかっているかを測る）
@@ -20022,6 +20022,7 @@ window.isKoyomiruAdminMode = isKoyomiruAdminMode;
       },
       season: {
         lastKouId: null,         // 前回起動時の候ID（切り替わりToast用）
+        lastKouSeenAt: null,     // v0.100.78: その候を見た時刻（ISO）。クラウドと手元で新しい方を残す
         showKouBanner: true,     // 日次ビューに候バナー表示
         showKouOnCraft: true,    // クラフトHUDに候表示
         showKouOnDashboard: true,// ダッシュボードに候カード表示
@@ -30131,19 +30132,49 @@ function getCurrentShichijuniKou(dateObj) {
   };
 }
 
-function checkShichijuniKouChangeAndShowToast() {
-  // 起動時に候が変わっていたらToast
+// v0.100.78: 【権威】2027-01-01 本人「光が変わった時に出るもんだと思ってるのに…今までの候の4日目とかでも新しい候とか出ちゃう」
+//   原因：起動してすぐ、端末の設定で候を比べて「見た候」を書いていた。そのあとクラウドの設定を取り込むと、クラウドに残る古い「見た候」で上書きされて戻る。
+//   送る前に必ず取り込む（v0.99.574）ので、新しい候がクラウドに届かず、開くたびに「新しい候へ」が出ていた（rideDay・newsSeenVer と同じ型）。
+//   直し方：①ログインしていれば、クラウドの設定を取り込み終わってから比べる（正はクラウドの allSettings.season）
+//          ②「見た候」に見た時刻（lastKouSeenAt）を付け、取り込みのときは新しい方を残す（koyomiKouSeenMerge）
+//          ③見た時刻の無い前の記録は、出さずに記録だけ直す（直した版に上げた最初の1回に、ずれた記録で出ないように）
+//   「今日の一回を出した日は控える」（v0.56.0）は、今までどおり起動した瞬間の値で見る（待っている間に風だよりが出ても、出し方は前と同じ）
+// 手元とクラウドの「見た候」を比べる。純粋な関数。local・cloud は { id, at }（at は ISO の時刻）。
+//   戻り値：手元の方が新しい → { id: 手元, at: 手元, localWins: true }／クラウドの方が新しいか同じ → null（クラウドのまま）
+function koyomiKouSeenMerge(local, cloud) {
+  var okAt = function(a) { return typeof a === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(a); };
+  if (!local || !okAt(local.at) || typeof local.id !== 'string' || !local.id) return null;
+  if (cloud && okAt(cloud.at) && cloud.at >= local.at) return null;
+  return { id: local.id, at: local.at, localWins: true };
+}
+window.koyomiKouSeenMerge = koyomiKouSeenMerge;
+var KOYOMI_KOU_TOAST_WAIT_TRIES = 30;   // 0.5秒ごと、15秒まで待つ（通信が返らなければ、手元の設定で決める）
+function checkShichijuniKouChangeAndShowToast(_tries, _todayShownAtBoot) {
+  // 起動時に候が変わっていたらToast（候が変わってから最初に開いた1回だけ）
   if (window._isTesting) return;
+  if (window._viewOnlyBackup || window._viewOnlyPending) return;
+  _tries = _tries || 0;
+  if (_tries === 0) _todayShownAtBoot = !!window._koyomiTodayShownNow;
+  var waitAuth = !window._cloudAuthInitialChecked;
+  var waitPull = !!window._cloudIsLoggedIn && !window._koyomiSettingsPulledOnce;
+  if ((waitAuth || waitPull) && _tries < KOYOMI_KOU_TOAST_WAIT_TRIES) {
+    setTimeout(function() { checkShichijuniKouChangeAndShowToast(_tries + 1, _todayShownAtBoot); }, 500);
+    return;
+  }
   if (!allSettings || !allSettings.season) return;
   var kou = getCurrentShichijuniKou(new Date());
   if (!kou) return;
-  var lastId = allSettings.season.lastKouId;
-  if (lastId && lastId !== kou.id) {
-    if (allSettings.season.showKouToast !== false && !window._koyomiTodayShownNow) {   // v0.56.0: 今日の一回を出した日は控える
+  var season = allSettings.season;
+  var lastId = season.lastKouId;
+  var hasAt = typeof season.lastKouSeenAt === 'string' && season.lastKouSeenAt;
+  if (lastId === kou.id && hasAt) return;   // 同じ候を見たことがある：何も書かない（クラウドへも送らない）
+  if (lastId && lastId !== kou.id && hasAt) {
+    if (season.showKouToast !== false && !_todayShownAtBoot) {   // v0.56.0: 今日の一回を出した日は控える
       showToast(kou.icon + ' 新しい候へ：' + kou.name + '（' + kou.reading + '）', 4000);
     }
   }
-  allSettings.season.lastKouId = kou.id;
+  season.lastKouId = kou.id;
+  season.lastKouSeenAt = new Date().toISOString();
   saveAllSettings();
 }
 
@@ -82030,6 +82061,7 @@ async function unifiedPullSettings() {
     } catch (eLc) {}
     var _localRideDay = (allSettings.ui && typeof allSettings.ui.rideDay === 'string') ? allSettings.ui.rideDay : '';   // v0.99.526
     var _localNewsSeen = (allSettings.ui && typeof allSettings.ui.newsSeenVer === 'string') ? allSettings.ui.newsSeenVer : '';   // v0.99.538
+    var _localKouSeen = allSettings.season ? { id: allSettings.season.lastKouId, at: allSettings.season.lastKouSeenAt } : null;   // v0.100.78
     var _localExcludedBackup = {};
     _SETTINGS_SYNC_EXCLUDE_PATHS.forEach(function(path) {
       var parts = path.split('.');
@@ -82060,6 +82092,11 @@ async function unifiedPullSettings() {
     // v0.99.538: どこまでお知らせを見たかも、新しい方を残す（古い控えで戻ると、見た話がまた出る）
     var _newsSeenNewer = (typeof koyomiNewsSeenMerge === 'function') ? koyomiNewsSeenMerge(_localNewsSeen, allSettings.ui && allSettings.ui.newsSeenVer) : null;
     if (_newsSeenNewer && allSettings.ui) allSettings.ui.newsSeenVer = _newsSeenNewer.ver;
+    // v0.100.78: 見た候も、新しい方を残す（古い控えで戻ると、同じ候のうちに「新しい候へ」がまた出る）
+    //   クラウド側は取り込んだ中身そのもので見る（クラウドに lastKouSeenAt が無いと、上の Object.assign では手元の時刻が残り、候だけ古くなるため）
+    var _cloudSeason = (r.data.data.season && typeof r.data.data.season === 'object') ? r.data.data.season : null;
+    var _kouSeenNewer = koyomiKouSeenMerge(_localKouSeen, _cloudSeason ? { id: _cloudSeason.lastKouId, at: _cloudSeason.lastKouSeenAt } : null);
+    if (_kouSeenNewer && allSettings.season) { allSettings.season.lastKouId = _kouSeenNewer.id; allSettings.season.lastKouSeenAt = _kouSeenNewer.at; }
     // v0.60.18: カレンダーは、カレンダーごとに「最後に直した時刻」が新しい方を残す（古い控えで上書きしない）
     var _localNewerCals = 0;
     try { if (allSettings.calendar && Array.isArray(allSettings.calendar.list)) _localNewerCals = koyomiMergeCalendarsByTime(allSettings.calendar.list, _localCalsById); } catch (eMc) {}
@@ -82082,7 +82119,7 @@ async function unifiedPullSettings() {
     var _tombNewer = 0; try { _tombNewer = koyomiMergeCalTombs(_koyomiCalTombMap(), _localTombs || {}); } catch (eTm) {}
     // v0.76.46: 墓石のあるカレンダーは、クラウドの古い一覧から戻ってきても外す。外したら、正しい一覧をクラウドへ送り返す
     var _tombRemoved = 0; try { _tombRemoved = koyomiFilterTombedCalendars(); if (_tombRemoved > 0) saveAllSettings(true); } catch (eTf) {}
-    if (_localNewerCals > 0 || _tombNewer > 0 || _tombRemoved > 0 || (_rideNewer && _rideNewer.localWins) || (_newsSeenNewer && _newsSeenNewer.localWins)) { try { if (_tombNewer > 0) saveAllSettings(true); setTimeout(function() { unifiedPushSettings(); }, 300); } catch (ePs) {} }
+    if (_localNewerCals > 0 || _tombNewer > 0 || _tombRemoved > 0 || (_rideNewer && _rideNewer.localWins) || (_newsSeenNewer && _newsSeenNewer.localWins) || (_kouSeenNewer && _kouSeenNewer.localWins)) { try { if (_tombNewer > 0) saveAllSettings(true); setTimeout(function() { unifiedPushSettings(); }, 300); } catch (ePs) {} }
     if (typeof window._dbgLog === 'function') window._dbgLog('[Unified] 設定プル反映完了');
     if (typeof applyMobileNavPosition === 'function' && allSettings.ui && allSettings.ui.mobileNavPosition) {
       applyMobileNavPosition(allSettings.ui.mobileNavPosition);
