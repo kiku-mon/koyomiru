@@ -10,7 +10,7 @@ function getLocalDateStr(date) {
 
 var _userGeoLocation = null;
 
-var _TOKYO_GEO = { lat: 35.6895, lng: 139.6917 };
+var _TOKYO_GEO = { lat: 35.6581, lng: 139.7414 };
 
 function _moonGeoPosition(jd) {
   var rad = Math.PI / 180;
@@ -401,35 +401,46 @@ function _currentMoonTiltDeg(date) {
       } catch (e) { return null; }
     }
 
+function _koyomiSiderealDeg(jdUT, lng) {
+  var T = (jdUT - 2451545.0) / 36525, om = (125.04 - 1934.136 * T) * Math.PI / 180;
+  return ((280.46061837 + 360.98564736629 * (jdUT - 2451545.0) + lng - 0.00438 * Math.sin(om)) % 360 + 360) % 360;
+}
+
+function koyomiSunH0(jdUT) {
+  var T = (jdUT - 2451545.0) / 36525, M = (357.52911 + 35999.05029 * T) * Math.PI / 180;
+  var au = 1.000140 - 0.016708 * Math.cos(M) - 0.000141 * Math.cos(2 * M);
+  return -(0.26656 / au + 35 / 60 + 8 / 3600);
+}
+
+function koyomiRoundMinuteMs(ms) { return (typeof ms === 'number' && isFinite(ms)) ? Math.round(ms / 60000) * 60000 : ms; }
+
+function _koyomiSunHorizonMs(lat, lng, approxMs, rising, h0) {
+  var rad = Math.PI / 180, t = approxMs / 86400000 + 2440587.5;
+  for (var i = 0; i < 10; i++) {
+    var lam = _koyomiSunApparentLon(t) * rad, T = (t - 2451545.0) / 36525;
+    var eps = (23.439291 - 0.0130042 * T + 0.00256 * Math.cos((125.04 - 1934.136 * T) * rad)) * rad;
+    var ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)) / rad, dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+    var hh = (typeof h0 === 'number') ? h0 : koyomiSunH0(t);
+    var cosH = (Math.sin(hh * rad) - Math.sin(lat * rad) * Math.sin(dec)) / (Math.cos(lat * rad) * Math.cos(dec));
+    if (!(cosH >= -1 && cosH <= 1)) return null;
+    var H = Math.acos(cosH) / rad, target = rising ? ra - H : ra + H;
+    var diff = ((target - _koyomiSiderealDeg(t, lng)) % 360 + 540) % 360 - 180;
+    t += diff / 360.98564736629;
+    if (Math.abs(diff) < 1e-5) break;
+  }
+  var ms = (t - 2440587.5) * 86400000;
+  return isFinite(ms) ? ms : null;
+}
+
 function koyomiSunEvents(lat, lng, date, extraH0) {
   // v0.64.4: 【権威】2026-10-28、「ワールドワイドで使えるなら売りになる」との指示。端末のある場所の暦の日（現地の0時〜24時）で探し、
   // 現地の時計の時刻（時・小数）で返す。日本の端末では、日本時間なので今までと同じ。夏時間の切り替わりの日も、時計の時刻で返す。
   // あわせて、瞬間（ミリ秒）も返す（riseMs など。端末の時計に左右されない比べ方に使う）
   try {
-    var rad = Math.PI / 180;
     var mid = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();   // 現地の0時
     var jd0 = mid / 86400000 + 2440587.5;
-    var raDec = function(jdUT) {
-      var lam = _koyomiSunApparentLon(jdUT) * rad, T = (jdUT - 2451545.0) / 36525;
-      var eps = (23.439291 - 0.0130042 * T + 0.00256 * Math.cos((125.04 - 1934.136 * T) * rad)) * rad;
-      return { ra: Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)) / rad, dec: Math.asin(Math.sin(eps) * Math.sin(lam)) };
-    };
-    var lst = function(jdUT) { return ((280.46061837 + 360.98564736629 * (jdUT - 2451545.0) + lng) % 360 + 360) % 360; };
-    // その高さを太陽が通る瞬間（ミリ秒）。startFrac は現地の何時から探し始めるか（1日を1とした割合）
-    var eventMs = function(h0, rising, startFrac) {
-      var t = jd0 + startFrac;
-      for (var i = 0; i < 8; i++) {
-        var p = raDec(t);
-        var cosH = (Math.sin(h0 * rad) - Math.sin(lat * rad) * Math.sin(p.dec)) / (Math.cos(lat * rad) * Math.cos(p.dec));
-        if (!(cosH >= -1 && cosH <= 1)) return null;
-        var H = Math.acos(cosH) / rad, target = rising ? p.ra - H : p.ra + H;
-        var diff = ((target - lst(t)) % 360 + 540) % 360 - 180;
-        t += diff / 360.98564736629;
-        if (Math.abs(diff) < 1e-4) break;
-      }
-      var ms = (t - 2440587.5) * 86400000;
-      return isFinite(ms) ? ms : null;
-    };
+    // その高さを太陽が通る瞬間（ミリ秒）。startFrac は現地の何時から探し始めるか（1日を1とした割合）。h0 が null なら日の出・日の入りの高さ
+    var eventMs = function(h0, rising, startFrac) { return _koyomiSunHorizonMs(lat, lng, (jd0 + startFrac - 2440587.5) * 86400000, rising, h0); };
     // 現地の時計の時刻（その日のうちでなければ null）
     var clock = function(ms) {
       if (ms === null) return null;
@@ -444,7 +455,8 @@ function koyomiSunEvents(lat, lng, date, extraH0) {
       for (var i2 = 0; i2 < fr.length && got === null; i2++) { var m2 = eventMs(h0, rising, fr[i2]); if (inDay(m2)) got = m2; }
       return got;
     };
-    var riseMs = pick(-0.833, true, 0.25), setMs = pick(-0.833, false, 0.75), dawnMs = pick(-6, true, 0.25), duskMs = pick(-6, false, 0.75);
+    var R = koyomiRoundMinuteMs;   // 分まで（国立天文台と同じ四捨五入）
+    var riseMs = R(pick(null, true, 0.25)), setMs = R(pick(null, false, 0.75)), dawnMs = R(pick(-6, true, 0.25)), duskMs = R(pick(-6, false, 0.75));
     var res = { rise: clock(riseMs), set: clock(setMs), dawn: clock(dawnMs), dusk: clock(duskMs), riseMs: riseMs, setMs: setMs, dawnMs: dawnMs, duskMs: duskMs };
     if (typeof extraH0 === 'number') {
       // 明け六つ・暮れ六つなど。探し始める時刻によって前後の日のものを拾うことがあるので、1日に4つの時刻から探して全部返す
@@ -2856,7 +2868,7 @@ function _koyomiEclToHorizon(lonDeg, latDeg, jdUT, lat, lng, parallaxDeg) {
   var l = lonDeg * r, b = latDeg * r;
   var ra = Math.atan2(Math.sin(l) * Math.cos(eps) - Math.tan(b) * Math.sin(eps), Math.cos(l));
   var dec = Math.asin(Math.sin(b) * Math.cos(eps) + Math.cos(b) * Math.sin(eps) * Math.sin(l));
-  var lst = ((280.46061837 + 360.98564736629 * (jdUT - 2451545.0) + lng) % 360 + 360) % 360;
+  var lst = _koyomiSiderealDeg(jdUT, lng);
   var H = (lst * r - ra), phi = lat * r;
   var alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)) / r;
   var az = (Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(phi) - Math.tan(dec) * Math.cos(phi)) / r + 180 + 360) % 360;
@@ -2915,21 +2927,23 @@ function koyomiSunriseOf(ymd) {
 function koyomiNextCrossing(body, ms, lat, lng, rising) {
   var top = function(t) {
     var b = koyomiSkyBodies(t, lat, lng);
-    // 国立天文台と同じ決め方：大気で浮く分を34分、太陽の半径を16分とみる（太陽は中心が -0.833度のとき）。月は半径が距離で変わる
-    return body === 'sun' ? b.sun.trueAlt + 0.8333 : b.moon.trueAlt + 0.5667 + 0.2725 * 6378.14 / b.moon.distKm * 57.2958 / 1;
+    // 国立天文台と同じ決め方：太陽は koyomiSunH0（大気で浮く分35分8秒＋太陽の半径）。月は大気で浮く分34分と、距離で変わる半径
+    return body === 'sun' ? b.sun.trueAlt - koyomiSunH0(t / 86400000 + 2440587.5) : b.moon.trueAlt + 0.5667 + 0.2725 * 6378.14 / b.moon.distKm * 57.2958 / 1;
   };
   var prev = top(ms), step = 5 * 60000;
   for (var t = ms + step; t <= ms + 26 * 3600000; t += step) {
     var cur = top(t);
     if (rising ? (prev < 0 && cur >= 0) : (prev >= 0 && cur < 0)) {
       var lo = t - step, hi = t;
-      while (hi - lo > 30000) { var mid = (lo + hi) / 2, v = top(mid); if ((v >= 0) === rising) hi = mid; else lo = mid; }
-      var b2 = koyomiSkyBodies(hi, lat, lng);
-      return { ms: hi, az: body === 'sun' ? b2.sun.az : b2.moon.az };
+      while (hi - lo > 1000) { var mid = (lo + hi) / 2, v = top(mid); if ((v >= 0) === rising) hi = mid; else lo = mid; }
+      var at = (lo + hi) / 2;
+      if (body === 'sun') { var ex = _koyomiSunHorizonMs(lat, lng, at, rising); if (ex !== null && Math.abs(ex - at) < 120000) at = ex; }
+      var b2 = koyomiSkyBodies(at, lat, lng);
+      return { ms: koyomiRoundMinuteMs(at), az: body === 'sun' ? b2.sun.az : b2.moon.az };
     }
     prev = cur;
   }
   return null;
 }
 
-var KOYOMI_KYOU_GEN = '78519b205f04';
+var KOYOMI_KYOU_GEN = '8d936c52ca66';

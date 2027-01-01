@@ -35,7 +35,7 @@ const NAMES = [
   '_koyomiReadStyle', '_koyomiSentenceLenPage', 'convertDateToJulianDateForKou', 'NIJUSHISEKKI_ORDER', 'calcNijushiSekkiJulianDate',
   'NIJUSHISEKKI_SOLAR_LONGITUDE', 'SHICHIJUNI_KOU', '_naojGetNearestNewMoon', '_jdnFromYMD', 'NIJUSHISEKKI_READING',
   'KOYOMI_MOON_DAY_NAMES', 'getMoonPhaseEvents', 'ROKUYO_NAMES', 'getZassetsuForYear', '_KOYOMI_SEKKI_BRANCH', '_toButsureki',
-  '_toMinkoku', '_toHijriLabel', '_toHebrewLabel', '_KOYOMI_JIKKAN_YOMI0', '_KOYOMI_JUNISHI_YOMI0', 'koyomiNextCrossing', '_TOKYO_GEO',
+  '_toMinkoku', '_toHijriLabel', '_toHebrewLabel', '_KOYOMI_JIKKAN_YOMI0', '_KOYOMI_JUNISHI_YOMI0', 'koyomiNextCrossing', '_koyomiSiderealDeg', 'koyomiSunH0', 'koyomiRoundMinuteMs', '_koyomiSunHorizonMs', '_TOKYO_GEO',
   '_koyomiSunriseCache', 'koyomiDirName', 'KOYOMI_DIR_YOMI', 'getMoonPhaseOnDate', 'MOON_PHASE_NAMES_JA', '_koyomiLunarCache',
   '_koyomiDayNum', '_koyomiMonth11K', '_koyomiNewMoonDay', '_koyomiSunLonAtDayStart', '_koyomiEraFromIntl', '_WAREKI_ERAS',
   '_userGeoLocation', 'koyomiSunEvents', 'KOYOMI_MUTSU_H0', 'KOYOMI_KOKU_NAMES', 'koyomiVoiceWav', 'KOYOMI_VOICE_BASE',

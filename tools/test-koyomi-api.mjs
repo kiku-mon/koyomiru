@@ -373,7 +373,7 @@ await t('月：2026-12-18 夕方の上弦すぎは右が光る', () => {
   assert.equal(m.age, 9.1); assert.equal(m.name, '十日月'); assert.equal(m.phase, 'first_quarter'); assert.equal(m.event, null);
   assert.equal(m.view.at, '2026-12-18T18:30+09:00'); assert.equal(m.view.basis, 'night'); assert.equal(m.view.waxing, true);
   assert.ok(Math.abs(m.view.illumination - 0.62) < 0.01); assert.ok(m.view.tilt_deg > -45 && m.view.tilt_deg < 0, '右下が光る');
-  assert.deepEqual(m.view.place, { name: '東京', lat: 35.6895, lng: 139.6917 }); assert.equal(m.view.direction, '南');
+  assert.deepEqual(m.view.place, { name: '東京', lat: 35.6581, lng: 139.7414 }); assert.equal(m.view.direction, '南');
   assert.equal(m.display.line, '月齢9.1・十日月');
 });
 await t('月：2027-01-01 明け方の下弦すぎは左が光る', () => {
