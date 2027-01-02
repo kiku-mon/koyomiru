@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ★ CURRENT VERSION: v0.100.78 ★ -->
+<!-- ★ CURRENT VERSION: v0.100.79 ★ -->
 <!-- ════════════════════════════════════════════════════════════
      開発ルール 第0条（店の方針）── 2026-11-02 きくモン決定。すべての条より先に読む
      こよみるは、暦の事実と暮らしの習わしまで。運勢は扱わない。
@@ -323,7 +323,7 @@
     })();</script>
   <script>    // ★ バージョン番号：ここだけ変えれば全箇所に反映される
     // v0.99.33: 【権威】2026-11-20「バージョンが1になってるのは変じゃね？リリースしてないよ」→ 正式な公開までは v0 台。v1.0.0〜v1.5.2 と付けてしまった31の版は v0.99.3〜v0.99.33 と数え直した
-    const APP_VERSION = 'v0.100.78';   // v0.100.78 「新しい候へ」の知らせを、候が変わってから最初に開いた1回だけにする（同じ候のうちに何度も出ていた）
+    const APP_VERSION = 'v0.100.79';   // v0.100.79 ＋ お店を記録する を Googleマップの1本に（貼った文の住所と店名を分ける・Appleマップ・その場で探す・名前と住所で登録を外す）
     // (前の版) 'v0.100.51';   // v0.100.51 「手持ちを直す」を手持ちの行のすぐ横に戻す
     // (前の版) 'v0.100.21';   // v0.100.21 今日ある？（Discordに毎日決めた時刻に今日の予定を1通。なしは選んだ曜日だけ。送るのはサーバー）。   // v0.100.20 予定の通知の設定をアラームの形に・通知を押したらまず中身を出す入口 /n/
     // (前の版) 'v0.100.19';   v0.100.19 みんなのおさそい：押してもDiscordに流さず元の知らせに数を書き足す・呼び名は1回だけ・集計はおさそいタブ（持ち主だけ）・来たら教えては外した
@@ -90269,7 +90269,6 @@ function _shopGenre(k) { return KOYOMI_SHOP_GENRES.filter(function(g) { return g
 function _shopEsc(s) { return _tayoriEsc(s); }
 function _shopStars(v) { var n = Number(v); return isFinite(n) && n > 0 ? '<span style="color:#e0a000;">★</span>' + n.toFixed(1) : ''; }
 function _shopTown() { if (_koyomiShops.town) return _koyomiShops.town; var t = _tayoriLS('shopsTown', null); if (t && /^\d{5}$/.test(String(t.code || ''))) _koyomiShops.town = t; return _koyomiShops.town; }
-function _shopSetTown(t) { _koyomiShops.town = t; _tayoriLSSet('shopsTown', t); _koyomiShops.loadedFor = ''; renderShopsView(); }
 function _shopErr(e) {
   var m = String((e && e.message) || e || '');
   return /login/.test(m) ? 'ログインをお願いします' : /rate_limit/.test(m) ? '今日は、ここまでです（1日に書けるのは10件までです）' : /place/.test(m) ? 'その場所のお店は登録できませんでした' : /hidden/.test(m) ? 'このお店は、いまは載せていません' : /check|stars|genre/.test(m) ? '入れた内容を確かめてください' : '送れませんでした。少し待ってからお試しください';
@@ -91077,56 +91076,112 @@ function _shopDrawMine() {
   _shopDrawMarkers(true);
   _shopDrawJump();   // v0.100.10
 }
-// ＋ お店を記録する：3つの入口
+// ＋ お店を記録する：Googleマップの1本だけ（v0.100.79）
+// 【権威】2027-01-02 きくモンさん「テレビで聞いたお店をGoogleマップとかで調べたんだけど…名前のとこに住所が出てきちゃったりとか、
+//   貼り付けるっていうのも何をすればいいのか非常に分かりづらくて、結局できなかった。俺でできないから他の人なんか使ってくれるわけないよ」
+//   「Appleマップなんか使えない…これも外して、住所と名前で登録っていうのも外して、Googleマップで登録するような感じしたらどうですか？迷わせない」
+//   → 入口の選択をやめ、押したらすぐ「Googleマップで探す → 共有 → コピー → 貼り付ける」の1枚。
+//     その場で探す（OpenStreetMap）・名前と住所で登録・Appleマップの案内は外した（Appleマップのリンクを貼られたときの読み取りは残す）
+//   つまずきの原因：iPhoneのGoogleマップの短いリンクは「maps.google.com/?q=住所と店名がくっついた1つの文&ftid=…」に飛ぶ。
+//     それを丸ごと店名の欄に入れていた → _shopSplitPlace で住所と店名に分ける
 function _shopRecordStart() {
   if (!window._cloudIsLoggedIn) { if (typeof showToast === 'function') showToast('記録するには、ログインをお願いします', { type: 'warn' }); try { if (typeof openCloudLoginModal === 'function') openCloudLoginModal(); } catch (e) {} return; }
-  showChoiceModal({ align: 'left', title: '＋ お店を記録する', desc: 'どの方法で、お店を見つけますか？', buttons: [
-    { label: '🗺 地図アプリで探す（おすすめ）<span style="display:block;font-size:0.8em;color:#888;margin-top:2px;">Appleマップでお店の「共有」→「コピー」して、ここに貼るだけ</span>', style: 'primary', onClick: _shopFromGoogle },
-    { label: '🔍 その場で探す<span style="display:block;font-size:0.8em;color:#888;margin-top:2px;">地図のデータ（OpenStreetMap）から。載っていないお店もあります</span>', style: 'cancel', onClick: _shopFindWizard },
-    { label: '✍️ 名前と住所で登録する', style: 'cancel', onClick: function() { _shopRegister(''); } },
-    { label: '閉じる', style: 'cancel' } ] });
+  _shopFromGoogle();
+}
+var KOYOMI_PREFS = ['北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県', '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県', '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県', '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県', '鳥取県', '島根県', '岡山県', '広島県', '山口県', '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県'];
+var KOYOMI_PREF_RE = new RegExp('(' + KOYOMI_PREFS.join('|') + ')');
+// 全角の数字・記号を半角に、数字のあいだの「−」「ー」を「-」に（Googleの住所は「４丁目１３−１」のように全角で来る）
+function _shopNormText(s) {
+  s = String(s == null ? '' : s);
+  try { s = s.normalize('NFKC'); } catch (e) {}
+  return s.replace(/(\d)\s*[\u2212\u30fc\u2015\u2010\u2011\u2012\u2013\u2014\uff0d]\s*(?=\d)/g, '$1-').replace(/\s+/g, ' ').trim();
+}
+// ビル名・階など（住所のうしろに付く。店名ではない）
+var KOYOMI_SHOP_BLDG_RE = /ビル|ﾋﾞﾙ|bldg|building|ビルディング|ヒルズ|タワー|マンション|ハイツ|コーポ|レジデンス|アネックス|号室|地下\d*階?|^[b]?\d+f$|\d+f$|\d+階|^[a-z]?\d+$|^\d+-\d+$/i;
+// 住所と店名がくっついた1つの文を、住所と店名に分ける
+//   「日本、〒100-0005 東京都千代田区丸の内１丁目９−１ 〇〇食堂」→ 住所「東京都千代田区丸の内1丁目9-1」・店名「〇〇食堂」
+//   「〇〇食堂, 東京都千代田区丸の内1丁目9-1」「〇〇食堂 東京都千代田区…」「東京都千代田区丸の内1丁目9-1〇〇食堂」も分ける
+//   都道府県が無く、住所らしくない文は、まるごと店名
+function _shopSplitPlace(text) {
+  var out = { name: '', addr: '' };
+  var s = _shopNormText(text).replace(/^日本\s*[、,]?\s*/, '').replace(/\s*[、,]\s*日本$/, '').replace(/〒?\s*\d{3}-\d{4}/g, ' ').replace(/\s+/g, ' ').replace(/^[\s、,]+|[\s、,]+$/g, '');
+  if (!s) return out;
+  var looksAddr = function(x) { return KOYOMI_PREF_RE.test(x) || /[^\s,、]{1,4}[都道府県][^\s,、]*[市区町村郡]/.test(x) || (/[市区町村郡]/.test(x) && /\d+丁目|\d+番地?|\d+-\d+/.test(x)); };
+  var parts = s.split(/\s*[,、]\s*/).filter(function(x) { return x && x !== '日本'; });
+  if (parts.length > 1) {
+    var ad = parts.filter(looksAddr), nm = parts.filter(function(x) { return !looksAddr(x); });
+    if (ad.length && nm.length) { var sub = _shopSplitPlace(ad.join(' ')); out.addr = sub.addr || ad.join(' '); out.name = nm.join(' '); return out; }
+    s = parts.join(' ');
+  }
+  var toks = s.split(' '), pi = -1;
+  for (var i = 0; i < toks.length; i++) { if (looksAddr(toks[i])) { pi = i; break; } }
+  if (pi === -1) {
+    // 1つのかたまりの途中から都道府県が始まる（「〇〇食堂東京都千代田区…」）
+    var m0 = s.match(KOYOMI_PREF_RE);
+    if (m0 && m0.index > 0 && s.charAt(m0.index - 1) !== ' ') { var r0 = _shopSplitPlace(s.slice(m0.index)); out.addr = r0.addr; out.name = [s.slice(0, m0.index).trim(), r0.name].filter(Boolean).join(' '); return out; }
+    out.name = s; return out;
+  }
+  var tok = toks[pi], glued = '';
+  var pm = tok.match(KOYOMI_PREF_RE);
+  var lead = pm && pm.index > 0 ? tok.slice(0, pm.index) : '';   // 「〇〇食堂東京都…」の「〇〇食堂」
+  if (lead) tok = tok.slice(pm.index);
+  var dm = tok.match(/^(.*\d(?:丁目|番地|番|号)?)(.*)$/);   // 住所は最後の数字まで。うしろにくっついた字は店名
+  if (dm && dm[2] && !/^(丁目|番地|番|号)/.test(dm[2])) { tok = dm[1]; glued = dm[2]; }
+  var before = toks.slice(0, pi).concat(lead ? [lead] : []).join(' ').trim(), after = toks.slice(pi + 1), addr = [tok];
+  if (before) { out.name = [before, glued].filter(Boolean).join(' '); out.addr = addr.concat(after).join(' '); return out; }
+  var j = 0;
+  if (!glued) { while (j < after.length && KOYOMI_SHOP_BLDG_RE.test(after[j])) { addr.push(after[j]); j++; } }
+  out.name = [glued].concat(after.slice(j)).filter(Boolean).join(' ');
+  out.addr = addr.join(' ');
+  return out;
 }
 // Googleマップの「共有」でコピーした文から、お店の名前・住所・場所を読み取る
-// 例）「らーめん一番\n日本、〒260-0013 千葉県千葉市中央区中央1丁目2-3\nhttps://maps.app.goo.gl/xxxx」
+// 例）「https://maps.app.goo.gl/xxxx?g_st=ic」（iPhone：リンクだけ。飛び先をサーバーで確かめる）
+//     「らーめん一番\n日本、〒260-0013 千葉県千葉市中央区中央1丁目2-3\nhttps://maps.app.goo.gl/xxxx」
 //     「https://www.google.com/maps/place/らーめん一番/@35.6,140.1,17z/data=!3d35.61!4d140.12」
+//     飛び先「https://maps.google.com/?q=住所と店名&ftid=…」「https://www.google.com/search?kgmid=…&q=店名」（share.google）
+function _shopIsMapUrl(u) { return /google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.|share\.google\/|google\.[a-z.]+\/search\?[^\s]*kgmid=|maps\.apple(\.com)?\//.test(u); }
 function _shopParseShare(text) {
   var s = String(text || '').replace(/\r/g, '').slice(0, 2000), out = { name: '', addr: '', lat: null, lng: null, url: '' };
   var urls = s.match(/https?:\/\/[^\s]+/g) || [];
-  out.url = urls.filter(function(u) { return /google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.|maps\.apple(\.com)?\//.test(u); })[0] || '';
+  out.url = urls.filter(_shopIsMapUrl)[0] || '';
+  var fromUrl = { name: '', addr: '' };
+  var dec = function(x) { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')).trim(); } catch (e) { return ''; } };
+  var isLL = function(x) { return /^(loc:)?\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?/.test(x); };
+  var take = function(sp) { if (!fromUrl.name && sp.name) fromUrl.name = sp.name; if (!fromUrl.addr && sp.addr) fromUrl.addr = sp.addr; };
   urls.forEach(function(u) {
-    var d = u.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) || u.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) || u.match(/[?&](?:q|query|ll|coordinate|sll)=(-?\d+(?:\.\d+)?)(?:,|%2C)(-?\d+(?:\.\d+)?)/i);
+    if (!_shopIsMapUrl(u)) return;
+    var d = u.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) || u.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) || u.match(/[?&](?:q|query|ll|coordinate|sll)=(?:loc:)?(-?\d+(?:\.\d+)?)(?:,|%2C)(-?\d+(?:\.\d+)?)/i);
+    if (d && out.lat == null) { var la = Number(d[1]), ln = Number(d[2]); if (la >= 20 && la <= 46 && ln >= 122 && ln <= 154) { out.lat = la; out.lng = ln; } }
     // v0.99.86: Appleマップの共有リンク（maps.apple.com/place?name=…&coordinate=…&address=… や ?q=…&ll=…&address=…）
     if (/maps\.apple(\.com)?\//.test(u)) {
-      var ap = function(k) { var m = u.match(new RegExp('[?&]' + k + '=([^&#]+)')); if (!m) return ''; try { return decodeURIComponent(m[1].replace(/\+/g, ' ')).trim(); } catch (e) { return ''; } };
+      var ap = function(k) { var m = u.match(new RegExp('[?&]' + k + '=([^&#]+)')); return m ? dec(m[1]) : ''; };
       var an = ap('name') || ap('q'), aa = ap('address');
-      if (an && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(an) && !out.name) out.name = an;
-      if (aa && !out.addr) out.addr = aa.replace(/^日本[、,]?\s*/, '').replace(/,\s*日本$/, '');
+      if (an && !isLL(an) && !fromUrl.name) fromUrl.name = an;
+      if (aa && !fromUrl.addr) fromUrl.addr = aa;
+      return;
     }
-    if (d && out.lat == null) { var la = Number(d[1]), ln = Number(d[2]); if (la >= 20 && la <= 46 && ln >= 122 && ln <= 154) { out.lat = la; out.lng = ln; } }
     var pm = u.match(/\/maps\/place\/([^\/@?]+)/);
-    if (pm && !out.name) { try { out.name = decodeURIComponent(pm[1].replace(/\+/g, ' ')).trim(); } catch (e) {} }
-    // v0.99.84: 短いリンクの飛び先が「?q=お店の名前, 住所」の形のとき（数字だけの q は場所なので除く）
-    var qm = u.match(/[?&](?:q|query)=([^&#]+)/);
-    if (qm && !out.name) {
-      var qv = ''; try { qv = decodeURIComponent(qm[1].replace(/\+/g, ' ')).trim(); } catch (e) {}
-      if (qv && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(qv)) {
-        var cut = qv.search(/[,、]\s*(日本|〒|\S+[都道府県])/);
-        if (cut > 0) { out.name = qv.slice(0, cut).trim(); if (!out.addr) out.addr = qv.slice(cut + 1).trim(); } else out.name = qv;
-      }
-    }
+    if (pm) { var pv = dec(pm[1]); if (pv && !isLL(pv)) take(_shopSplitPlace(pv)); }   // Android は「住所と店名」がくっついて来る
+    var qm = /\/share\.google/.test(u) ? null : u.match(/[?&](?:q|query)=([^&#]+)/);   // share.google の q は番号なので読まない
+    if (qm) { var qv = dec(qm[1]); if (qv && !isLL(qv) && !/^place_id:/i.test(qv)) take(_shopSplitPlace(qv)); }
   });
-  var lines = s.replace(/https?:\/\/[^\s]+/g, '\n').replace(/\s+\u00b7\s+/g, '\n').split('\n').map(function(x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
-  var isAddr = function(x) { return /〒|^日本|[都道府県].*[市区町村郡]|丁目|番地|\d+-\d+/.test(x); };
-  var firstText = '';
-  lines.forEach(function(x) { if (isAddr(x)) { if (!out.addr) out.addr = x; } else if (!firstText) firstText = x; });
-  if (firstText) out.name = firstText;   // 文の1行目（お店の名前）を、リンクの中の名前より優先
-  out.addr = out.addr.replace(/^日本[、,]?\s*/, '').replace(/〒?\s*\d{3}-?\d{4}\s*/, '').trim();
-  out.name = out.name.replace(/^[「『"]|[」』"]$/g, '').slice(0, 60);
+  var lines = s.replace(/https?:\/\/[^\s]+/g, '\n').replace(/\s+\u00b7\s+/g, '\n').split('\n').map(function(x) { return x.replace(/\s+/g, ' ').trim(); })
+    .filter(function(x) { return x && !/^(google\s*マップ|google\s*maps)[ :：]?$/i.test(x); });
+  var isAddr = function(x) { var n = _shopNormText(x); return /〒|^日本/.test(n) || KOYOMI_PREF_RE.test(n) || (/[市区町村郡]/.test(n) && /丁目|番地|\d+-\d+/.test(n)); };
+  var lineName = '', lineAddr = '', nameInAddr = '';
+  lines.forEach(function(x) {
+    if (isAddr(x)) { var sp = _shopSplitPlace(x); if (!lineAddr) lineAddr = sp.addr || x; if (!nameInAddr && sp.name) nameInAddr = sp.name; }
+    else if (!lineName) lineName = x;
+  });
+  out.name = lineName || fromUrl.name || nameInAddr;   // 文の中の店名（1行だけの店名）を、リンクの中の名前より先に
+  out.addr = _shopNormText(lineAddr || fromUrl.addr).replace(/^日本\s*[、,]?\s*/, '').replace(/\s*[、,]\s*日本$/, '').replace(/〒?\s*\d{3}-\d{4}\s*/, '').trim();
+  out.name = _shopNormText(out.name).replace(/^[「『"]|[」』"]$/g, '').slice(0, 60);
   return out;
 }
 // 住所で場所を探す。見つからなければ、うしろから少しずつ短くして探し直す（ビル名・番地を外す）
 function _shopGeocode(addr) {
-  var tries = [], a = String(addr || '').trim();
+  var tries = [], a = _shopNormText(addr);
   if (!a) return Promise.resolve([]);
   tries.push(a);
   var b = a.replace(/\s.*$/, ''); if (b && b !== a) tries.push(b);
@@ -91141,9 +91196,7 @@ function _shopGeocode(addr) {
   return next();
 }
 // v0.99.68: 【権威】2026-11-23「津田沼で、これから行く八千代台のお店を調べようと思ったら千葉市中央区が出た。検索ワードを上手くして、検索しやすくしたい」
-//   → 前の町に決め打ちしない。「どこで・何を」を自分で書ける欄（前に使った言葉は札で出す）と、「今いる場所の近く」をGoogleマップに渡す
-// Appleマップで探す（iPhoneではAppleマップのアプリが開く。ほかの端末ではWeb版）。ことばが無ければ、今いる場所のまわり
-function _shopAQuery(q) { return 'https://maps.apple.com/?q=' + encodeURIComponent(String(q || '').trim() || 'グルメ'); }
+//   → 前の町に決め打ちしない。「どこで・何を」を自分で書ける欄（前に使った言葉は札で出す）
 function _shopGQuery(q) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(String(q || '').trim() || 'グルメ'); }
 function _shopGRecent() { var a = _tayoriLS('shopGWords', []); return Array.isArray(a) ? a.filter(function(x) { return typeof x === 'string' && x.trim(); }).slice(0, 4) : []; }
 function _shopGRemember(q) { q = String(q || '').trim().slice(0, 40); if (!q) return; var a = _shopGRecent().filter(function(x) { return x !== q; }); a.unshift(q); _tayoriLSSet('shopGWords', a.slice(0, 4)); }
@@ -91157,91 +91210,80 @@ function _shopResolveShortLink(url) {
   } catch (e) { return Promise.resolve(''); }
 }
 window._shopResolveShortLink = _shopResolveShortLink;
-function _shopGoParsed(p, close) {
-  if (!p.name && !p.addr && p.lat == null) {
-    if (typeof showToast === 'function') showToast(p.url ? 'リンクだけでは、お店が分かりませんでした。お店の名前と住所を入れてください' : 'お店の名前と住所が読み取れませんでした', { type: 'warn' });
-    if (!p.url) return;
-  }
-  close(); _shopConfirmPlace(p);
-}
+// 短いリンク（飛び先を確かめないと名前や場所が分からないもの）
+function _shopNeedsResolve(p) { return !!p.url && /maps\.app\.goo\.gl|goo\.gl\/|share\.google\/|maps\.apple\/|maps\.apple\.com\/p\//.test(p.url) && (!p.name || (p.lat == null && !p.addr)); }
 function _shopFromGoogle() {
-  var gq = _shopGQuery('');
   var old = document.getElementById('shopGSheet'); if (old) old.remove();
   var ov = document.createElement('div'); ov.id = 'shopGSheet';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:12px;';
-  var bt = 'display:block;width:100%;min-height:54px;border-radius:14px;font-size:1.02em;font-weight:800;cursor:pointer;font-family:inherit;';
+  var bt = 'display:block;width:100%;min-height:58px;border-radius:14px;font-size:1.05em;font-weight:800;cursor:pointer;font-family:inherit;';
+  var num = 'display:inline-flex;align-items:center;justify-content:center;width:1.6em;height:1.6em;border-radius:999px;background:#b5541c;color:#fff;font-weight:800;margin-right:8px;flex:none;';
   ov.innerHTML = '<div style="font-size:' + KOYOMI_SHOP_FONT_PX + 'px;background:#fffdf8;border-radius:16px;max-width:520px;width:100%;max-height:92vh;max-height:92dvh;overflow:auto;padding:16px 18px 18px;color:#3b3226;">' +
-    '<div style="display:flex;align-items:center;"><div style="flex:1;font-size:1.2em;font-weight:800;">🗺 地図アプリで探す</div><button type="button" data-sg-x aria-label="閉じる" style="min-width:44px;min-height:44px;border:none;background:none;font-size:1.3em;cursor:pointer;color:#6b6155;">✕</button></div>' +
-    '<ol style="margin:8px 0 0;padding-left:1.4em;line-height:1.9;">' +
-      '<li>どこで・何を食べたいかを書いて、地図アプリを開く</li>' +
-      '<li>お店の画面で「<b>共有</b>」→「<b>コピー</b>」</li>' +
-      '<li>こよみるに戻って「<b>📋 貼り付ける</b>」</li></ol>' +
-    // v0.99.86: 【権威】2026-11-24 A「Appleマップのリンクも受け付ける」。Googleの短いリンクは名前も場所も入っていない（?ftid=番号だけ）と分かった
-    '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#f0f6ef;color:#2e6b4f;font-size:0.88em;line-height:1.6;">Appleマップなら、お店の名前と場所が自動で入ります。Googleマップのリンクでは名前と場所が分からないため、自分で入れることになります。</div>' +
-    '<input data-sg-q type="search" maxlength="40" placeholder="例：〇〇駅 ラーメン" style="width:100%;box-sizing:border-box;min-height:50px;margin-top:12px;padding:0 12px;border:1.5px solid #d9cfbf;border-radius:12px;font-size:16px;font-family:inherit;">' +
+    '<div style="display:flex;align-items:center;"><div style="flex:1;font-size:1.25em;font-weight:800;">＋ お店を記録する</div><button type="button" data-sg-x aria-label="閉じる" style="min-width:44px;min-height:44px;border:none;background:none;font-size:1.3em;cursor:pointer;color:#6b6155;">✕</button></div>' +
+    '<div style="display:flex;align-items:center;margin-top:10px;font-weight:800;"><span style="' + num + '">1</span>Googleマップでお店を出す</div>' +
+    '<input data-sg-q type="search" maxlength="40" placeholder="例：〇〇駅 ラーメン" style="width:100%;box-sizing:border-box;min-height:54px;margin-top:8px;padding:0 14px;border:1.5px solid #d9cfbf;border-radius:12px;font-size:1em;font-family:inherit;">' +
     '<div data-sg-chips style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>' +
-    '<a data-sg-apple href="' + _shopEsc(_shopAQuery('')) + '" target="_blank" rel="noopener noreferrer" style="' + bt + 'margin-top:10px;display:flex;align-items:center;justify-content:center;text-decoration:none;border:none;background:#1a5fb4;color:#fff;">Appleマップで探す ↗</a>' +
-    '<a data-sg-open href="' + _shopEsc(gq) + '" target="_blank" rel="noopener noreferrer" style="' + bt + 'margin-top:8px;display:flex;align-items:center;justify-content:center;text-decoration:none;border:1.5px solid #1a5fb4;background:#fff;color:#1a5fb4;">Googleマップで探す ↗</a>' +
-    '<a data-sg-near href="' + _shopEsc(_shopAQuery('グルメ')) + '" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;margin-top:6px;padding:8px;color:#1a5fb4;font-size:0.92em;font-weight:700;text-decoration:none;">📍 今いる場所の近くで探す ↗</a>' +
-    '<button type="button" data-sg-paste style="' + bt + 'margin-top:10px;border:none;background:#b5541c;color:#fff;">📋 貼り付ける</button>' +
-    '<textarea data-sg-text rows="4" placeholder="うまく貼れないときは、ここを長押しして「ペースト」" style="width:100%;box-sizing:border-box;margin-top:10px;padding:10px 12px;border:1.5px solid #d9cfbf;border-radius:12px;font-size:16px;font-family:inherit;line-height:1.6;"></textarea>' +
+    '<a data-sg-open href="' + _shopEsc(_shopGQuery('')) + '" target="_blank" rel="noopener noreferrer" style="' + bt + 'margin-top:8px;display:flex;align-items:center;justify-content:center;text-decoration:none;border:none;background:#1a5fb4;color:#fff;">Googleマップで探す ↗</a>' +
+    '<div style="display:flex;align-items:center;margin-top:16px;font-weight:800;"><span style="' + num + '">2</span>お店の画面で「共有」→「コピー」</div>' +
+    '<div style="display:flex;align-items:center;margin-top:16px;font-weight:800;"><span style="' + num + '">3</span>こよみるに戻って、貼り付ける</div>' +
+    '<button type="button" data-sg-paste style="' + bt + 'margin-top:8px;border:none;background:#b5541c;color:#fff;">📋 貼り付ける</button>' +
+    '<textarea data-sg-text rows="3" placeholder="うまく貼れないときは、ここを長押しして「ペースト」" style="width:100%;box-sizing:border-box;margin-top:10px;padding:10px 12px;border:1.5px solid #d9cfbf;border-radius:12px;font-size:1em;font-family:inherit;line-height:1.6;"></textarea>' +
     '<button type="button" data-sg-next style="' + bt + 'margin-top:8px;border:1.5px solid #d9cfbf;background:#fff;color:#3b3226;">この内容で次へ</button>' +
   '</div>';
   document.body.appendChild(ov);
   var q = function(s) { return ov.querySelector(s); }, close = function() { ov.remove(); };
   ov.onclick = function(e) { if (e.target === ov) close(); };
   q('[data-sg-x]').onclick = close;
+  var busy = false, pb = q('[data-sg-paste]');
   var go = function(text) {
+    if (busy) return;
     var p = _shopParseShare(text);
-    // v0.99.84: 【権威】2026-11-24「名前も住所も聞かれて、もう一回Googleマップを開かなきゃいけない。めんどくさい」
-    //   → コピーした文が短いリンクだけ（maps.app.goo.gl）なら、飛び先のアドレスをサーバー（shop-resolve-link）で確かめ、名前と場所を読み取る
-    if (p.url && (p.lat == null || !p.name) && /maps\.app\.goo\.gl|goo\.gl\/|maps\.apple(\.com)?\//.test(p.url) && !go._busy) {
-      go._busy = true;
-      var pb = q('[data-sg-paste]'); if (pb) { pb.disabled = true; pb.textContent = 'お店を確かめています…'; }
-      _shopResolveShortLink(p.url).then(function(fin) {
-        go._busy = false; if (pb) { pb.disabled = false; pb.textContent = '📋 貼り付ける'; }
-        if (fin) { var p2 = _shopParseShare(fin + '\n' + String(text || '').replace(/https?:\/\/[^\s]+/g, '')); p2.url = p.url; if (p2.name || p2.lat != null) { if (!p2.name) p2.name = p.name; if (!p2.addr) p2.addr = p.addr; close(); _shopConfirmPlace(p2); return; } }
-        // Googleの短いリンクは、名前も場所も教えてくれない（?ftid=番号だけ）。そのことを、はっきり伝える
-        if (/goo\.gl/.test(p.url) && !p.name && !p.addr) { if (typeof showToast === 'function') showToast('Googleマップのリンクには、お店の名前と場所が入っていません。Appleマップで「共有」→「コピー」すると自動で入ります（このまま名前と住所を入れても記録できます）', { type: 'warn' }); close(); _shopConfirmPlace(p); return; }
-        _shopGoParsed(p, close);
-      });
-      return;
-    }
-    _shopGoParsed(p, close);
+    if (!p.name && !p.addr && p.lat == null && !p.url) { if (typeof showToast === 'function') showToast('お店が読み取れませんでした。Googleマップのお店の画面で「共有」→「コピー」してから貼ってください', { type: 'warn' }); return; }
+    if (!_shopNeedsResolve(p)) { close(); _shopConfirmPlace(p); return; }
+    // iPhoneのGoogleマップは、リンクだけ（maps.app.goo.gl）。飛び先のアドレスをサーバー（shop-resolve-link）で確かめて、住所と店名を読む
+    busy = true; if (pb) { pb.disabled = true; pb.textContent = 'お店を確かめています…'; }
+    _shopResolveShortLink(p.url).then(function(fin) {
+      busy = false; if (pb) { pb.disabled = false; pb.textContent = '📋 貼り付ける'; }
+      var p2 = fin ? _shopParseShare(fin + '\n' + String(text || '')) : null;
+      if (p2) { p2.url = p.url; if (!p2.name) p2.name = p.name; if (!p2.addr) p2.addr = p.addr; if (p2.lat == null && p.lat != null) { p2.lat = p.lat; p2.lng = p.lng; } }
+      close(); _shopConfirmPlace(p2 || p);
+    });
   };
   q('[data-sg-next]').onclick = function() { go(q('[data-sg-text]').value); };
   // どこで・何を：書いた言葉をそのままGoogleマップへ。前に使った言葉と、選んでいる町は札で出す（押すと欄に入る）
   var qi = q('[data-sg-q]'), op = q('[data-sg-open]'), t0 = _shopTown();
-  var ap = q('[data-sg-apple]');
-  var sync = function() { op.href = _shopGQuery(qi.value || 'グルメ'); if (ap) ap.href = _shopAQuery(qi.value || 'グルメ'); };
+  var sync = function() { op.href = _shopGQuery(qi.value || 'グルメ'); };
   var chips = _shopGRecent(); if (t0 && t0.name && chips.indexOf(t0.name) === -1) chips.push(t0.name);
-  q('[data-sg-chips]').innerHTML = chips.slice(0, 5).map(function(w) { return '<button type="button" data-sg-chip="' + _shopEsc(w) + '" style="min-height:36px;padding:0 12px;border:1px solid #d9cfbf;border-radius:999px;background:#fff;color:#3b3226;font-size:0.9em;cursor:pointer;font-family:inherit;">' + _shopEsc(w) + '</button>'; }).join('');
+  q('[data-sg-chips]').innerHTML = chips.slice(0, 5).map(function(w) { return '<button type="button" data-sg-chip="' + _shopEsc(w) + '" style="min-height:40px;padding:0 14px;border:1px solid #d9cfbf;border-radius:999px;background:#fff;color:#3b3226;font-size:0.9em;cursor:pointer;font-family:inherit;">' + _shopEsc(w) + '</button>'; }).join('');
   [].forEach.call(q('[data-sg-chips]').querySelectorAll('[data-sg-chip]'), function(b) { b.onclick = function() { qi.value = b.getAttribute('data-sg-chip') + ' '; sync(); qi.focus(); }; });
   qi.oninput = sync;
   qi.onkeydown = function(e) { if (e.key === 'Enter') { e.preventDefault(); sync(); op.click(); } };
   op.addEventListener('click', function() { sync(); _shopGRemember(qi.value); });
-  if (ap) ap.addEventListener('click', function() { sync(); _shopGRemember(qi.value); });
-  q('[data-sg-paste]').onclick = function() {
-    var b = this;
+  pb.onclick = function() {
     if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
       navigator.clipboard.readText().then(function(x) { if (String(x || '').trim()) { q('[data-sg-text]').value = x; go(x); } else { q('[data-sg-text]').focus(); } }, function() { q('[data-sg-text]').focus(); if (typeof showToast === 'function') showToast('下の枠を長押しして「ペースト」してください', { type: 'info' }); });
     } else { q('[data-sg-text]').focus(); }
   };
 }
-// 名前と住所を確かめて（直せる）、場所を決めて、★へ
+// 名前と住所を1回だけ確かめて（直せる）、場所を決めて、★へ
 function _shopConfirmPlace(p) {
   var old = document.getElementById('shopGSheet'); if (old) old.remove();
   var ov = document.createElement('div'); ov.id = 'shopGSheet';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:12px;';
-  var inp = 'width:100%;box-sizing:border-box;min-height:50px;padding:0 12px;border:1.5px solid #d9cfbf;border-radius:12px;font-size:16px;font-family:inherit;';
+  var inp = 'width:100%;box-sizing:border-box;min-height:54px;padding:0 14px;border:1.5px solid #d9cfbf;border-radius:12px;font-size:1em;font-family:inherit;';
+  var none = !p.name && !p.addr && p.lat == null;
+  var hint = none ? 'このリンクからは、お店が読み取れませんでした。お店の名前と住所を入れてください。'
+    : !p.name ? 'お店の名前だけ入れてください（Googleマップのお店の画面の、いちばん上の名前）。'
+    : (p.lat == null && !p.addr) ? '住所だけ入れてください（Googleマップのお店の画面に出ている住所）。'
+    : '違っていたら、ここで直せます。';
   ov.innerHTML = '<div style="font-size:' + KOYOMI_SHOP_FONT_PX + 'px;background:#fffdf8;border-radius:16px;max-width:520px;width:100%;max-height:92vh;max-height:92dvh;overflow:auto;padding:16px 18px 18px;color:#3b3226;">' +
-    '<div style="display:flex;align-items:center;"><div style="flex:1;font-size:1.2em;font-weight:800;">このお店ですか？</div><button type="button" data-sg-x aria-label="閉じる" style="min-width:44px;min-height:44px;border:none;background:none;font-size:1.3em;cursor:pointer;color:#6b6155;">✕</button></div>' +
-    '<div style="font-size:0.9em;color:#8a7d6b;margin-top:2px;">違っていたら、ここで直せます。</div>' +
-    '<div style="margin-top:12px;font-weight:700;">お店の名前</div><input data-sg-name maxlength="60" style="' + inp + 'margin-top:4px;">' +
-    // v0.99.84: 場所が分かっているときは、住所は聞かない（直したいときだけ開く）
-    '<div data-sg-addrbox' + (p.lat != null ? ' style="display:none;"' : '') + '><div style="margin-top:10px;font-weight:700;">住所</div><input data-sg-addr maxlength="120" placeholder="例：〇〇県〇〇市〇〇町1丁目" style="' + inp + 'margin-top:4px;"></div>' +
-    (p.lat != null ? '<div style="font-size:0.85em;color:#2e6b4f;margin-top:8px;">📍 リンクから場所も分かりました（住所の入力はいりません）</div>' : '') +
-    '<button type="button" data-sg-ok style="display:block;width:100%;min-height:54px;margin-top:14px;border:none;border-radius:14px;background:#b5541c;color:#fff;font-size:1.05em;font-weight:800;cursor:pointer;font-family:inherit;">このお店に★を付ける</button>' +
+    '<div style="display:flex;align-items:center;"><div style="flex:1;font-size:1.25em;font-weight:800;">このお店ですか？</div><button type="button" data-sg-x aria-label="閉じる" style="min-width:44px;min-height:44px;border:none;background:none;font-size:1.3em;cursor:pointer;color:#6b6155;">✕</button></div>' +
+    '<div data-sg-hint style="font-size:0.95em;color:' + (none || !p.name ? '#8a3a12' : '#5f5242') + ';margin-top:4px;line-height:1.6;">' + _shopEsc(hint) + '</div>' +
+    '<div style="margin-top:12px;font-weight:800;">お店の名前</div><input data-sg-name maxlength="60" placeholder="例：〇〇食堂" style="' + inp + 'margin-top:4px;">' +
+    // v0.99.84: 場所が分かっているときは、住所は聞かない
+    '<div data-sg-addrbox' + (p.lat != null ? ' style="display:none;"' : '') + '><div style="margin-top:12px;font-weight:800;">住所</div><input data-sg-addr maxlength="120" placeholder="例：〇〇県〇〇市〇〇町1丁目" style="' + inp + 'margin-top:4px;"></div>' +
+    (p.lat != null ? '<div style="font-size:0.95em;color:#2e6b4f;margin-top:10px;">📍 場所も分かりました</div>' : '') +
+    '<button type="button" data-sg-ok style="display:block;width:100%;min-height:58px;margin-top:16px;border:none;border-radius:14px;background:#b5541c;color:#fff;font-size:1.05em;font-weight:800;cursor:pointer;font-family:inherit;">このお店を記録する</button>' +
   '</div>';
   document.body.appendChild(ov);
   var q = function(s) { return ov.querySelector(s); }, close = function() { ov.remove(); };
@@ -91255,13 +91297,14 @@ function _shopConfirmPlace(p) {
     if (!addr) { if (typeof showToast === 'function') showToast('住所を入れてください', { type: 'warn' }); q('[data-sg-addr]').focus(); return; }
     b.disabled = true; b.textContent = '場所を探しています…';
     _shopGeocode(addr).then(function(ls) {
-      b.disabled = false; b.textContent = 'このお店に★を付ける';
+      b.disabled = false; b.textContent = 'このお店を記録する';
       ls = (ls || []).slice(0, 8);
       if (!ls.length) { if (typeof showToast === 'function') showToast('住所から場所が見つかりませんでした。町名までにして試してください', { type: 'warn' }); return; }
       if (ls.length === 1) { close(); _shopEnsureThen(null, name, ls[0].lat, ls[0].lng, 'other'); return; }
       showChoiceModal({ align: 'left', title: 'お店の場所はどこですか？', desc: '', buttons: ls.map(function(x) { return { label: '📍 ' + _shopEsc(x.title), style: 'cancel', onClick: function() { close(); _shopEnsureThen(null, name, x.lat, x.lng, 'other'); } }; }).concat([{ label: 'もどる', style: 'cancel' }]) });
     });
   };
+  if (!p.name) setTimeout(function() { try { q('[data-sg-name]').focus(); } catch (e) {} }, 60);
 }
 function _shopWatchMap(wrap) {
   if (!wrap) return;
@@ -91319,132 +91362,6 @@ function _shopDrawMarkers(fit) {
       .on('click', function() { _shopOpen(r.id); }).addTo(layer);
   });
   if (fit && pts.length) { try { map.fitBounds(pts, { padding: [30, 30], maxZoom: 16 }); } catch (e) {} }
-}
-// 町を選ぶ：今いる町／町の名前で探す
-function _shopTownHere(btn) {
-  if (btn) { btn.disabled = true; btn.textContent = '今いる場所を確かめています…'; }
-  var fail = function() { if (btn) { btn.disabled = false; btn.textContent = '📍 今いる町にする'; } if (typeof showToast === 'function') showToast('今いる場所が分かりませんでした。町の名前で探してください', { type: 'warn' }); };
-  if (!navigator.geolocation) { fail(); return; }
-  navigator.geolocation.getCurrentPosition(function(pos) { _shopTownAt(pos.coords.latitude, pos.coords.longitude).then(function(ok) { if (!ok) fail(); }); }, fail, { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 });
-}
-function _shopTownAt(lat, lng) {
-  return rpcWithTimeout('koyomiru_tayori_muni_at', { p_lat: lat, p_lng: lng }, 10000).then(function(r) {
-    var x = r && !r.error && Array.isArray(r.data) && r.data[0];
-    if (!x || !/^\d{5}$/.test(String(x.code || ''))) return false;
-    _shopSetTown({ code: String(x.code), name: String(x.name || '').slice(0, 30), pref: String(x.pref || '').slice(0, 10), lat: Number(lat), lng: Number(lng) });
-    return true;
-  }, function() { return false; });
-}
-function _shopPickTown() {
-  showChoiceModal({ align: 'left', title: '町を選ぶ', desc: '', buttons: [
-    { label: '📍 今いる町にする', style: 'cancel', onClick: function() { _shopTownHere(null); } },
-    { label: '🔍 町の名前で探す', style: 'cancel', onClick: function() {
-      _tayoriAskText({ title: '町の名前で探す', desc: '例：千葉市中央区、水俣市', placeholder: '町の名前', ok: '探す', onOk: function(v) {
-        v = String(v || '').trim(); if (!v) return;
-        _tayoriAddressSearch(v).then(function(ls) {
-          ls = (ls || []).slice(0, 8);
-          if (!ls.length) { if (typeof showToast === 'function') showToast('見つかりませんでした', { type: 'warn' }); return; }
-          showChoiceModal({ align: 'left', title: 'どこですか？', desc: '', buttons: ls.map(function(x) { return { label: '📍 ' + _shopEsc(x.title), style: 'cancel', onClick: function() { _shopTownAt(x.lat, x.lng); } }; }).concat([{ label: '閉じる', style: 'cancel' }]) });
-        }, function() { if (typeof showToast === 'function') showToast('探せませんでした', { type: 'warn' }); });
-      } });
-    } },
-    { label: '閉じる', style: 'cancel' } ] });
-}
-// お店を探す（地図のデータ）→ 選ぶ → レビューを書く。見つからなければ自分で登録
-function _shopFindWizard() {
-  if (!window._cloudIsLoggedIn) { if (typeof showToast === 'function') showToast('レビューを書くには、ログインをお願いします', { type: 'warn' }); return; }
-  var t = _shopTown(); if (!t) { _shopPickTown(); return; }
-  _tayoriAskText({ title: '🍜 お店を探す', desc: _shopEsc(t.name) + 'のあたりで探します。お店の名前の一部や「ラーメン」などで探せます。', placeholder: '例：ラーメン、〇〇食堂', ok: '探す', onOk: function(v) {
-    v = String(v || '').trim(); if (!v) return;
-    if (typeof showToast === 'function') showToast('探しています…', { type: 'info' });
-    _shopOsmSearch(t, v).then(function(res) {
-      var ls = res.list || [];
-      var g = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(v + ' ' + (t.pref && t.pref !== t.name ? t.pref + ' ' : '') + t.name);
-      // v0.99.64: 見つからないときの道を、いつもいちばん上に（Googleで確かめて、名前と住所を入れれば★を付けられる）
-      var top = [
-        { heading: ls.length ? 'ほかの探し方' : '' },
-        { label: '🗺 Googleマップで「' + _shopEsc(v.slice(0, 20)) + ' ' + _shopEsc(t.name) + '」を見る ↗', style: 'cancel', onClick: function() { window.open(g, '_blank', 'noopener'); } },
-        { label: '✍️ 見つからないお店を登録する（名前と住所だけ）', style: 'cancel', onClick: function() { _shopRegister(v); } }
-      ];
-      if (!ls.length) top.shift();
-      var bs = ls.slice(0, 60).map(function(x) { return { label: '🍽 ' + _shopEsc(x.name) + '<span style="display:block;font-size:0.8em;color:#888;margin-top:2px;">' + _shopEsc(_shopGenre(x.genre)[2]) + (x.dist != null ? '・' + (x.dist < 1000 ? Math.round(x.dist / 10) * 10 + 'm' : (x.dist / 1000).toFixed(1) + 'km') : '') + '</span>', style: 'cancel', onClick: function() { _shopEnsureThen(x.key, x.name, x.lat, x.lng, x.genre); } }; });
-      if (ls.length) bs = [{ heading: '近い順（地図のデータより）' }].concat(bs);
-      bs = (ls.length ? bs.concat(top) : top).concat([{ label: '閉じる', style: 'cancel' }]);
-      showChoiceModal({ align: 'left',
-        title: res.err ? 'お店のデータを読めませんでした' : ls.length ? '「' + _shopEsc(v.slice(0, 20)) + '」のお店（' + ls.length + '件）' : '地図のデータには見つかりませんでした',
-        desc: res.err ? '地図のデータの窓口が混んでいるようです。少し待ってからもう一度探すか、Googleマップで確かめて、名前と住所で登録してください。'
-          : ls.length ? 'レビューを書くお店を選んでください。ないときは、いちばん下から。' : '地図のデータは有志が作っているので、載っていないお店もあります。Googleマップで確かめて、名前と住所で登録すれば★を付けられます。',
-        buttons: bs });
-    });
-  } });
-}
-// v0.99.64: 言い換えもまとめて探す（名前に「ラーメン」がない店も拾う）。半径5km。読めなかったときは err を返す
-var KOYOMI_SHOP_SYNONYMS = [
-  [/ラーメン|らーめん|拉麺|中華そば|つけ麺|担々麺/, 'ラーメン|らーめん|拉麺|中華そば|つけ麺|担々麺|麺屋|麺処', '["cuisine"~"ramen|noodle"]'],
-  [/寿司|すし|鮨|鮓/, '寿司|すし|鮨|鮓', '["cuisine"~"sushi"]'],
-  [/カレー/, 'カレー|カリー', '["cuisine"~"curry|indian|nepalese"]'],
-  [/焼肉|焼き肉|ホルモン/, '焼肉|焼き肉|ホルモン', '["cuisine"~"yakiniku|korean|barbecue"]'],
-  [/カフェ|喫茶|珈琲|コーヒー/, 'カフェ|喫茶|珈琲|コーヒー|cafe|Cafe|CAFE', '["amenity"="cafe"]'],
-  [/居酒屋|酒場|バー/, '居酒屋|酒場|酒処', '["amenity"~"^(pub|bar)$"]'],
-  [/中華|餃子|ぎょうざ/, '中華|餃子|ぎょうざ|飯店|菜館', '["cuisine"~"chinese|dumpling"]'],
-  [/定食|食堂/, '定食|食堂', '["cuisine"~"japanese"]'],
-  [/そば|蕎麦/, 'そば|蕎麦', '["cuisine"~"soba"]'],
-  [/うどん/, 'うどん|饂飩', '["cuisine"~"udon"]'],
-  [/とんかつ|カツ/, 'とんかつ|豚かつ|カツ', '["cuisine"~"tonkatsu"]'],
-  [/ハンバーガー|バーガー/, 'バーガー', '["cuisine"~"burger"]'],
-  [/ケーキ|洋菓子|スイーツ|甘味/, 'ケーキ|洋菓子|パティスリー|甘味', '["cuisine"~"cake|dessert"]'],
-  [/パン|ベーカリー/, 'パン|ベーカリー', null],
-  // v0.99.135: 足した種類の言い換え
-  [/フレンチ|フランス料理|ビストロ/, 'フレンチ|フランス料理|ビストロ|ブラッスリー', '["cuisine"~"french"]'],
-  [/イタリアン|イタリア料理|パスタ|ピザ|ピッツァ|トラットリア/, 'イタリアン|イタリア料理|トラットリア|リストランテ|ピッツェリア|パスタ|ピザ|ピッツァ', '["cuisine"~"italian|pizza|pasta"]'],
-  [/和食|割烹|懐石|料亭/, '和食|割烹|懐石|料亭|日本料理', '["cuisine"~"kaiseki|kappo|washoku"]'],
-  [/焼き鳥|焼鳥|やきとり/, '焼き鳥|焼鳥|やきとり', '["cuisine"~"yakitori"]'],
-  [/韓国/, '韓国|韓国料理', '["cuisine"~"korean"]'],
-  [/タイ料理|タイ/, 'タイ料理|タイ国', '["cuisine"~"thai"]'],
-  [/インド/, 'インド', '["cuisine"~"indian"]'],
-  [/ネパール/, 'ネパール', '["cuisine"~"nepal"]']
-];
-function KOYOMI_SHOP_GENRE_OF_SYN(syn) {
-  var m = [[/ラーメン/, 'ramen'], [/寿司/, 'sushi'], [/カレー/, 'curry'], [/焼肉/, 'yakiniku'], [/カフェ/, 'cafe'], [/居酒屋/, 'izakaya'], [/中華/, 'chuka'], [/そば|うどん/, 'udon'], [/とんかつ/, 'tonkatsu'], [/定食/, 'teishoku'], [/フレンチ/, 'french'], [/イタリアン/, 'italian'], [/和食/, 'washoku'], [/焼き鳥/, 'yakitori'], [/韓国/, 'korean'], [/タイ料理/, 'thai'], [/ネパール/, 'nepali'], [/インド/, 'indian'], [/バーガー/, 'fastfood'], [/ケーキ|パン/, 'sweets']];
-  for (var i = 0; i < m.length; i++) if (m[i][0].test(syn[1])) return m[i][1];
-  return '';
-}
-function _shopOsmSearch(t, kw) {
-  var nm = String(kw).replace(/[^\p{L}\p{N}ー・ 　]/gu, '').trim().slice(0, 20);
-  if (!nm || !isFinite(t && t.lat)) return Promise.resolve({ list: [], err: false });
-  var around = '(around:5000,' + Number(t.lat).toFixed(5) + ',' + Number(t.lng).toFixed(5) + ')';
-  var food = '["amenity"~"^(restaurant|cafe|fast_food|pub|bar|food_court|ice_cream)$"]';
-  var syn = KOYOMI_SHOP_SYNONYMS.filter(function(x) { return x[0].test(nm); })[0];
-  var parts = ['nwr' + food + '["name"~"' + (syn ? syn[1] : nm) + '"]' + around + ';'];
-  if (syn && syn[2]) parts.push('nwr' + (/amenity/.test(syn[2]) ? '' : food) + syn[2] + around + ';');
-  if (syn && /パン/.test(syn[1])) parts.push('nwr["shop"="bakery"]' + around + ';');
-  var ql = '[out:json][timeout:25];(' + parts.join('') + ');out center 200;';
-  return _koyomiOverpass(ql)
-    .then(function(d) {
-      var seen = {};
-      var list = ((d && d.elements) || []).map(function(e) {
-        var tg = e.tags || {}, lat = e.lat != null ? e.lat : (e.center && e.center.lat), lng = e.lon != null ? e.lon : (e.center && e.center.lon);
-        var name = String(tg['name:ja'] || tg.name || '').slice(0, 60);
-        if (!name || !isFinite(lat) || !isFinite(lng) || !/^(node|way|relation)$/.test(e.type) || !isFinite(e.id)) return null;
-        var key = e.type + '/' + e.id; if (seen[key]) return null; seen[key] = 1;
-        var gg = _shopGuessGenre(tg); if (gg === 'other' && syn) { var sg = KOYOMI_SHOP_GENRE_OF_SYN(syn); if (sg) gg = sg; }   // 種類が入っていない店は、探した言葉から
-        return { key: key, name: name, lat: Number(lat), lng: Number(lng), genre: gg, dist: typeof _bosaiDist === 'function' ? _bosaiDist({ lat: t.lat, lng: t.lng }, { lat: lat, lng: lng }) : null };
-      }).filter(Boolean).sort(function(a, b) { return (a.dist || 0) - (b.dist || 0); });
-      return { list: list, err: false };
-    })
-    .catch(function() { return { list: [], err: true }; });
-}
-function _shopRegister(kw) {
-  _tayoriAskText({ title: '✍️ お店を登録する', desc: 'お店の名前を入れてください（60字まで）。場所は、このあと住所で選びます。Googleマップで見つけたお店も、ここで登録できます。', value: String(kw || '').slice(0, 60), placeholder: 'お店の名前', ok: '次へ', onOk: function(name) {
-    name = String(name || '').trim().slice(0, 60); if (!name) return;
-    _tayoriAskText({ title: 'お店の場所', desc: '住所や、近くの目印を入れてください。', placeholder: '例：千葉市中央区富士見2丁目', ok: '探す', onOk: function(addr) {
-      _tayoriAddressSearch(String(addr || '').trim()).then(function(ls) {
-        ls = (ls || []).slice(0, 8);
-        if (!ls.length) { if (typeof showToast === 'function') showToast('場所が見つかりませんでした', { type: 'warn' }); return; }
-        showChoiceModal({ align: 'left', title: 'お店の場所はどこですか？', desc: '', buttons: ls.map(function(x) { return { label: '📍 ' + _shopEsc(x.title), style: 'cancel', onClick: function() { _shopEnsureThen(null, name, x.lat, x.lng, 'other'); } }; }).concat([{ label: '閉じる', style: 'cancel' }]) });
-      });
-    } });
-  } });
 }
 function _shopEnsureThen(key, name, lat, lng, genre) {
   rpcWithTimeout('koyomiru_shop_ensure', { p_osm_key: key, p_name: name, p_lat: lat, p_lng: lng }, 12000).then(function(r) {
@@ -115789,19 +115706,17 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        ng('ST-687: 例外', e.message);
      }
 
-     // ===== ST-688: お店探しは言い換え・別の窓口・読めなかったと分ける・Googleと登録がいつもある（v0.99.64） =====
+     // ===== ST-688: 地図のデータの窓口は、混めば別の窓口へ（v0.99.64） =====
      // 【権威】2026-11-21 C「千葉市中央区でラーメンを探したら、ありませんと言われた。ないわけない。お金のかからないやり方で」
+     // v0.100.79: お店の「その場で探す（地図のデータ）」は外した（【権威】2027-01-02「Googleマップで登録する…迷わせない」）。窓口は場所探しで使い続ける
      try {
        var _r688 = {};
-       _r688.syn = KOYOMI_SHOP_SYNONYMS.some(function(x) { return x[0].test('ラーメン') && /中華そば/.test(x[1]) && /ramen/.test(x[2]); });
+       _r688.noWizard = typeof window._shopFindWizard === 'undefined' && typeof window._shopRegister === 'undefined' && typeof window.KOYOMI_SHOP_SYNONYMS === 'undefined';
        _r688.mirrors = KOYOMI_OVERPASS.length >= 2 && /AbortController/.test(_koyomiOverpass.toString()) && /return one\(\)/.test(_koyomiOverpass.toString());
-       _r688.r5 = /around:5000/.test(_shopOsmSearch.toString()) && /err: true/.test(_shopOsmSearch.toString());
-       var _fw688 = _shopFindWizard.toString();
-       _r688.ways = /Googleマップで「/.test(_fw688) && /見つからないお店を登録する/.test(_fw688) && /お店のデータを読めませんでした/.test(_fw688) && _fw688.indexOf("? '見つかりませんでした'") === -1;
        _r688.shared = /_koyomiOverpass\(ql\)/.test(_tayoriPlaceFind.toString());
        var _x688 = Object.keys(_r688).filter(function(k) { return !_r688[k]; });
        !_x688.length
-         ? ok('ST-688: お店探しは言い換えもまとめて半径5km・窓口が混めば別の窓口・読めなかったと「ない」を分ける・Googleマップと自分で登録がいつもある')
+         ? ok('ST-688: 地図のデータの窓口は、混めば別の窓口へ（場所探しと同じ1つの部品）。お店の「その場で探す」「名前と住所で登録」は無い')
          : ng('ST-688: お店探しが違う', _x688.join(','));
      } catch(e) {
        ng('ST-688: 例外', e.message);
@@ -117146,9 +117061,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        ['french','italian','washoku','udon','yakitori','tonkatsu','korean','thai','indian','nepali','yoshoku','curry','teishoku'].forEach(function(k) { if (_shopGenre(k)[0] !== k) _x731.push('g:' + k); });
        var _g731 = { french: 'french', italian: 'italian', pizza: 'italian', thai: 'thai', indian: 'indian', nepalese: 'nepali', 'indian;nepalese': 'nepali', korean: 'korean', yakiniku: 'yakiniku', udon: 'udon', soba: 'udon', yakitori: 'yakitori', tonkatsu: 'tonkatsu', kaiseki: 'washoku', japanese: 'teishoku', steak_house: 'yoshoku', curry: 'curry', ramen: 'ramen' };
        Object.keys(_g731).forEach(function(c) { if (_shopGuessGenre({ cuisine: c }) !== _g731[c]) _x731.push('c:' + c + '=' + _shopGuessGenre({ cuisine: c })); });
-       var _s731 = function(w) { var sy = KOYOMI_SHOP_SYNONYMS.filter(function(x) { return x[0].test(w); })[0]; return sy ? KOYOMI_SHOP_GENRE_OF_SYN(sy) : ''; };
-       [['割烹', 'washoku'], ['焼鳥', 'yakitori'], ['とんかつ', 'tonkatsu'], ['フレンチ', 'french'], ['ピザ', 'italian'], ['ネパール', 'nepali'], ['インド', 'indian'], ['韓国', 'korean'], ['タイ料理', 'thai'], ['うどん', 'udon'], ['ラーメン', 'ramen'], ['定食', 'teishoku']].forEach(function(w) { if (_s731(w[0]) !== w[1]) _x731.push('s:' + w[0] + '=' + _s731(w[0])); });
-       _x731.length === 0 ? ok('ST-731: 🍜 お店の種類は22種類（フレンチ・イタリアン・タイ・インド・ネパールなど）。地図のデータと言い換えからも選ぶ') : ng('ST-731: 違う', _x731.join(','));
+       _x731.length === 0 ? ok('ST-731: 🍜 お店の種類は22種類（フレンチ・イタリアン・タイ・インド・ネパールなど）。地図のデータからも選ぶ') : ng('ST-731: 違う', _x731.join(','));
      } catch (e) { ng('ST-731: 例外', String(e && e.message || e)); }
 
      // ===== ST-730: おいしいお店は、ほかの人の★のお店も全国分を地図に出す（v0.99.134） =====
@@ -117991,9 +117904,8 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        var _b703 = _shopParseShare('https://maps.apple.com/?address=' + _e703('千葉県千葉市中央区中央') + '&auid=123&ll=35.61,140.12&lsp=9902&q=' + _e703('らーめん〇〇') + '&t=m');
        if (_b703.name !== 'らーめん〇〇' || _b703.lat !== 35.61 || !_b703.url) _x703.push('old');
        if (!_shopParseShare('https://maps.apple/p/AbCdEf').url) _x703.push('short');
-       if (!/^https:\/\/maps\.apple\.com\/\?q=/.test(_shopAQuery('〇〇駅 ラーメン'))) _x703.push('search');
        _x703.length === 0
-         ? ok('ST-703: Appleマップの共有リンク（新しい形・前の形・短いリンク）から名前と場所と住所を読み、Appleマップで探すボタンがある')
+         ? ok('ST-703: Appleマップの共有リンク（新しい形・前の形・短いリンク）を貼られても、名前と場所と住所を読む（v0.100.79 で「Appleマップで探す」ボタンは外した）')
          : ng('ST-703: Appleマップのリンクの読み取りが違う', _x703.join(','));
      } catch(e) {
        ng('ST-703: 例外', e.message);
@@ -118217,7 +118129,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
          var g693 = document.getElementById('shopGSheet'), op693 = g693.querySelector('[data-sg-open]'), qi693 = g693.querySelector('[data-sg-q]');
          _r693.noForce = !/%E5%8D%83%E8%91%89/.test(op693.href);   // 書く前から「千葉市中央区」に決め打ちしない
          _r693.hint = qi693.getAttribute('placeholder') === '例：〇〇駅 ラーメン';   // v0.99.76: 【権威】2026-11-23 お手本に実在の町を入れない
-         _r693.near = /maps\.apple\.com\/\?q=%E3%82%B0%E3%83%AB%E3%83%A1/.test(g693.querySelector('[data-sg-near]').href) && !!g693.querySelector('[data-sg-apple]');   // v0.99.86: 今いる場所の近くはAppleマップで（名前と場所が自動で入るため）
+         _r693.noApple = !g693.querySelector('[data-sg-apple]') && !g693.querySelector('[data-sg-near]') && !/Apple/.test(g693.textContent);   // v0.100.79: 【権威】2027-01-02「Appleマップなんか使えない…外して」
          _r693.chipTown = !!g693.querySelector('[data-sg-chip="千葉市中央区"]');
          qi693.value = '八千代台駅 ラーメン'; qi693.dispatchEvent(new Event('input'));
          _r693.typed = op693.href.indexOf(encodeURIComponent('八千代台駅 ラーメン')) !== -1;
@@ -118230,7 +118142,7 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        } finally { _tayoriLSSet('shopGWords', _w693); _koyomiShops.town = _tw693; var gx = document.getElementById('shopGSheet'); if (gx) gx.remove(); }
        var _x693 = Object.keys(_r693).filter(function(k) { return !_r693[k]; });
        !_x693.length
-         ? ok('ST-693: Googleマップで探すときは、どこで・何をを自分で書ける（前の町に決め打ちしない・前に使った言葉と今の町は札・今いる場所の近くでも探せる）')
+         ? ok('ST-693: Googleマップで探すときは、どこで・何をを自分で書ける（前の町に決め打ちしない・前に使った言葉と今の町は札・Appleマップの案内は無い）')
          : ng('ST-693: Googleマップの探し方が違う', _x693.join(','));
      } catch(e) {
        ng('ST-693: 例外', e.message);
@@ -124986,6 +124898,53 @@ if (typeof localStorage.getItem('s3Custom') === 'string' || localStorage.getItem
        _x937.length === 0 ? ok('ST-937: 日の出・日の入りは国立天文台と同じ決め方（大気35分8秒・太陽の半径）・同じ丸め方（四捨五入）。2027年の表と日の出' + _r937 + '・日の入り' + _s937 + '／37。今日の暦・ダッシュボード・星空が同じ値、場所も同じ')
          : ng('ST-937: 日の出・日の入りの食い違い', _x937.join(' / '));
      } catch (e) { ng('ST-937: 例外', e.message); }
+
+     // ===== ST-938: お店の記録は Googleマップの1本。iPhoneのリンクの「住所と店名がくっついた文」を分ける（v0.100.79） =====
+     // 【権威】2027-01-02 きくモンさん「名前のとこに住所が出てきちゃったり…結局できなかった」「Appleマップ…外して、住所と名前で登録っていうのも外して、Googleマップで登録する…迷わせない」
+     try {
+       var _x938 = [], _e938 = encodeURIComponent;
+       var _c938 = function(k, txt, nm, ad) { var r = _shopParseShare(txt); if (r.name !== nm || r.addr !== ad) _x938.push(k + ':' + r.name + '|' + r.addr); return r; };
+       // 公開されているお店の住所（点検の文に本人や知り合いの情報は入れない）
+       _c938('ios', 'https://maps.google.com/?q=' + _e938('日本、〒100-0005 東京都千代田区丸の内１丁目９−１ 〇〇亭 本店') + '&ftid=0x6:0x1&entry=gps&g_st=ic', '〇〇亭 本店', '東京都千代田区丸の内1丁目9-1');
+       _c938('bldg', 'https://maps.google.com/?q=' + _e938('〒100-0005 東京都千代田区丸の内１丁目９−１ 〇〇ビル 1F 〇〇食堂') + '&ftid=0x6:0x1', '〇〇食堂', '東京都千代田区丸の内1丁目9-1 〇〇ビル 1F');
+       _c938('addrOnly', 'https://maps.google.com/?q=' + _e938('日本、〒100-0005 東京都千代田区丸の内１丁目９−１') + '&ftid=0x6:0x1', '', '東京都千代田区丸の内1丁目9-1');
+       _c938('comma', 'https://maps.google.com/?q=' + _e938('〇〇食堂, 〒100-0005 東京都千代田区丸の内1丁目9-1'), '〇〇食堂', '東京都千代田区丸の内1丁目9-1');
+       _c938('nameFirst', 'https://maps.google.com/?q=' + _e938('〇〇食堂 東京都千代田区丸の内1丁目9-1'), '〇〇食堂', '東京都千代田区丸の内1丁目9-1');
+       _c938('glued', 'https://maps.google.com/?q=' + _e938('東京都千代田区丸の内1丁目9-1〇〇食堂'), '〇〇食堂', '東京都千代田区丸の内1丁目9-1');
+       _c938('android', 'https://www.google.com/maps/place/' + _e938('〒100-0005 東京都千代田区丸の内１丁目９−１ 〇〇亭 本店') + '/data=!4m2!3m1!1s0x6:0x1', '〇〇亭 本店', '東京都千代田区丸の内1丁目9-1');
+       _c938('sapporo', 'https://maps.google.com/?q=' + _e938('日本、〒060-0001 北海道札幌市中央区北１条西２丁目 〇〇ラーメン'), '〇〇ラーメン', '北海道札幌市中央区北1条西2丁目');
+       _c938('kgmid', 'https://www.google.com/search?kgmid=/g/11x&q=' + _e938('〇〇食堂') + '&source=sh/x/loc/osm', '〇〇食堂', '');
+       _c938('nameOnly', '〇〇食堂', '〇〇食堂', '');
+       if (_shopParseShare('https://share.google/AbCdEf').name || !_shopNeedsResolve(_shopParseShare('https://share.google/AbCdEf'))) _x938.push('shareGoogle');
+       if (!_shopNeedsResolve(_shopParseShare('https://maps.app.goo.gl/AbCd123?g_st=ic'))) _x938.push('needsResolve');
+       if (_shopNeedsResolve(_shopParseShare('〇〇食堂\n東京都千代田区丸の内1丁目9-1\nhttps://maps.app.goo.gl/AbCd123'))) _x938.push('noResolveWhenText');
+       var _li938 = window._cloudIsLoggedIn, _cm938 = window.showChoiceModal, _rs938 = window._shopResolveShortLink, _cmN = 0;
+       try {
+         window._cloudIsLoggedIn = true; window.showChoiceModal = function() { _cmN++; }; showChoiceModal = window.showChoiceModal;
+         _shopRecordStart();
+         var g938 = document.getElementById('shopGSheet');
+         if (_cmN || !g938 || !g938.querySelector('[data-sg-open]') || !g938.querySelector('[data-sg-paste]')) _x938.push('direct');
+         if (g938 && (/Apple|名前と住所で登録|その場で探す/.test(g938.textContent))) _x938.push('onlyGoogle');
+         // リンクだけ貼ったら、飛び先を確かめて、住所と店名を分けて確かめの画面へ
+         var _asked938 = '';
+         window._shopResolveShortLink = _shopResolveShortLink = function(u) { _asked938 = u; return { then: function(f) { f('https://maps.google.com/?q=' + _e938('日本、〒100-0005 東京都千代田区丸の内１丁目９−１ 〇〇亭 本店') + '&ftid=0x6:0x1'); } }; };
+         g938.querySelector('[data-sg-text]').value = 'https://maps.app.goo.gl/AbCd123?g_st=ic';
+         g938.querySelector('[data-sg-next]').click();
+         var cf938 = document.getElementById('shopGSheet');
+         if (_asked938 !== 'https://maps.app.goo.gl/AbCd123?g_st=ic' || !cf938 || cf938.querySelector('[data-sg-name]').value !== '〇〇亭 本店' || cf938.querySelector('[data-sg-addr]').value !== '東京都千代田区丸の内1丁目9-1') _x938.push('flow');
+         if (cf938) cf938.remove();
+         // 住所だけ分かったときは「名前だけ入れて」
+         _shopConfirmPlace({ name: '', addr: '東京都千代田区丸の内1丁目9-1', lat: null, lng: null, url: '' });
+         var cf2 = document.getElementById('shopGSheet');
+         if (!cf2 || !/名前だけ/.test(cf2.querySelector('[data-sg-hint]').textContent)) _x938.push('hintName');
+         if (cf2) cf2.remove();
+       } finally {
+         window._cloudIsLoggedIn = _li938; window.showChoiceModal = _cm938; showChoiceModal = _cm938; window._shopResolveShortLink = _rs938; _shopResolveShortLink = _rs938;
+         var gx938 = document.getElementById('shopGSheet'); if (gx938) gx938.remove();
+       }
+       _x938.length === 0 ? ok('ST-938: ＋ お店を記録する は Googleマップの1本（Appleマップ・その場で探す・名前と住所で登録は無い）。iPhoneのリンクの飛び先「住所と店名がくっついた文」を住所と店名に分け、全角の数字も直す。ビル名・階は住所に、店名だけ分からなければ名前だけ聞く')
+         : ng('ST-938: お店の記録の読み取りが違う', _x938.join(' / '));
+     } catch (e) { ng('ST-938: 例外', e.message); }
 
      // ===== ST-936: 今日の暦に、東京の日の出の時刻と方角の度数（v0.100.73〜） =====
      // 【権威】2027-01-01 本人「118度ってすごい分かりやすいね。その118度っていう数字を入れといてもらいたいな」
